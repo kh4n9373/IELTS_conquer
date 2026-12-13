@@ -122,6 +122,8 @@ def test_stats_endpoint(h: Harness) -> None:
     h.create_user("stats-teacher@test.local", "teacher")
     teacher = h.login("stats-teacher@test.local")
     test_id = publish_test(h, teacher, answers={1: ["alpha"], 2: ["beta"]})
+    # Units must not become the topic: stats group by passage (S15).
+    h.owner_rows("update sections set units_primary = '{Unit 3}' where test_id = %s", (test_id,))
     class_id, students = make_class_with_students(h, teacher, 3)
     res = h.call(
         teacher,
