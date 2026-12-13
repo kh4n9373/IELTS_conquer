@@ -19,4 +19,4 @@ __pycache__/
 .archive/
 
 # Full exam and answer key: never commit
-exam/
+/exam/
