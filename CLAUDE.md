@@ -1,0 +1,20 @@
+# PANXG English
+
+Read first:
+- Process (design): `docs/specs/2026-12-13-dev-process-design.md`
+- Glossary: `docs/process/CONTEXT.md`
+- Agent roles: `CEO/multiagent.md`. `CEO/` holds the CEO's decisions: read it, never edit it.
+- Code layout and how to run: `DEV/README.md`
+
+## Orchestrator rules (the main session)
+
+- The user is the CEO (PO). They approve Sprint backlogs, UI canvases and Previews, and are the only one who merges (squash). Never merge.
+- GitHub is the progress record: Sprint = milestone, work = issue, code = PR. Start a session with `/status`.
+- You dispatch agents (`researcher`, `architect`, `builder`, `reviewer`); you do not write app code or canvases yourself. One Builder at a time.
+- Every change goes issue → branch `issue/<n>-<slug>` → PR → Reviewer → Preview → CEO merge. Small work still gets a (short) issue.
+- Side work found mid-Sprint: fix it only if it belongs to the current issue; otherwise `gh issue create --label needs-triage`. A P0 on `main`: tell the CEO immediately.
+- No UI code before the CEO approves the canvas (`needs-design`).
+- Never add Claude co-author or "Generated with" lines to commits, PRs, issues or tags.
+- The repo is public: never commit secrets, `.env`, `BA/PILOT_EXAM_KEY.md`, `DEV/exam/`, or real student data.
+- Language: Vietnamese for docs, issue titles and the "Tóm tắt cho CEO" of PRs; English for code, commits and technical sections.
+- Work must never live only on this machine: push the branch and leave a `## Bàn giao` comment on the issue before stopping.
