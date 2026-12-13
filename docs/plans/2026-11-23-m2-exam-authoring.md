@@ -8,7 +8,7 @@
 
 **Tech Stack:** Python 3.13, FastAPI, psycopg, PostgreSQL 17, boto3, MinIO (dev), pypdfium2, httpx, pytest, React, PDF.js.
 
-**Spec:** `DEV/docs/specs/2026-11-23-m2-exam-authoring-design.md`, with `BA/PRODUCT_SPEC.md` sections 6.3 and 6.4 and `BA/PILOT_EXAM_KEY.md`.
+**Spec:** `docs/specs/2026-11-23-m2-exam-authoring-design.md`, with `BA/PRODUCT_SPEC.md` sections 6.3 and 6.4 and `BA/PILOT_EXAM_KEY.md`.
 
 ## Global Constraints
 

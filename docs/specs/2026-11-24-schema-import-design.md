@@ -3,7 +3,7 @@
 | Mục | Giá trị |
 |---|---|
 | Trạng thái | Bản nháp, chờ PO duyệt |
-| Căn cứ | `BA/PRODUCT_SPEC.md` CNT-02, CNT-03, CNT-04, CNT-11, AIB-06; `DEV/docs/specs/2026-11-23-m2-exam-authoring-design.md`; `BA/PILOT_EXAM_KEY.md`; code M2 và M3 trên `main` (commit `dd25b06`) |
+| Căn cứ | `BA/PRODUCT_SPEC.md` CNT-02, CNT-03, CNT-04, CNT-11, AIB-06; `docs/specs/2026-11-23-m2-exam-authoring-design.md`; `BA/PILOT_EXAM_KEY.md`; code M2 và M3 trên `main` (commit `dd25b06`) |
 | Phạm vi | Reading. Schema có trường `skill` để mở rộng sang kỹ năng khác sau |
 
 ## 1. Mục đích

@@ -70,7 +70,7 @@ Quy trình nặng đến mức bị bỏ qua. Mỗi bước phải có lý do; v
 - `CLAUDE.md` ở gốc: ngắn, chỉ trỏ đường (quy trình, glossary, CEO/, chuẩn code) và luật Orchestrator.
 - `docs/process/PROCESS.md`: quy trình đầy đủ bằng tiếng Việt cho CEO đọc.
 - `docs/process/CODING_STANDARDS.md`: chuẩn Reviewer áp dụng; chuyển các quy tắc đang nằm trong memory (backend Python, canvas trước UI, không dòng ghi công Claude trong commit/PR) vào đây hoặc vào CI.
-- Gom `DEV/docs/{specs,plans,adr}` và `docs/superpowers/*` về `docs/{specs,plans,adr}`.
+- Gom specs, plans, adr đang nằm rải rác (trong `DEV/docs/` và thư mục superpowers cũ) về `docs/{specs,plans,adr}`.
 - `docs/process/STATUS.md`: bảng tiến độ theo mốc M0–M6, cập nhật khi đóng Sprint.
 
 ## Sprint 0: "Quy trình" (hạn 2026-12-20)
