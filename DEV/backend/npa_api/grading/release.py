@@ -90,6 +90,8 @@ def build_result(row: dict[str, Any], *, released: bool) -> dict[str, Any]:
             {
                 "position": s["position"],
                 "title": s["title"],
+                "unitsPrimary": s.get("unitsPrimary") or [],
+                "unitsSecondary": s.get("unitsSecondary") or [],
                 "correct": sum(1 for n in s["numbers"] if by_number.get(n, {}).get("correct")),
                 "total": len(s["numbers"]),
             }

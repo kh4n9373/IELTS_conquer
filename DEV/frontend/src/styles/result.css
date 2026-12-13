@@ -59,6 +59,7 @@
 .res-sec-title { font-weight: 700; }
 .res-sec-score { font-weight: 900; font-variant-numeric: tabular-nums; }
 .res-bar { height: 10px; background: var(--paper-2); }
+.res-sec-units { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 6px 0 0; font-size: 13px; color: var(--ink-2, #555); }
 
 .res-map ol { display: grid; grid-template-columns: repeat(auto-fill, minmax(40px, 1fr)); gap: 6px; margin: 0; padding: 0; list-style: none; }
 .res-cell { width: 100%; aspect-ratio: 1; min-height: 0; padding: 0; display: grid; place-items: center; font-size: 0.875rem; font-weight: 800; border: 2px solid transparent; }

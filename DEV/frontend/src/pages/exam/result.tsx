@@ -151,6 +151,12 @@ function Released({ data }: { data: ResultReleased | ResultPreview }) {
                     <span className="res-sec-score">{`${s.correct}/${s.total}`}</span>
                   </div>
                   <div className="res-bar"><span style={{ width: `${p}%` }} /></div>
+                  {(s.unitsPrimary.length > 0 || s.unitsSecondary.length > 0) && (
+                    <p className="res-sec-units">
+                      {s.unitsPrimary.length > 0 && <span>{t.result.unitsMain}: {s.unitsPrimary.join(', ')}</span>}
+                      {s.unitsSecondary.length > 0 && <span>{t.result.unitsReview}: {s.unitsSecondary.join(', ')}</span>}
+                    </p>
+                  )}
                 </li>
               );
             })}

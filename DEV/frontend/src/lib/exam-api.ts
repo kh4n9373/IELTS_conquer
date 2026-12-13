@@ -72,6 +72,8 @@ export type StatsStudent = {
   trailingBlank: number;
   /** Percent correct per topic, in the order of `topics`. */
   topics: number[];
+  /** Correct answers per question-type group, in the order of `groups`. */
+  groups: number[];
   mistakes: { shared: number; own: number; blank: number };
   /** [seconds from start, answers saved so far] */
   pace: [number, number][];
@@ -97,12 +99,21 @@ export type StatsSummary = {
   trapCount: number;
   bands: { strong: number; weak: number };
 };
+export type StatsGroup = {
+  group: 'matching' | 'completion' | 'multiple_choice' | 'tfng';
+  questions: number[];
+  total: number;
+  percent: number;
+  /** False under 5 questions: show the count, draw no conclusion (S7). */
+  enoughData: boolean;
+};
 export type AssignmentStats = {
   graded: number;
   total: number;
   durationSeconds: number;
   summary: StatsSummary | null;
   topics: StatsTopic[];
+  groups: StatsGroup[];
   questions: StatsQuestion[];
   students: StatsStudent[];
 };
@@ -172,7 +183,7 @@ export type ResultReleased = {
   band?: string;
   bandLabel?: 'estimated';
   bandTableVersion?: string;
-  sections: { position: number; title: string; correct: number; total: number }[];
+  sections: { position: number; title: string; unitsPrimary: string[]; unitsSecondary: string[]; correct: number; total: number }[];
   items: { number: number; answer: string | null; correct: boolean; key: string[] }[];
 };
 /** A teacher can also read a graded attempt that is not yet released to students. */

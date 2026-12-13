@@ -9,12 +9,15 @@ from datetime import datetime
 from statistics import median
 from typing import Any
 
+from ..exams.types import QUESTION_GROUPS
 from ..explain.batch import canon, choices, key_values, lettered
 
 TRAP_MIN = 2  # a wrong pick shared by at least this many students
 TRAP_SHARE = 0.2  # and by at least this share of the graded students
 STRONG, WEAK = 75, 50  # topic percent bands, same as the colours on the page
 OUT_OF_TIME = 0.95  # used this share of the time or more
+MIN_GROUP_QUESTIONS = 5  # fewer questions than this in a type group: "not enough data", no verdict (S7)
+GROUP_ORDER = ("matching", "completion", "multiple_choice", "tfng")
 
 
 @dataclass(frozen=True)
@@ -138,6 +141,11 @@ def build_stats(questions: list[Question], graded: list[Graded], duration: int) 
     questions = sorted(questions, key=lambda q: q.number)
     topics = list(dict.fromkeys(q.topic for q in questions))
     by_topic = {t: [q.number for q in questions if q.topic == t] for t in topics}
+    by_group = {
+        k: [q.number for q in questions if QUESTION_GROUPS.get(q.type, "completion") == k]
+        for k in GROUP_ORDER
+    }
+    by_group = {k: v for k, v in by_group.items() if v}
     ranked = sorted(graded, key=lambda g: (-g.correct, g.name.casefold(), g.student_id))
     seconds = {g.student_id: _seconds(g, duration) for g in graded}
     results = {g.student_id: {q.number: _result(g.items.get(q.number)) for q in questions} for g in graded}
@@ -209,6 +217,7 @@ def build_stats(questions: list[Question], graded: list[Graded], duration: int) 
                 "blank": blanks,
                 "trailingBlank": trailing,
                 "topics": [topic_pct(rs, t) for t in topics],
+                "groups": [sum(rs[x] == "ok" for x in nums) for nums in by_group.values()],
                 "mistakes": {"shared": shared, "own": own, "blank": blanks},
                 "pace": _pace(g, secs),
                 "answers": [
@@ -246,6 +255,16 @@ def build_stats(questions: list[Question], graded: list[Graded], duration: int) 
         "durationSeconds": duration,
         "summary": _summary(students, qs, class_topics, duration) if n else None,
         "topics": class_topics,
+        "groups": [
+            {
+                "group": k,
+                "questions": nums,
+                "total": len(nums),
+                "percent": _pct(sum(s["groups"][i] for s in students), n * len(nums)) if n else 0,
+                "enoughData": len(nums) >= MIN_GROUP_QUESTIONS,
+            }
+            for i, (k, nums) in enumerate(by_group.items())
+        ],
         "questions": qs,
         "students": students,
     }

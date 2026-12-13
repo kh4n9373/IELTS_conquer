@@ -19,6 +19,7 @@
 .tone-good { background: #0c0c0d; color: #fff; }
 .tone-mid { background: #c9c7c3; color: #111112; }
 .tone-weak { background: #e30b1c; color: #fff; }
+.tone-none { background: repeating-linear-gradient(45deg, #e4e2de 0 4px, #f4f3f0 4px 8px); color: #111112; }
 .ans-ok { background: #0c0c0d; color: #fff; }
 .ans-bad { background: #e30b1c; color: #fff; }
 .ans-blank { background: #e9e7e4; color: var(--muted); }

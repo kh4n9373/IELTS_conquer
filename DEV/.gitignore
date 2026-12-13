@@ -20,3 +20,6 @@ __pycache__/
 
 # Full exam and answer key: never commit
 /exam/
+
+# TypeScript incremental build cache
+*.tsbuildinfo

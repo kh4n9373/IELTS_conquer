@@ -249,6 +249,20 @@ function Overview({ stats }: { stats: AssignmentStats }) {
         </section>
       </div>
 
+      {stats.groups.length > 0 && (
+        <Card title={t.stats.groupTitle} sub={t.stats.groupSub}>
+          <div className="st-bars">
+            {stats.groups.map((g) => (
+              <div key={g.group} className="st-hbar">
+                <span>{t.stats.groupNames[g.group] ?? g.group}</span>
+                <div><i className={g.enoughData ? `tone-${toneOf(stats, g.percent)}` : 'tone-none'} style={{ width: pct(Math.max(g.percent, 2)) }} /></div>
+                <strong>{`${Math.round((g.percent * g.total) / 10) / 10}/${g.total}`}{g.enoughData ? '' : ` · ${t.stats.notEnough}`}</strong>
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
+
       {stats.topics.length >= 2 && <div className="st-row">
         <Card title={t.stats.topicTitle} sub={t.stats.topicSub} className="half">
           <div className="st-bars">

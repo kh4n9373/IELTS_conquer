@@ -154,3 +154,25 @@ def test_stats_endpoint(h: Harness) -> None:
     assert body["summary"]["flagTotal"] == 2 and body["summary"]["flagCorrect"] == 1
     assert body["topics"][0]["name"] == "Passage 1"
     assert h.call(students[0].cookie, "GET", f"/api/assignments/{aid}/stats").status in (403, 404)
+
+
+def test_s12_pilot_groups_show_x_of_y() -> None:
+    kinds = ["matching_headings"] * 20 + ["note_completion"] * 10 + ["multiple_choice"] * 6 + ["tfng"] * 4
+    qs = [Question(n, t, "", [], "Passage") for n, t in enumerate(kinds, 1)]
+    right = set(range(1, 16)) | set(range(21, 26)) | {31, 32, 33} | {37}  # 15, 5, 3, 1
+    items = {n: Item("x" if n in right else "y", n in right, ["x"]) for n in range(1, 41)}
+    out = build_stats(qs, [Graded("a", "A", "1", T0, T0, len(right), 40, 60, None, items)], 3600)
+    assert [(g["group"], g["total"]) for g in out["groups"]] == [
+        ("matching", 20),
+        ("completion", 10),
+        ("multiple_choice", 6),
+        ("tfng", 4),
+    ]
+    assert out["students"][0]["groups"] == [15, 5, 3, 1]
+    assert [g["percent"] for g in out["groups"]] == [75, 50, 50, 25]
+
+
+def test_s7_small_group_is_not_enough_data() -> None:
+    out = build_stats(QUESTIONS[:3], [student("ann", "BAC")], 600)
+    [group] = out["groups"]
+    assert group["total"] == 3 and group["enoughData"] is False
