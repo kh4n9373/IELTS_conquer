@@ -20,7 +20,7 @@ Start: `gh issue view <n> --comments`. Read its Spec and any `## Bàn giao` comm
    - `cd DEV/backend && uv run pytest && uv run ruff check . && uv run mypy`
    - `cd DEV && npm run typecheck && npm run build`
 4. Commit in English: `<type>(<scope>): #<n> <behaviour>`, e.g. `fix(stats): #10 average correct answers come from raw counts`. No Claude co-author or "Generated with" lines anywhere.
-5. `git push -u origin HEAD` and `gh pr create` using `.github/pull_request_template.md`. Title `<type>(<scope>): #<n> <behaviour>` (same `#<n>` as the branch; the `pr-policy` check fails otherwise), "Tóm tắt cho CEO" in Vietnamese, `Closes #<n>`.
+5. `git push -u origin HEAD` and `gh pr create` using `.github/pull_request_template.md`. Title `<type>(<scope>): #<n> <behaviour>` (same `#<n>` as the branch; the `pr-policy` check fails otherwise), "Tóm tắt cho CEO" in Vietnamese, `Closes #<n>`, and fill "Rủi ro khi merge" honestly (one-way door for destructive migrations, API contract or auth changes).
 6. Fixing review: address every P0/P1 in the Reviewer's comment, push, reply with what changed.
 
 Side work you notice outside this issue: `gh issue create` with label `needs-triage`, do not fix it here. A P0 on `main`: stop and report it.
