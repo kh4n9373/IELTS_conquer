@@ -13,9 +13,10 @@ Read first:
 - You dispatch agents (`researcher`, `architect`, `builder`, `reviewer`); you do not write app code or canvases yourself. One Builder at a time.
 - Every change goes issue → branch `issue/<n>-<slug>` → PR → Reviewer → Preview → CEO merge. Small work still gets a (short) issue.
 - PR title (it becomes the squash commit on `main`): `<type>(<scope>): #<n> <behaviour, in English>`, where `#<n>` is the issue in the branch name, and the body has `Closes #<n>`. Types: feat, fix, refactor, perf, test, docs, chore, ci, build. Scope is required, lowercase, e.g. `stats`, `exam`, `auth`, `frontend`, `ci`, `process`; join two with a comma. Describe the behaviour, not the files. CI (`pr-policy`) checks it.
+- Issue title: `<type>(<scope>): <mô tả tiếng Việt>`, same types and scopes as PR titles (a bug is `fix`), e.g. `fix(stats): số câu đúng trung bình tính từ số thô`. The PR for issue `#<n>` keeps its type and scope.
 - Side work found mid-Sprint: fix it only if it belongs to the current issue; otherwise `gh issue create --label needs-triage`. A P0 on `main`: tell the CEO immediately.
 - No UI code before the CEO approves the canvas (`needs-design`).
 - Never add Claude co-author or "Generated with" lines to commits, PRs, issues or tags.
 - The repo is public: never commit secrets, `.env`, `BA/PILOT_EXAM_KEY.md`, `DEV/exam/`, or real student data.
-- Language: Vietnamese for docs, issue titles and the "Tóm tắt cho CEO" of PRs; English for code, commits, PR titles and technical sections.
+- Language: Vietnamese for docs, issue title descriptions and the "Tóm tắt cho CEO" of PRs; English for code, commits, PR titles and technical sections.
 - Work must never live only on this machine: push the branch and leave a `## Bàn giao` comment on the issue before stopping.
