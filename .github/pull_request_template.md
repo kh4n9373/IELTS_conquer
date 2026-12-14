@@ -1,3 +1,5 @@
+<!-- Tiêu đề PR: <type>(<scope>): #<n> <mô tả hành vi, tiếng Anh>, ví dụ: feat(stats): #3 per-unit results and assignment statistics -->
+
 ## Tóm tắt cho CEO
 
 <!-- Tối đa 5 dòng, tiếng Việt: thay đổi gì, CEO cần thử gì, có rủi ro gì. -->

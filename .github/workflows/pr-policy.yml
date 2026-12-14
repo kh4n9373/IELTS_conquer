@@ -1,0 +1,42 @@
+name: PR policy
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  title:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check title, branch and Closes line
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+          BRANCH: ${{ github.event.pull_request.head.ref }}
+          BODY: ${{ github.event.pull_request.body }}
+        run: |
+          fail=0
+          title_re='^(feat|fix|refactor|perf|test|docs|chore|ci|build)\(([a-z0-9_-]+)(,[a-z0-9_-]+)*\): #([0-9]+) [^ ].*$'
+          if [[ "$TITLE" =~ $title_re ]]; then
+            title_n="${BASH_REMATCH[4]}"
+          else
+            echo "::error::Title must be '<type>(<scope>): #<n> <behaviour>', e.g. 'fix(stats): #10 average correct answers come from raw counts'. Got: $TITLE"
+            fail=1
+          fi
+          if [[ "$BRANCH" =~ ^issue/([0-9]+)-[a-z0-9-]+$ ]]; then
+            branch_n="${BASH_REMATCH[1]}"
+          else
+            echo "::error::Branch must be 'issue/<n>-<slug>'. Got: $BRANCH"
+            fail=1
+          fi
+          if [[ -n "${title_n:-}" && -n "${branch_n:-}" && "$title_n" != "$branch_n" ]]; then
+            echo "::error::Title says #$title_n but the branch is for issue #$branch_n."
+            fail=1
+          fi
+          if [[ -n "${branch_n:-}" ]] && ! grep -qiE "(closes|fixes|resolves) #${branch_n}([^0-9]|$)" <<< "$BODY"; then
+            echo "::error::Body must contain 'Closes #$branch_n'."
+            fail=1
+          fi
+          exit $fail
