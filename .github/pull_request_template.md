@@ -6,6 +6,15 @@
 
 Closes #
 
+## Rủi ro khi merge
+
+**Door:** hai chiều
+<!-- hai chiều: revert là xong, không để lại hậu quả dữ liệu.
+     một chiều: khó quay lại (migration xoá/đổi dữ liệu, đổi API contract, đổi cơ chế đăng nhập/phân quyền): ghi rõ vì sao, CEO soi kỹ hơn. -->
+
+**Phạm vi ảnh hưởng:** một module
+<!-- Nếu có lỗi thì hỏng tới đâu: một màn hình / một module / toàn hệ thống. -->
+
 ## Technical notes
 
 ## Test plan
