@@ -72,7 +72,7 @@ Một không gian duy nhất nơi giáo viên biến tài liệu của mình th�
 | D-16 | Có hai loại đề. "IELTS chuẩn" có band ước tính. "Kiểm tra theo khóa" có cấu trúc tự do, chỉ hiện điểm, tỷ lệ đúng và tiến độ theo Unit hoặc chủ đề, không quy đổi band | DECISION |
 | D-17 | Bảng quy đổi band ở mục 4 của MVP_PLAN được duyệt, chỉ áp dụng cho đề IELTS chuẩn Academic | DECISION |
 | D-18 | Tạo đề bằng template (CNT-02) làm ngay sau pilot đầu tiên, không nằm trong bản MVP đầu | DECISION |
-| D-19 | Đáp án PDF do PO cung cấp là nguồn chuẩn của đề pilot, xem [PILOT_EXAM_KEY.md](PILOT_EXAM_KEY.md) | DECISION |
+| D-19 | Đáp án PDF do PO cung cấp là nguồn chuẩn của đề pilot, xem `PILOT_EXAM_KEY.md` (chỉ có trên máy PO, không công khai) | DECISION |
 | D-20 | Đề pilot chấp nhận `NG` cho Not Given, số ở câu 23 (`3`, `platform 3`) và mạo từ đứng đầu nếu vẫn trong giới hạn từ | DECISION |
 | A-04 | Pilot chỉ nhận người từ 18 tuổi; luồng người giám hộ (ACC-05) làm khi mở cho học viên dưới 18 | DECISION (theo D-15) |
 | A-01 | Mỗi học viên thuộc một giáo viên, có thể học nhiều lớp của giáo viên đó | ASSUMPTION |

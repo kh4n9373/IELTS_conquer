@@ -65,7 +65,7 @@ Mỗi mốc phải dùng được và có bằng chứng trước khi sang mốc
 
 | Mốc | Kết quả | Tiêu chí hoàn thành |
 |---|---|---|
-| **M0: Chuẩn bị** | Tài liệu mẫu và quy tắc | Đã có đề, đáp án ([PILOT_EXAM_KEY.md](PILOT_EXAM_KEY.md)), quy tắc biến thể (D-20) và bảng band đã duyệt. **Còn thiếu:** thời gian làm thủ công (mục 6) |
+| **M0: Chuẩn bị** | Tài liệu mẫu và quy tắc | Đã có đề, đáp án (`PILOT_EXAM_KEY.md`, chỉ có trên máy PO, không công khai), quy tắc biến thể (D-20) và bảng band đã duyệt. **Còn thiếu:** thời gian làm thủ công (mục 6) |
 | **M1: Nền tảng** | Đăng nhập, lớp, mời học viên | Giáo viên mời được học viên; có test chứng minh giáo viên khác không đọc được dữ liệu |
 | **M2: Tạo đề** | Upload PDF, khai báo cấu trúc, đáp án, quét, duyệt, publish | Tạo trọn một đề 40 câu; không publish được khi thiếu đáp án hoặc dạng câu |
 | **M3: Thi và chấm** | Giao bài, phòng thi, chấm, kết quả | Đạt kịch bản S1–S5, S11, S13, S14 ở mục 5 |
@@ -104,7 +104,7 @@ PO đã duyệt bảng này (D-17). Bảng **chỉ áp dụng cho đề loại I
 | S11 | Làm đề **Theo khóa** 40 câu được 30 câu đúng | Hiện 30/40 và 75%. Không có band ở kết quả, dashboard và câu trả lời của AI |
 | S12 | Xem thống kê đề pilot | Thấy đúng 4 nhóm: Matching 20 câu, Completion 10, Multiple Choice 6, True/False/Not Given 4; mỗi dòng hiện x/y |
 | S13 | Làm đề pilot 5 passage, 120 phút, chuyển giữa trang bài đọc và trang câu hỏi | Đồng hồ đúng 120 phút; mở đúng trang; câu đang nhập không mất |
-| S14 | Chạy bộ ca kiểm thử ở mục 3 của [PILOT_EXAM_KEY.md](PILOT_EXAM_KEY.md) và nộp một bài đúng toàn bộ theo đáp án | Mọi ca cho đúng kết quả; bài đúng toàn bộ được 40/40 |
+| S14 | Chạy bộ ca kiểm thử ở mục 3 của `PILOT_EXAM_KEY.md` (chỉ có trên máy PO, không công khai) và nộp một bài đúng toàn bộ theo đáp án | Mọi ca cho đúng kết quả; bài đúng toàn bộ được 40/40 |
 | S15 | Xem kết quả đề pilot theo Unit | Hiện điểm từng passage kèm Unit chính và Unit phụ cần ôn. Không hiện tỷ lệ đúng riêng cho từng Unit, vì đáp án chỉ gắn Unit theo passage |
 | S6 | Giáo viên sửa một đáp án sau khi đã có bài nộp | Bài được chấm lại, điểm và lịch sử cập nhật, nhận xét đã viết không mất |
 | S7 | Xem thống kê sau một bài, một dạng chỉ có 3 câu | Hiện số câu và nhãn "chưa đủ dữ liệu", không kết luận yếu |
@@ -170,7 +170,7 @@ Các ngưỡng này là đề xuất sản phẩm (ASSUMPTION). Mẫu 40 câu ch
 
 ## 10. Bàn giao cho Coding Agent
 
-Điểm bắt đầu là [HANDOFF.md](HANDOFF.md). Coding Agent cần đọc [PRODUCT_SPEC.md](PRODUCT_SPEC.md), tài liệu này, [PILOT_EXAM_KEY.md](PILOT_EXAM_KEY.md) và [báo cáo research](<reports/Khám phá sản phẩm luyện IELTS.md>) khi cần căn cứ. Khi phát hiện yêu cầu không khả thi, thiếu hoặc mâu thuẫn, Coding Agent báo lại để BA phân tích và PO quyết định, không tự đổi hành vi sản phẩm.
+Điểm bắt đầu là [HANDOFF.md](HANDOFF.md). Coding Agent cần đọc [PRODUCT_SPEC.md](PRODUCT_SPEC.md), tài liệu này, `PILOT_EXAM_KEY.md` (chỉ có trên máy PO, không công khai) và [báo cáo research](<reports/Khám phá sản phẩm luyện IELTS.md>) khi cần căn cứ. Khi phát hiện yêu cầu không khả thi, thiếu hoặc mâu thuẫn, Coding Agent báo lại để BA phân tích và PO quyết định, không tự đổi hành vi sản phẩm.
 
 Bảy điều không được vi phạm:
 

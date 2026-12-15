@@ -6,7 +6,7 @@ Read first:
 - Coding standards (what the Reviewer checks): `docs/process/CODING_STANDARDS.md`
 - Milestone status M0–M6: `docs/process/STATUS.md`
 - Product: `BA/PRODUCT_SPEC.md`, `BA/MVP_PLAN.md`
-- Specs, plans, ADRs: `docs/specs/`, `docs/plans/`, `docs/adr/`
+- Specs, plans, ADRs: `docs/specs/`, `docs/plans/`, `docs/adr/` (khi có)
 - Agent roles: `CEO/multiagent.md`. `CEO/` holds the CEO's decisions: read it, never edit it.
 - Code layout and how to run: `DEV/README.md`
 

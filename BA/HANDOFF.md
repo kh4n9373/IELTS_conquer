@@ -20,7 +20,7 @@
 | Thứ tự làm và định nghĩa hoàn thành | MVP_PLAN, mục 3 và 5 |
 | Ngoài phạm vi | MVP_PLAN, mục 2.2 |
 | Rủi ro và câu hỏi mở | MVP_PLAN, mục 8 và 9; PRODUCT_SPEC, mục 12 và 13 |
-| Đề, đáp án, ca kiểm thử chấm điểm | [PILOT_EXAM_KEY.md](PILOT_EXAM_KEY.md) |
+| Đề, đáp án, ca kiểm thử chấm điểm | `PILOT_EXAM_KEY.md` (chỉ có trên máy PO, không công khai) |
 | Căn cứ research | [Báo cáo research](<reports/Khám phá sản phẩm luyện IELTS.md>) |
 
 ## 2. Bảy điều không được vi phạm
