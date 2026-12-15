@@ -32,6 +32,7 @@
 .my-item.is-go { border-left-color: #e30b1c; }
 .my-item.is-off { border-left-color: #5a5a60; }
 .my-item .kicker { font-size: 0.8125rem; font-weight: 800; }
+.my-item .kicker + .tag { margin-left: 8px; }
 .my-item.is-go .kicker { color: #e30b1c; }
 .my-item h2 { margin: 2px 0; font-size: 1.3125rem; font-weight: 800; }
 .my-item .cta { flex: none; min-height: 44px; }
