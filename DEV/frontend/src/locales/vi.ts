@@ -516,6 +516,22 @@ export const vi = {
     aiOff: 'Bạn chưa đồng ý dùng AI nên agent đang tắt. Bài vẫn làm và chấm bình thường. Bật AI trong Cài đặt nếu muốn có gợi ý.',
     aiDown: 'Agent đang lỗi, thử lại sau. Bài làm và điểm vẫn dùng bình thường.',
   },
+  exams: {
+    eyebrow: 'Exam',
+    title: 'Đề thi',
+    lede: 'Bài giáo viên giao, đề tự luyện và phần ôn lại câu sai nằm chung một chỗ.',
+    tabs: { assigned: 'Được giao', self: 'Tự luyện', revision: 'Revision' },
+    counts: 'Tính vào tiến độ chính',
+    notCounts: 'Không tính vào tiến độ chính',
+    rule: {
+      assigned: 'Bài giao ở chế độ Thi tính vào tiến độ chính. Bài giao ở chế độ Luyện tập được tính riêng.',
+      self: 'Đề tự chọn để làm thử, điểm tính riêng, không trộn với điểm thi.',
+      revision: 'Làm lại các câu đã sai để ôn, không đổi điểm của bài gốc.',
+    },
+    kind: { ielts: 'Đề IELTS chuẩn', course: 'Đề theo khóa' },
+    size: (q: number, m: number) => `${q} câu · ${m} phút`,
+    wrong: (n: number) => `${n} câu sai để làm lại`,
+  },
   analysis: {
     eyebrow: 'Analysis',
     title: 'Tiến độ của bạn',

@@ -16,6 +16,7 @@ import { ExamRoomPage } from './pages/exam/room';
 import { ResultPage } from './pages/exam/result';
 import { ReviewPage } from './pages/exam/review';
 import { AnalysisPage } from './pages/analysis';
+import { ExamsPage } from './pages/exams';
 import { PracticeDoPage, PracticeSkillsPage, PracticeTypesPage } from './pages/practice';
 import { SettingsPage, SoonPage, StudentHomePage } from './pages/student';
 import { DetailsPage, EditorLayout, NewTestPage } from './pages/tests/editor';
@@ -98,7 +99,7 @@ const router = createBrowserRouter(
             <Route path=":skill" element={<PracticeTypesPage />} />
             <Route path=":skill/:type" element={<PracticeDoPage />} />
           </Route>
-          <Route path="/exams" element={<SoonPage area="exam" />} />
+          <Route path="/exams" element={<ExamsPage />} />
           <Route path="/analysis" element={<AnalysisPage />} />
           <Route path="/exam/:attemptId" element={<ExamRoomPage />} />
           <Route path="/results/:attemptId" element={<ResultPage />} />

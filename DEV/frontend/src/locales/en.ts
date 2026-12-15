@@ -515,6 +515,22 @@ export const en: Copy = {
     aiOff: 'You have not agreed to AI use, so the agent is off. The exercise and its score still work. Turn AI on in Settings to get hints.',
     aiDown: 'The agent is down; try again later. Your work and score are unaffected.',
   },
+  exams: {
+    eyebrow: 'Exam',
+    title: 'Tests',
+    lede: 'Assigned tests, self-practice tests and a redo of your wrong answers, all in one place.',
+    tabs: { assigned: 'Assigned', self: 'Self-practice', revision: 'Revision' },
+    counts: 'Counts toward main progress',
+    notCounts: 'Does not count toward main progress',
+    rule: {
+      assigned: 'Assignments in Exam mode count toward main progress. Assignments in Practice mode are tracked separately.',
+      self: 'Tests you pick to try; scored separately, never mixed with exam scores.',
+      revision: 'Redo questions you got wrong; the original score does not change.',
+    },
+    kind: { ielts: 'IELTS-standard test', course: 'Course test' },
+    size: (q, m) => `${q} questions · ${m} min`,
+    wrong: (n) => `${n} wrong answers to redo`,
+  },
   analysis: {
     eyebrow: 'Analysis',
     title: 'Your progress',
