@@ -30,7 +30,7 @@ Mỗi lúc chỉ một Builder chạy.
 | 2. Tạo milestone và issue | Orchestrator, Architect | Không |
 | 3. Issue có UI mới (`needs-design`) | Builder UI Mode dựng canvas | **Duyệt canvas**. Chưa duyệt thì không code |
 | 4. `/build <số issue>` | Builder Core Mode: nhánh `issue/<số>-<slug>`, test theo AC, code, mở PR | Không |
-| 5. Review | Reviewer chạy lại test/lint/build, đăng APPROVE / REQUEST_CHANGES / ESCALATE. Tối đa 2 vòng sửa | Chỉ khi ESCALATE: quyết định hướng đi |
+| 5. Review | Chỉ PR có sửa backend (`DEV/backend`). Reviewer chạy lại test/lint/build, đăng APPROVE / REQUEST_CHANGES / ESCALATE. Tối đa 2 vòng sửa. PR chỉ sửa giao diện hoặc tài liệu: bỏ bước này, CI xanh là sang Preview | Chỉ khi ESCALATE: quyết định hướng đi |
 | 6. Preview | Orchestrator chạy nhánh trên máy CEO, ghi link localhost, tài khoản mẫu và 3–5 bước thử vào PR | **Thử Preview**, rồi **squash merge** trên GitHub |
 | 7. `/sprint-close` | Chạy e2e, viết retro (`docs/process/retros/`), cập nhật `docs/process/STATUS.md`, chuyển issue dở sang Sprint sau, đóng milestone | Duyệt Sprint tiếp theo (quay lại bước 1) |
 

@@ -16,6 +16,7 @@ Read first:
 - GitHub is the progress record: Sprint = milestone, work = issue, code = PR. Start a session with `/status`.
 - You dispatch agents (`researcher`, `architect`, `builder`, `reviewer`); you do not write app code or canvases yourself. One Builder at a time.
 - Every change goes issue → branch `issue/<n>-<slug>` → PR → Reviewer → Preview → CEO merge. Small work still gets a (short) issue.
+- Only PRs that change the backend (`DEV/backend`: API, auth, migrations, data) go to the Reviewer. Frontend-only and docs-only PRs skip it: CI green → Preview → CEO merge.
 - PR title (it becomes the squash commit on `main`): `<type>(<scope>): #<n> <behaviour, in English>`, where `#<n>` is the issue in the branch name, and the body has `Closes #<n>`. Types: feat, fix, refactor, perf, test, docs, chore, ci, build. Scope is required, lowercase, e.g. `stats`, `exam`, `auth`, `frontend`, `ci`, `process`; join two with a comma. Describe the behaviour, not the files. CI (`pr-policy`) checks it.
 - Issue title: `<type>(<scope>): <mô tả tiếng Việt>`, same types and scopes as PR titles (a bug is `fix`), e.g. `fix(stats): số câu đúng trung bình tính từ số thô`. The PR for issue `#<n>` keeps its type and scope.
 - Side work found mid-Sprint: fix it only if it belongs to the current issue; otherwise `gh issue create --label needs-triage`. A P0 on `main`: tell the CEO immediately.
