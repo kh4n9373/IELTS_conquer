@@ -9,10 +9,11 @@ export const MOCK_TEACHER_NOTE = {
 };
 
 /** Canned answer built from the student's real wrong answers, so the sample stays tied to this attempt. */
-export const cannedReview = (q: string, wrong: { number: number; key: string[] }[], c: Copy['result']['canned']): string => {
+export const cannedReview = (q: string, items: { number: number; key: string[]; correct: boolean }[], c: Copy['result']['canned']): string => {
+  const wrong = items.filter((i) => !i.correct);
   if (!wrong.length) return c.noWrong;
-  const n = Number(q.match(/\d+/)?.[0]);
-  if (Number.isNaN(n)) return c.which(wrong.map((w) => w.number).join(', '));
-  const item = wrong.find((w) => w.number === n);
-  return item ? c.answer(item.number, item.key.join(' / ')) : c.correct(n);
+  // Only numbers that are questions in this attempt count; "câu 99" or "band 7" fall through.
+  const item = (q.match(/\d+/g) ?? []).map(Number).map((n) => items.find((i) => i.number === n)).find(Boolean);
+  if (!item) return c.which(wrong.map((w) => w.number).join(', '));
+  return item.correct ? c.correct(item.number) : c.answer(item.number, item.key.join(' / '));
 };
