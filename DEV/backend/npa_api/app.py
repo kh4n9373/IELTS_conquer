@@ -15,11 +15,13 @@ from .core.google import GoogleVerifier
 from .core.http import Access, Ctx, GuardedRoute, HttpError, RateLimiter
 from .core.mailer import Mailer
 from .core.storage import FileStore
+from .explain.llm import Chat
 from .routes import (
     admin,
     assignments,
     attempts,
     auth,
+    chatbot,
     classes,
     consent,
     invites,
@@ -95,6 +97,7 @@ def build_app(
     lifespan: Any = None,
     store: FileStore | None = None,
     google: GoogleVerifier | None = None,
+    chat: Chat | None = None,
 ) -> FastAPI:
     # Docs routes are off: they would be endpoints without an access rule.
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
@@ -107,6 +110,7 @@ def build_app(
         limiter=RateLimiter() if rate_limit else None,
         store=store,
         google=google,
+        chat=chat,
     )
     app.add_middleware(BodyLimit)
 
@@ -141,6 +145,7 @@ def build_app(
         test_files,
         assignments,
         attempts,
+        chatbot,
     ):
         app.router.routes.extend(module.router.routes)
 

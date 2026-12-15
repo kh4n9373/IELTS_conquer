@@ -1,10 +1,10 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router';
-import { api, type Consents } from '../lib/api';
+import { api, ApiError, type Consents } from '../lib/api';
 import { useI18n } from '../lib/i18n';
 import { Icon, order, PageHead } from '../components/ui';
-import { cannedReply, MOCK_PROJECTS, type Session } from '../mocks/student-chatbot';
+import { MOCK_PROJECTS, type Session, type Turn } from '../mocks/student-chatbot';
 import './practice.css';
 
 /** Screen 4: the student's own Projects (only the owner sees them) and a create form. FE only: new Projects live until reload. */
@@ -42,7 +42,7 @@ export function ChatbotProjectsPage() {
   );
 }
 
-/** Screen 5: sources with checkboxes, chat with citations (canned AI), chat sessions. */
+/** Screen 5: sources with checkboxes (sample), chat with the real LLM via /api/chat, chat sessions. */
 export function ChatbotProjectPage() {
   const projectId = useParams().projectId;
   // Remount per Project so picked/sessions never carry over between Projects.
@@ -50,12 +50,13 @@ export function ChatbotProjectPage() {
 }
 
 function ChatbotProject({ projectId }: { projectId?: string }) {
-  const { t, lang } = useI18n();
+  const { t } = useI18n();
   const project = MOCK_PROJECTS.find((p) => p.id === projectId);
   const [picked, setPicked] = useState<string[]>(() => project?.sources.filter((s) => !s.locked).map((s) => s.id) ?? []);
   const [sessions, setSessions] = useState<Session[]>(() => project?.sessions.length ? project.sessions : [{ id: 'new', title: t.chatbot.newSession, turns: [] }]);
   const [active, setActive] = useState(0);
   const [draft, setDraft] = useState('');
+  const [pending, setPending] = useState(false);
   const consents = useQuery({ queryKey: ['consents'], queryFn: () => api.get<Consents>('/api/consents') });
   if (!project) return <Navigate to="/chatbot" replace />;
 
@@ -64,12 +65,27 @@ function ChatbotProject({ projectId }: { projectId?: string }) {
   const aiOn = consents.data?.current.ai_processing;
   const selected = project.sources.filter((s) => picked.includes(s.id));
   const toggle = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
-  const send = (e: FormEvent) => {
+  const addTurns = (at: number, turns: Turn[], title?: string) =>
+    setSessions((all) => all.map((s, i) => (i === at ? { ...s, title: s.turns.length || !title ? s.title : title, turns: [...s.turns, ...turns] } : s)));
+  const send = async (e: FormEvent) => {
     e.preventDefault();
     const q = draft.trim();
-    if (!q || !session) return;
-    setSessions((all) => all.map((s, i) => (i === active ? { ...s, title: s.turns.length ? s.title : q.slice(0, 40), turns: [...s.turns, { from: 'me', text: q }, cannedReply(selected, lang)] } : s)));
+    if (!q || !session || pending) return;
+    const at = active;
+    const history = [...session.turns, { from: 'me', text: q } as Turn].filter((m) => !m.failed);
+    addTurns(at, [{ from: 'me', text: q }], q.slice(0, 40));
     setDraft('');
+    setPending(true);
+    try {
+      // The API takes at most 20 messages of 1000 characters; older turns are dropped.
+      const messages = history.slice(-20).map((m) => ({ role: m.from === 'me' ? 'user' : 'assistant', text: m.text.slice(0, 1000) }));
+      const res = await api.post<{ reply: string }>('/api/chat', { messages });
+      addTurns(at, [{ from: 'ai', text: res.reply }]);
+    } catch (err) {
+      addTurns(at, [{ from: 'ai', text: err instanceof ApiError && err.status === 429 ? t.chatbot.busy : t.chatbot.failed, failed: true }]);
+    } finally {
+      setPending(false);
+    }
   };
   const newSession = () => { setSessions((all) => [...all, { id: `n${all.length}`, title: t.chatbot.newSession, turns: [] }]); setActive(sessions.length); };
 
@@ -106,23 +122,24 @@ function ChatbotProject({ projectId }: { projectId?: string }) {
           ) : (
             <>
               <ul className="pr-msgs" aria-live="polite">
-                {!session?.turns.length && <li><span className="pr-who">{t.practice.canned}</span>{project.sources.length ? t.chatbot.greet : t.chatbot.noSources}</li>}
+                {!session?.turns.length && <li><span className="pr-who">{t.chatbot.ai}</span>{project.sources.length ? t.chatbot.greet : t.chatbot.noSources}</li>}
                 {session?.turns.map((m, i) => (
                   <li key={i} className={m.from === 'me' ? 'cb-me' : undefined}>
-                    <span className="pr-who">{m.from === 'me' ? t.chatbot.you : t.practice.canned}</span>
+                    <span className="pr-who">{m.from === 'me' ? t.chatbot.you : t.chatbot.ai}</span>
                     {m.text}
                     {m.cites?.length ? (
                       <ol className="cb-cites" aria-label={t.chatbot.cites}>
                         {m.cites.map((c) => <li key={c.source + c.where}>{title(c.source)} · {c.where}</li>)}
                       </ol>
-                    ) : m.from === 'ai' && <span className="muted pr-small">{t.chatbot.noCites}</span>}
+                    ) : m.from === 'ai' && !m.failed && <span className="muted pr-small">{t.chatbot.noCites}</span>}
                   </li>
                 ))}
+                {pending && <li><span className="pr-who">{t.chatbot.ai}</span><span className="muted">{t.chatbot.thinking}</span></li>}
               </ul>
               <form className="cb-ask" onSubmit={send}>
                 <label className="sr-only" htmlFor="cb-q">{t.chatbot.ask}</label>
-                <input id="cb-q" autoComplete="off" value={draft} onChange={(e) => setDraft(e.target.value)} placeholder={t.chatbot.ask} disabled={!aiOn || !selected.length} />
-                <button type="submit" disabled={!aiOn || !selected.length || !draft.trim()}>{t.chatbot.send}</button>
+                <input id="cb-q" autoComplete="off" maxLength={1000} value={draft} onChange={(e) => setDraft(e.target.value)} placeholder={t.chatbot.ask} disabled={!aiOn || !selected.length} />
+                <button type="submit" disabled={!aiOn || !selected.length || !draft.trim() || pending}>{t.chatbot.send}</button>
               </form>
               {!selected.length && project.sources.length > 0 && <p className="muted pr-small">{t.chatbot.pickOne}</p>}
             </>

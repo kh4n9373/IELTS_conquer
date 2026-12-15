@@ -18,9 +18,12 @@ log = logging.getLogger("npa.explain")
 
 Code = Literal["rate_limited", "provider_error", "bad_reply", "quota_exceeded"]
 Llm = Callable[[str, dict[str, Any]], dict[str, Any]]
+# (system prompt, [{"role": "user" | "assistant", "content": text}]) -> plain-text reply.
+Chat = Callable[[str, list[dict[str, str]]], str]
 
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
-GROQ_MODEL = "llama-3.3-70b-versatile"
+# llama-3.3-70b-versatile is no longer served (404 model_not_found, 2026-12).
+GROQ_MODEL = "openai/gpt-oss-120b"
 
 
 class LlmError(Exception):
@@ -96,14 +99,57 @@ def gemini(api_key: str, client: httpx.Client, model: str = GEMINI_MODEL) -> Llm
     return call
 
 
-def with_fallback(*providers: Llm) -> Llm:
-    def call(prompt: str, schema: dict[str, Any]) -> dict[str, Any]:
+def _text(text: Any) -> str:
+    if not isinstance(text, str) or not text.strip():
+        raise LlmError("bad_reply")
+    return text.strip()
+
+
+def groq_chat(api_key: str, client: httpx.Client, model: str = GROQ_MODEL) -> Chat:
+    def call(system: str, messages: list[dict[str, str]]) -> str:
+        body = {
+            "model": model,
+            "temperature": 0.5,
+            "messages": [{"role": "system", "content": system}, *messages],
+        }
+        data = _post(client, GROQ_URL, {"Authorization": f"Bearer {api_key}"}, body, 60)
+        try:
+            return _text(data["choices"][0]["message"]["content"])
+        except (KeyError, IndexError, TypeError):
+            raise LlmError("bad_reply") from None
+
+    call.__name__ = "groq"
+    return call
+
+
+def gemini_chat(api_key: str, client: httpx.Client, model: str = GEMINI_MODEL) -> Chat:
+    def call(system: str, messages: list[dict[str, str]]) -> str:
+        body = {
+            "systemInstruction": {"parts": [{"text": system}]},
+            "contents": [
+                {"role": "model" if m["role"] == "assistant" else "user", "parts": [{"text": m["content"]}]}
+                for m in messages
+            ],
+            "generationConfig": {"temperature": 0.5},
+        }
+        data = _post(client, GEMINI_URL.format(model=model), {"x-goog-api-key": api_key}, body, 60)
+        try:
+            return _text(data["candidates"][0]["content"]["parts"][0]["text"])
+        except (KeyError, IndexError, TypeError):
+            raise LlmError("bad_reply") from None
+
+    call.__name__ = "gemini"
+    return call
+
+
+def with_fallback[T](*providers: Callable[..., T]) -> Callable[..., T]:
+    def call(*args: Any) -> T:
         error = LlmError("provider_error")
         for provider in providers:
             try:
-                return provider(prompt, schema)
+                return provider(*args)
             except LlmError as e:
-                log.warning("explain provider %s failed: %s", getattr(provider, "__name__", "?"), e.code)
+                log.warning("llm provider %s failed: %s", getattr(provider, "__name__", "?"), e.code)
                 error = e
         raise error
 
@@ -116,3 +162,13 @@ def from_env(client: httpx.Client) -> Llm:
     if not key:
         return fallback
     return with_fallback(groq(key, client, os.environ.get("GROQ_MODEL", GROQ_MODEL)), fallback)
+
+
+def chat_from_env(client: httpx.Client) -> Chat | None:
+    """None when neither key is set: the chat route then answers 503."""
+    providers: list[Chat] = []
+    if key := os.environ.get("GROQ_API_KEY"):
+        providers.append(groq_chat(key, client, os.environ.get("GROQ_MODEL") or GROQ_MODEL))
+    if key := os.environ.get("GEMINI_API_KEY"):
+        providers.append(gemini_chat(key, client, os.environ.get("GEMINI_MODEL") or GEMINI_MODEL))
+    return with_fallback(*providers) if providers else None

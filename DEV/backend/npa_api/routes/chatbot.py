@@ -1,0 +1,57 @@
+"""Student chat with the LLM (Groq, then Gemini). Nothing is stored or logged."""
+
+from typing import Literal
+
+from fastapi import APIRouter
+
+from ..core.db import with_identity
+from ..core.http import Body, CtxDep, GuardedRoute, HttpError, IdentityDep, access, storable
+from ..explain.llm import LlmError
+from .consent import has_consent
+
+router = APIRouter(route_class=GuardedRoute)
+
+MAX_MESSAGES = 20
+MAX_CHARS = 1000
+CHAT_LIMIT = 20
+SYSTEM = (
+    "You are the IELTS study assistant of PANXG English, helping Vietnamese students. "
+    "Answer briefly and clearly. Reply in the language of the student's last message "
+    "(Vietnamese or English). Stay on English learning and IELTS."
+)
+STATUS = {"rate_limited": 429, "quota_exceeded": 429, "provider_error": 502, "bad_reply": 502}
+
+
+class ChatMessage(Body):
+    role: Literal["user", "assistant"]
+    text: str
+
+
+class ChatBody(Body):
+    messages: list[ChatMessage]
+
+
+def _valid(messages: list[ChatMessage]) -> bool:
+    if not 1 <= len(messages) <= MAX_MESSAGES or messages[-1].role != "user":
+        return False
+    try:
+        return all(0 < len(storable(m.text).strip()) and len(m.text) <= MAX_CHARS for m in messages)
+    except ValueError:
+        return False
+
+
+@router.post("/api/chat")
+@access(("student",), limit=CHAT_LIMIT)
+def chat(body: ChatBody, ctx: CtxDep, identity: IdentityDep) -> dict[str, str]:
+    if not _valid(body.messages):
+        raise HttpError(422, "invalid_chat")
+    with with_identity(ctx.pool, identity) as tx:
+        if not has_consent(tx, "ai_processing"):
+            raise HttpError(403, "ai_consent_required")
+    if ctx.chat is None:
+        raise HttpError(503, "chat_unavailable")
+    try:
+        reply = ctx.chat(SYSTEM, [{"role": m.role, "content": m.text} for m in body.messages])
+    except LlmError as err:
+        raise HttpError(STATUS[err.code], err.code) from None
+    return {"reply": reply}

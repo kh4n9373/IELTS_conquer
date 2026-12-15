@@ -84,3 +84,61 @@ def test_from_env_without_groq_uses_gemini_only(monkeypatch: pytest.MonkeyPatch)
     assert from_env(client(handler))("p", SCHEMA) == {"a": 1}
     assert hosts == ["generativelanguage.googleapis.com"]
     assert llm.GROQ_URL.startswith("https://api.groq.com/")
+
+
+HISTORY = [
+    {"role": "user", "content": "Hi"},
+    {"role": "assistant", "content": "Hello"},
+    {"role": "user", "content": "Help"},
+]
+
+
+def test_groq_chat_sends_system_and_history_and_returns_text() -> None:
+    seen: list[Any] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        seen.append(json.loads(req.content))
+        return groq_reply("Sure.")(req)
+
+    assert llm.groq_chat("k", client(handler))("sys", HISTORY) == "Sure."
+    assert seen[0]["messages"] == [{"role": "system", "content": "sys"}, *HISTORY]
+    assert "response_format" not in seen[0]
+
+
+def test_gemini_chat_maps_assistant_to_model() -> None:
+    seen: list[Any] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        seen.append(json.loads(req.content))
+        return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": "Ok."}]}}]})
+
+    assert llm.gemini_chat("g", client(handler))("sys", HISTORY) == "Ok."
+    assert seen[0]["systemInstruction"] == {"parts": [{"text": "sys"}]}
+    assert [c["role"] for c in seen[0]["contents"]] == ["user", "model", "user"]
+    assert seen[0]["contents"][1]["parts"] == [{"text": "Hello"}]
+
+
+def test_chat_empty_text_is_bad_reply() -> None:
+    with pytest.raises(LlmError) as err:
+        llm.groq_chat("k", client(groq_reply("  ")))("sys", HISTORY)
+    assert err.value.code == "bad_reply"
+
+
+def test_chat_from_env_falls_back_to_gemini(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("GROQ_API_KEY", "k")
+    monkeypatch.setenv("GEMINI_API_KEY", "g")
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        if req.url.host == "api.groq.com":
+            return httpx.Response(500)
+        return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": "From Gemini"}]}}]})
+
+    chat = llm.chat_from_env(client(handler))
+    assert chat is not None
+    assert chat("sys", HISTORY) == "From Gemini"
+
+
+def test_chat_from_env_without_keys_is_none(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    assert llm.chat_from_env(client(lambda req: httpx.Response(500))) is None
