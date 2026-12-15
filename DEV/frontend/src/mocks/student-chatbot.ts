@@ -4,8 +4,10 @@
 export type SourceKind = 'own' | 'teacher' | 'submitted';
 /** `locked`: an exam not yet submitted, so it cannot be selected (screen 5). */
 export type Source = { id: string; title: string; kind: SourceKind; locked?: boolean };
-/** `failed`: an error notice shown in the chat, never sent back to the LLM as history. */
-export type Turn = { from: 'me' | 'ai'; text: string; cites?: { source: string; where: string }[]; failed?: boolean };
+/** A cited passage: `quote` is the highlighted sentence, `before`/`after` its context. */
+export type Cite = { source: string; where: string; label: string; before: string; quote: string; after: string };
+/** `failed`: an error notice shown in the chat, never sent back to the LLM as history. `sample`: canned, not from the LLM. */
+export type Turn = { from: 'me' | 'ai'; text: string; cites?: Cite[]; failed?: boolean; sample?: boolean };
 export type Session = { id: string; title: string; turns: Turn[] };
 export type Project = { id: string; name: string; updated: string; sources: Source[]; sessions: Session[] };
 
@@ -17,8 +19,8 @@ export const MOCK_PROJECTS: Project[] = [
     sources: [
       { id: 's1', title: 'The Return of the City Bicycle.pdf', kind: 'teacher' },
       { id: 's2', title: 'Ghi chú từ vựng Unit 3.docx', kind: 'own' },
-      { id: 's3', title: 'Mock Test 2 · Reading (đã nộp)', kind: 'submitted' },
-      { id: 's4', title: 'Mock Test 3 · Reading (chưa nộp)', kind: 'submitted', locked: true },
+      { id: 's3', title: 'Mock Test 2 · Reading', kind: 'submitted' },
+      { id: 's4', title: 'Mock Test 3 · Reading', kind: 'submitted', locked: true },
     ],
     sessions: [
       {
@@ -28,8 +30,16 @@ export const MOCK_PROJECTS: Project[] = [
           { from: 'me', text: 'Vì sao câu "Most bike-share trips replace a car journey" là FALSE?' },
           {
             from: 'ai',
-            text: 'Đoạn C nói chuyến đi "often replace a bus journey rather than a car journey", tức là ngược với câu hỏi, nên đáp án là FALSE chứ không phải NOT GIVEN.',
-            cites: [{ source: 's1', where: 'đoạn C' }, { source: 's3', where: 'câu 2' }],
+            sample: true,
+            text: 'Đoạn C nói chuyến đi "often replace a bus journey rather than a car journey", tức là **ngược** với câu hỏi, nên đáp án là **FALSE** chứ không phải NOT GIVEN.',
+            cites: [
+              {
+                source: 's1', where: 'Đoạn C · trang 2', label: 'City Bicycle · đoạn C',
+                before: 'C  Planners hoped the schemes would take drivers off the road. In practice the picture is more mixed. Surveys in three cities found that bike-share trips ',
+                quote: 'often replace a bus journey rather than a car journey', after: ', and a smaller share replace walking.',
+              },
+              { source: 's3', where: 'Câu 2 · bạn chọn NOT GIVEN, đáp án FALSE', label: 'Mock Test 2 · câu 2', before: '2  ', quote: 'Most bike-share trips replace a car journey.', after: '  TRUE / FALSE / NOT GIVEN' },
+            ],
           },
         ],
       },
