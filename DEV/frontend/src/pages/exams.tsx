@@ -26,12 +26,13 @@ export function ExamsPage() {
         ))}
       </div>
       <p className="ex-rule in" style={order(4)}>
-        <span className={tab === 'assigned' ? 'tag tag-live' : 'tag'}>{tab === 'assigned' ? t.exams.counts : t.exams.notCounts}</span>
+        {/* Assigned mixes Exam rows (counted) and Practice rows (not), so each row carries its own tag (BR-13). */}
+        {tab !== 'assigned' && <span className="tag">{t.exams.notCounts}</span>}
         <span className="muted">{t.exams.rule[tab]}</span>
         {tab !== 'assigned' && sample}
       </p>
       <div role="tabpanel" aria-label={t.exams.tabs[tab]}>
-        {tab === 'assigned' && <MyAssignmentList />}
+        {tab === 'assigned' && <MyAssignmentList at={5} />}
         {tab === 'self' && (
           <ul className="pr-tiles pr-tiles-3 in" style={order(5)}>
             {MOCK_SELF_TESTS.map((x) => (
