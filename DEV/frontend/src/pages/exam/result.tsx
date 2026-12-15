@@ -1,11 +1,14 @@
 import { useQuery } from '@tanstack/react-query';
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type FormEvent } from 'react';
 import { Link, useParams } from 'react-router';
 import { ErrorAlert, Icon, Loading, PageHead } from '../../components/ui';
+import { api, type Consents } from '../../lib/api';
 import { examApi, type ResultPreview, type ResultReleased } from '../../lib/exam-api';
 import { useI18n } from '../../lib/i18n';
+import { cannedReview, MOCK_TEACHER_NOTE } from '../../mocks/student-result';
 import { useDateTime } from '../assignments/list';
 import '../../styles/result.css';
+import '../practice.css';
 
 export function ResultPage() {
   const { attemptId = '' } = useParams();
@@ -237,12 +240,64 @@ function Released({ data }: { data: ResultReleased | ResultPreview }) {
           </nav>
         )}
       </section>
+      {data.released && <ReviewPanes items={data.items} />}
       <div className="res-actions">
         <Link className="button-link auto secondary" to="/assignments" viewTransition><Icon name="back" />{t.result.back}</Link>
         {data.released && (
           <Link className="button-link auto" to={`/results/${attemptId}/review`} viewTransition>{t.review.details}<Icon name="arrow" /></Link>
         )}
       </div>
+    </div>
+  );
+}
+
+/** Screen 11: teacher comment sits above the AI and wins over it; the agent only exists on a released (submitted) result. */
+function ReviewPanes({ items }: { items: Item[] }) {
+  const { t } = useI18n();
+  const [msgs, setMsgs] = useState<{ me: string; ai: string }[]>([]);
+  const [draft, setDraft] = useState('');
+  const consents = useQuery({ queryKey: ['consents'], queryFn: () => api.get<Consents>('/api/consents') });
+  const aiOn = consents.data?.current.ai_processing;
+  const send = (e: FormEvent) => {
+    e.preventDefault();
+    const q = draft.trim();
+    if (!q) return;
+    setMsgs((m) => [...m, { me: q, ai: cannedReview(q, items.filter((i) => !i.correct)) }]);
+    setDraft('');
+  };
+  return (
+    <div className="pr-work res-review">
+      <section className="pr-pane" aria-labelledby="res-teacher-h">
+        <div className="pr-pane-head"><h2 id="res-teacher-h">{t.result.teacherNote}</h2><span className="tag">{t.student.sample}</span></div>
+        <p className="res-teacher-note">{MOCK_TEACHER_NOTE.text}</p>
+        <p className="muted pr-small">{MOCK_TEACHER_NOTE.teacher} · {MOCK_TEACHER_NOTE.date}</p>
+      </section>
+      <section className="pr-pane pr-agent" aria-labelledby="res-agent-h">
+        <div className="pr-pane-head"><h2 id="res-agent-h">{t.result.agent}</h2><span className="tag tag-live">AI</span></div>
+        {consents.isError ? (
+          <p className="muted">{t.result.aiDown}</p>
+        ) : consents.data && !aiOn ? (
+          <div className="pr-agent-off">
+            <p>{t.result.aiOff}</p>
+            <Link className="button-link secondary" to="/settings" viewTransition>{t.nav.settings}</Link>
+          </div>
+        ) : (
+          <>
+            <ul className="pr-msgs" aria-live="polite">
+              <li><span className="pr-who">{t.practice.canned}</span>{t.result.agentGreet}</li>
+              {msgs.flatMap((m, i) => [
+                <li key={`q${i}`} className="cb-me"><span className="pr-who">{t.result.you}</span>{m.me}</li>,
+                <li key={`a${i}`}><span className="pr-who">{t.practice.canned}</span>{m.ai}</li>,
+              ])}
+            </ul>
+            <form className="cb-ask" onSubmit={send}>
+              <label className="sr-only" htmlFor="res-q">{t.result.ask}</label>
+              <input id="res-q" autoComplete="off" value={draft} onChange={(e) => setDraft(e.target.value)} placeholder={t.result.ask} disabled={!aiOn} />
+              <button type="submit" disabled={!aiOn || !draft.trim()}>{t.result.send}</button>
+            </form>
+          </>
+        )}
+      </section>
     </div>
   );
 }
