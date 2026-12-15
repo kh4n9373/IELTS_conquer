@@ -122,6 +122,8 @@ def test_stats_endpoint(h: Harness) -> None:
     h.create_user("stats-teacher@test.local", "teacher")
     teacher = h.login("stats-teacher@test.local")
     test_id = publish_test(h, teacher, answers={1: ["alpha"], 2: ["beta"]})
+    # Units must not become the topic: stats group by passage (S15).
+    h.owner_rows("update sections set units_primary = '{Unit 3}' where test_id = %s", (test_id,))
     class_id, students = make_class_with_students(h, teacher, 3)
     res = h.call(
         teacher,
@@ -154,3 +156,40 @@ def test_stats_endpoint(h: Harness) -> None:
     assert body["summary"]["flagTotal"] == 2 and body["summary"]["flagCorrect"] == 1
     assert body["topics"][0]["name"] == "Passage 1"
     assert h.call(students[0].cookie, "GET", f"/api/assignments/{aid}/stats").status in (403, 404)
+
+
+def test_s12_pilot_groups_show_x_of_y() -> None:
+    kinds = ["matching_headings"] * 20 + ["note_completion"] * 10 + ["multiple_choice"] * 6 + ["tfng"] * 4
+    qs = [Question(n, t, "", [], "Passage") for n, t in enumerate(kinds, 1)]
+    right = set(range(1, 16)) | set(range(21, 26)) | {31, 32, 33} | {37}  # 15, 5, 3, 1
+    items = {n: Item("x" if n in right else "y", n in right, ["x"]) for n in range(1, 41)}
+    out = build_stats(qs, [Graded("a", "A", "1", T0, T0, len(right), 40, 60, None, items)], 3600)
+    assert [(g["group"], g["total"]) for g in out["groups"]] == [
+        ("matching", 20),
+        ("completion", 10),
+        ("multiple_choice", 6),
+        ("tfng", 4),
+    ]
+    assert out["students"][0]["groups"] == [15, 5, 3, 1]
+    assert [g["percent"] for g in out["groups"]] == [75, 50, 50, 25]
+
+
+def test_s7_small_group_is_not_enough_data() -> None:
+    out = build_stats(QUESTIONS[:3], [student("ann", "BAC")], 600)
+    [group] = out["groups"]
+    assert group["total"] == 3 and group["enoughData"] is False
+
+
+def test_s12_group_mean_correct_is_exact_not_from_rounded_percent() -> None:
+    qs = [Question(n, "matching_headings", "", [], "Passage") for n in range(1, 21)]
+
+    def got(sid: str, k: int) -> Graded:
+        items = {n: Item("x" if n <= k else "y", n <= k, ["x"]) for n in range(1, 21)}
+        return Graded(sid, sid, sid, T0, T0, k, 20, k * 5, None, items)
+
+    [group] = build_stats(qs, [got("a", 13), got("b", 14)], 3600)["groups"]
+    assert group["meanCorrect"] == 13.5  # percent rounds to 68, which would give 13.6
+
+
+def test_s7_threshold_comes_from_the_api() -> None:
+    assert build_stats(QUESTIONS[:3], [student("ann", "BAC")], 600)["minGroupQuestions"] == 5

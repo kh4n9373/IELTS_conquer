@@ -305,7 +305,7 @@ def assignment_stats(id: UUID, ctx: CtxDep, identity: IdentityDep) -> Any:
         if head is None:
             raise not_found()
         qrows = tx.execute(
-            """select q.number, q.question_type, q.prompt, q.options, s.title, s.units_primary,
+            """select q.number, q.question_type, q.prompt, q.options, s.title,
                       e.correct as explanation, e.source
                from questions q join sections s on s.id = q.section_id
                left join keys.question_explanations e on e.question_id = q.id
@@ -341,7 +341,7 @@ def assignment_stats(id: UUID, ctx: CtxDep, identity: IdentityDep) -> Any:
             type=q["question_type"],
             prompt=q["prompt"],
             options=list(q["options"]),
-            topic=(q["units_primary"][0] if q["units_primary"] else q["title"]).strip() or q["title"],
+            topic=q["title"],  # by passage: keys tie Units to a passage, not to a question (S15)
             explanation=q["explanation"],
             explanation_source=q["source"],
         )

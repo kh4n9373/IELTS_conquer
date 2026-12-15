@@ -171,7 +171,16 @@ def test_full_result_after_release(h: Harness, teacher: str, course_test: str) -
     assert res.status == 200 and res.json["released"] is True
     body = res.json
     assert (body["correct"], body["total"], body["percent"]) == (1, 3, 33.33)
-    assert body["sections"] == [{"position": 1, "title": "Passage 1", "correct": 1, "total": 3}]
+    assert body["sections"] == [
+        {
+            "position": 1,
+            "title": "Passage 1",
+            "unitsPrimary": [],
+            "unitsSecondary": [],
+            "correct": 1,
+            "total": 3,
+        }
+    ]
     first = {"number": 1, "answer": "alpha-secret", "correct": True, "key": ["alpha-secret"]}
     assert body["items"][0] == first
     assert body["items"][1]["correct"] is False and body["items"][1]["key"] == ["beta-secret"]
@@ -189,6 +198,22 @@ def test_result_has_test_title_and_submit_time(h: Harness, teacher: str, course_
     submitted = datetime.fromisoformat(body["submittedAt"])
     assert submitted.tzinfo is not None and submitted.utcoffset() == timedelta(0)
     assert submitted == h.now + timedelta(hours=2)
+
+
+def test_s15_passage_score_carries_its_units(h: Harness, teacher: str) -> None:
+    tid = publish_test(h, teacher, answers=KEY)
+    h.owner_rows(
+        "update sections set units_primary = '{Unit 3}', units_secondary = '{Unit 1,Unit 2}'"
+        " where test_id = %s",
+        (tid,),
+    )
+    s = Setup(h, teacher, tid, 1)
+    body = s.result(s.students[0].cookie, s.do(s.students[0], s.assign(), (1, "alpha-secret"))).json
+    [passage] = body["sections"]
+    assert (passage["correct"], passage["total"]) == (1, 3)
+    assert (passage["unitsPrimary"], passage["unitsSecondary"]) == (["Unit 3"], ["Unit 1", "Unit 2"])
+    # Units come only with the passage score: no per-Unit percent anywhere.
+    assert "unit" not in " ".join(keys_of(body) - {"unitsPrimary", "unitsSecondary"}).lower()
 
 
 def ielts_result(h: Harness, teacher: str, test_type: str) -> tuple[Setup, str]:
