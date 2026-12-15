@@ -504,7 +504,7 @@ export const vi = {
     skillNames: { reading: 'Reading', listening: 'Listening', writing: 'Writing', speaking: 'Speaking' },
     noData: 'Chưa đủ dữ liệu',
     types: 'Theo dạng câu',
-    confidence: { low: 'Tin cậy thấp', mid: 'Tin cậy vừa', high: 'Tin cậy cao' },
+    confidence: { none: 'Chưa đủ để kết luận', low: 'Cần xem thêm', mid: 'Tín hiệu sơ bộ', high: 'Có thể xem xu hướng' },
     units: 'Đề theo khóa · Theo Unit',
     unitsNote: 'Đề theo khóa chỉ có điểm và tỷ lệ đúng, không quy ra band.',
     unitProgress: (done: number, tests: number) => `${done}/${tests} bài`,

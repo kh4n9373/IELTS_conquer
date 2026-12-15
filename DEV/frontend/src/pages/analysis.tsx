@@ -4,8 +4,8 @@ import { MOCK_QUESTION_TYPES, MOCK_SKILLS, MOCK_TRACKS, MOCK_UNITS, type Attempt
 import './analysis.css';
 
 const pct = (c: number, t: number) => Math.round((c / t) * 100);
-// BR-09: confidence follows the number of questions behind the figure.
-const confidence = (total: number) => (total < 10 ? 'low' : total < 25 ? 'mid' : 'high');
+// BR-09 (PRODUCT_SPEC): four confidence levels by the number of questions behind the figure.
+const confidence = (total: number) => (total < 5 ? 'none' : total < 10 ? 'low' : total < 20 ? 'mid' : 'high');
 
 function TrendTile({ name, attempts }: { name: string; attempts: Attempt[] }) {
   const { t } = useI18n();
@@ -116,7 +116,7 @@ export function AnalysisPage() {
                   <span className="an-bar" aria-hidden="true"><i style={{ width: `${(u.done / u.tests) * 100}%` }} /></span>
                   <span>{t.analysis.unitProgress(u.done, u.tests)}</span>
                   {u.total ? (
-                    <span className="muted">{pct(u.correct, u.total)}% · {t.analysis.correct(u.correct, u.total)}</span>
+                    <span className="muted">{pct(u.correct, u.total)}% · {t.analysis.correct(u.correct, u.total)} · {t.analysis.confidence[confidence(u.total)]}</span>
                   ) : <span className="muted">{t.analysis.unitEmpty}</span>}
                 </li>
               ))}

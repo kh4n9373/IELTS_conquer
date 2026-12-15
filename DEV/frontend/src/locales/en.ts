@@ -503,7 +503,7 @@ export const en: Copy = {
     skillNames: { reading: 'Reading', listening: 'Listening', writing: 'Writing', speaking: 'Speaking' },
     noData: 'Not enough data',
     types: 'By question type',
-    confidence: { low: 'Low confidence', mid: 'Medium confidence', high: 'High confidence' },
+    confidence: { none: 'Too few to conclude', low: 'Needs more data', mid: 'Early signal', high: 'Trend is readable' },
     units: 'Course tests · By Unit',
     unitsNote: 'Course tests show score and percent correct only, no band.',
     unitProgress: (done, tests) => `${done}/${tests} tests`,
