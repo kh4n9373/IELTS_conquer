@@ -24,7 +24,7 @@ DEV/
       testing.py            throwaway test databases
     tests/                  API and database tests
     tests/e2e/              browser flow
-  docs/                     architecture, design system, plans
+  docs/                     architecture, design system (specs and plans: ../docs/)
   assets/                   brand files such as the logo
   exam/                     full exam and answer key, never committed
   docker-compose.yml        local PostgreSQL

@@ -8,7 +8,7 @@
 
 **Tech Stack:** Python 3.13, FastAPI, psycopg 3, raw SQL migrations, httpx; React + react-query + react-router; pytest against a real Postgres (`TEST_DATABASE_URL`).
 
-**Spec:** `docs/superpowers/specs/2026-11-24-answer-explanations-design.md`
+**Spec:** `docs/specs/2026-11-24-answer-explanations-design.md`
 
 ## Global Constraints
 

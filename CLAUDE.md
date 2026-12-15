@@ -1,8 +1,12 @@
 # PANXG English
 
 Read first:
-- Process (design): `docs/specs/2026-12-13-dev-process-design.md`
-- Glossary: `docs/process/CONTEXT.md`
+- Process: `docs/process/PROCESS.md` (why: `docs/specs/2026-12-13-dev-process-design.md`)
+- Glossary and severity P0–P3: `docs/process/CONTEXT.md`
+- Coding standards (what the Reviewer checks): `docs/process/CODING_STANDARDS.md`
+- Milestone status M0–M6: `docs/process/STATUS.md`
+- Product: `BA/PRODUCT_SPEC.md`, `BA/MVP_PLAN.md`
+- Specs, plans, ADRs: `docs/specs/`, `docs/plans/`, `docs/adr/` (khi có)
 - Agent roles: `CEO/multiagent.md`. `CEO/` holds the CEO's decisions: read it, never edit it.
 - Code layout and how to run: `DEV/README.md`
 
