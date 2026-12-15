@@ -104,7 +104,9 @@ export type StatsGroup = {
   questions: number[];
   total: number;
   percent: number;
-  /** False under 5 questions: show the count, draw no conclusion (S7). */
+  /** Class mean correct in the group, unrounded by percent. */
+  meanCorrect: number;
+  /** False under minGroupQuestions: show the count, draw no conclusion (S7). */
   enoughData: boolean;
 };
 export type AssignmentStats = {
@@ -114,6 +116,7 @@ export type AssignmentStats = {
   summary: StatsSummary | null;
   topics: StatsTopic[];
   groups: StatsGroup[];
+  minGroupQuestions: number;
   questions: StatsQuestion[];
   students: StatsStudent[];
 };

@@ -250,13 +250,13 @@ function Overview({ stats }: { stats: AssignmentStats }) {
       </div>
 
       {stats.groups.length > 0 && (
-        <Card title={t.stats.groupTitle} sub={t.stats.groupSub}>
+        <Card title={t.stats.groupTitle} sub={t.stats.groupSub(stats.minGroupQuestions)}>
           <div className="st-bars">
             {stats.groups.map((g) => (
               <div key={g.group} className="st-hbar">
                 <span>{t.stats.groupNames[g.group] ?? g.group}</span>
                 <div><i className={g.enoughData ? `tone-${toneOf(stats, g.percent)}` : 'tone-none'} style={{ width: pct(Math.max(g.percent, 2)) }} /></div>
-                <strong>{`${Math.round((g.percent * g.total) / 10) / 10}/${g.total}`}{g.enoughData ? '' : ` · ${t.stats.notEnough}`}</strong>
+                <strong>{`${g.meanCorrect}/${g.total}`}{g.enoughData ? '' : ` · ${t.stats.notEnough}`}</strong>
               </div>
             ))}
           </div>

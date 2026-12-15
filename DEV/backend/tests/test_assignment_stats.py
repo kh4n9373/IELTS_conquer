@@ -178,3 +178,18 @@ def test_s7_small_group_is_not_enough_data() -> None:
     out = build_stats(QUESTIONS[:3], [student("ann", "BAC")], 600)
     [group] = out["groups"]
     assert group["total"] == 3 and group["enoughData"] is False
+
+
+def test_s12_group_mean_correct_is_exact_not_from_rounded_percent() -> None:
+    qs = [Question(n, "matching_headings", "", [], "Passage") for n in range(1, 21)]
+
+    def got(sid: str, k: int) -> Graded:
+        items = {n: Item("x" if n <= k else "y", n <= k, ["x"]) for n in range(1, 21)}
+        return Graded(sid, sid, sid, T0, T0, k, 20, k * 5, None, items)
+
+    [group] = build_stats(qs, [got("a", 13), got("b", 14)], 3600)["groups"]
+    assert group["meanCorrect"] == 13.5  # percent rounds to 68, which would give 13.6
+
+
+def test_s7_threshold_comes_from_the_api() -> None:
+    assert build_stats(QUESTIONS[:3], [student("ann", "BAC")], 600)["minGroupQuestions"] == 5

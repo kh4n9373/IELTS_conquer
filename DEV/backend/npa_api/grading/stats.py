@@ -261,10 +261,12 @@ def build_stats(questions: list[Question], graded: list[Graded], duration: int) 
                 "questions": nums,
                 "total": len(nums),
                 "percent": _pct(sum(s["groups"][i] for s in students), n * len(nums)) if n else 0,
+                "meanCorrect": round(sum(s["groups"][i] for s in students) / n, 1) if n else 0,
                 "enoughData": len(nums) >= MIN_GROUP_QUESTIONS,
             }
             for i, (k, nums) in enumerate(by_group.items())
         ],
+        "minGroupQuestions": MIN_GROUP_QUESTIONS,
         "questions": qs,
         "students": students,
     }
