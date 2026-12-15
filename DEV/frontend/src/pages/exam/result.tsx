@@ -262,7 +262,7 @@ function ReviewPanes({ items }: { items: Item[] }) {
     e.preventDefault();
     const q = draft.trim();
     if (!q) return;
-    setMsgs((m) => [...m, { me: q, ai: cannedReview(q, items.filter((i) => !i.correct)) }]);
+    setMsgs((m) => [...m, { me: q, ai: cannedReview(q, items.filter((i) => !i.correct), t.result.canned) }]);
     setDraft('');
   };
   return (

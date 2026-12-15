@@ -938,6 +938,12 @@ export const en: Copy = {
     send: 'Send',
     you: 'You',
     aiOff: 'You have not agreed to AI use, so the review agent is off. Your score and answers still show. Turn AI on in Settings to ask.',
+    canned: {
+      noWrong: 'You got every question right. You can ask how to work faster.',
+      which: (list: string) => `Which question do you mean? You missed: ${list}.`,
+      correct: (n: number) => `You got question ${n} right. Ask about one you missed.`,
+      answer: (n: number, key: string) => `Question ${n}: the answer is ${key}. Find the sentence in the passage with the question's keywords, then compare each part's meaning. This is a sample answer, not real AI yet.`,
+    },
     aiDown: 'The agent is down, try again later. Your score and answers still show.',
     retry: 'Try again',
   },
