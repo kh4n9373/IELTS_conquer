@@ -1,5 +1,7 @@
 // shortcut: sample Projects, sources and canned AI replies for Chatbot until the backend and RAG ship (autopilot 2026-12-15); replace with API queries.
 
+import type { Lang } from '../lib/i18n';
+
 /** SF-03: a Project draws on personal files, teacher-shared files and submitted work. */
 export type SourceKind = 'own' | 'teacher' | 'submitted';
 /** `locked`: an exam not yet submitted, so it cannot be selected (screen 5). */
@@ -39,8 +41,10 @@ export const MOCK_PROJECTS: Project[] = [
 ];
 
 /** Canned answer that cites only the sources the student selected. */
-export const cannedReply = (selected: Source[]): Turn => ({
+export const cannedReply = (selected: Source[], lang: Lang): Turn => ({
   from: 'ai',
-  text: `Dựa trên ${selected.length} nguồn bạn chọn: ý chính nằm ở các đoạn được trích bên dưới. Đây là câu trả lời mẫu, chưa phải AI thật.`,
-  cites: selected.slice(0, 2).map((s, i) => ({ source: s.id, where: i === 0 ? 'đoạn A' : 'trang 1' })),
+  text: lang === 'vi'
+    ? `Dựa trên ${selected.length} nguồn bạn chọn: ý chính nằm ở các đoạn được trích bên dưới. Đây là câu trả lời mẫu, chưa phải AI thật.`
+    : `Based on the ${selected.length} sources you picked: the key points are in the passages cited below. This is a sample answer, not real AI yet.`,
+  cites: selected.slice(0, 2).map((s, i) => ({ source: s.id, where: lang === 'vi' ? (i === 0 ? 'đoạn A' : 'trang 1') : (i === 0 ? 'paragraph A' : 'page 1') })),
 });

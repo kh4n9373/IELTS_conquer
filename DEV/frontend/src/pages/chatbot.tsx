@@ -9,13 +9,13 @@ import './practice.css';
 
 /** Screen 4: the student's own Projects (only the owner sees them) and a create form. FE only: new Projects live until reload. */
 export function ChatbotProjectsPage() {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const nav = useNavigate();
   const [name, setName] = useState('');
   const create = (e: FormEvent) => {
     e.preventDefault();
     const id = `p${Date.now()}`;
-    MOCK_PROJECTS.unshift({ id, name: name.trim(), updated: new Date().toLocaleDateString('vi-VN'), sources: [], sessions: [] });
+    MOCK_PROJECTS.unshift({ id, name: name.trim(), updated: new Date().toLocaleDateString(lang === 'vi' ? 'vi-VN' : 'en-GB'), sources: [], sessions: [] });
     nav(id, { viewTransition: true });
   };
   return (
@@ -44,8 +44,14 @@ export function ChatbotProjectsPage() {
 
 /** Screen 5: sources with checkboxes, chat with citations (canned AI), chat sessions. */
 export function ChatbotProjectPage() {
-  const { t } = useI18n();
-  const project = MOCK_PROJECTS.find((p) => p.id === useParams().projectId);
+  const projectId = useParams().projectId;
+  // Remount per Project so picked/sessions never carry over between Projects.
+  return <ChatbotProject key={projectId} projectId={projectId} />;
+}
+
+function ChatbotProject({ projectId }: { projectId?: string }) {
+  const { t, lang } = useI18n();
+  const project = MOCK_PROJECTS.find((p) => p.id === projectId);
   const [picked, setPicked] = useState<string[]>(() => project?.sources.filter((s) => !s.locked).map((s) => s.id) ?? []);
   const [sessions, setSessions] = useState<Session[]>(() => project?.sessions.length ? project.sessions : [{ id: 'new', title: t.chatbot.newSession, turns: [] }]);
   const [active, setActive] = useState(0);
@@ -62,7 +68,7 @@ export function ChatbotProjectPage() {
     e.preventDefault();
     const q = draft.trim();
     if (!q || !session) return;
-    setSessions((all) => all.map((s, i) => (i === active ? { ...s, title: s.turns.length ? s.title : q.slice(0, 40), turns: [...s.turns, { from: 'me', text: q }, cannedReply(selected)] } : s)));
+    setSessions((all) => all.map((s, i) => (i === active ? { ...s, title: s.turns.length ? s.title : q.slice(0, 40), turns: [...s.turns, { from: 'me', text: q }, cannedReply(selected, lang)] } : s)));
     setDraft('');
   };
   const newSession = () => { setSessions((all) => [...all, { id: `n${all.length}`, title: t.chatbot.newSession, turns: [] }]); setActive(sessions.length); };
