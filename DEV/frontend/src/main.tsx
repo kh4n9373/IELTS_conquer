@@ -15,6 +15,7 @@ import { SetupPage } from './pages/setup/setup';
 import { ExamRoomPage } from './pages/exam/room';
 import { ResultPage } from './pages/exam/result';
 import { ReviewPage } from './pages/exam/review';
+import { AnalysisPage } from './pages/analysis';
 import { SettingsPage, SoonPage, StudentHomePage } from './pages/student';
 import { DetailsPage, EditorLayout, NewTestPage } from './pages/tests/editor';
 import { KeyPage } from './pages/tests/key';
@@ -93,7 +94,7 @@ const router = createBrowserRouter(
           <Route path="/chatbot" element={<SoonPage area="chatbot" />} />
           <Route path="/practice" element={<SoonPage area="practice" />} />
           <Route path="/exams" element={<SoonPage area="exam" />} />
-          <Route path="/analysis" element={<SoonPage area="analysis" />} />
+          <Route path="/analysis" element={<AnalysisPage />} />
           <Route path="/exam/:attemptId" element={<ExamRoomPage />} />
           <Route path="/results/:attemptId" element={<ResultPage />} />
           <Route path="/results/:attemptId/review" element={<ReviewPage />} />
