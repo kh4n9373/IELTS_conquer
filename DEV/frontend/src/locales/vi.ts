@@ -939,6 +939,12 @@ export const vi = {
     send: 'Gửi',
     you: 'Bạn',
     aiOff: 'Bạn chưa đồng ý dùng AI nên agent chữa bài đang tắt. Điểm và bài làm vẫn xem bình thường. Bật AI trong Cài đặt nếu muốn hỏi.',
+    canned: {
+      noWrong: 'Bài này không có câu sai. Bạn có thể hỏi về cách làm nhanh hơn.',
+      which: (list: string) => `Bạn muốn hỏi câu nào? Các câu sai: ${list}.`,
+      correct: (n: number) => `Câu ${n} bạn đã làm đúng. Hãy hỏi về một câu sai.`,
+      answer: (n: number, key: string) => `Câu ${n}: đáp án là ${key}. Tìm câu trong bài đọc chứa từ khóa của câu hỏi rồi so nghĩa từng vế. Đây là câu trả lời mẫu, chưa phải AI thật.`,
+    },
     aiDown: 'Agent đang lỗi, thử lại sau. Điểm và bài làm vẫn xem bình thường.',
     retry: 'Thử lại',
   },
