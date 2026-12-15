@@ -243,7 +243,7 @@ function MyAssignments() {
 }
 
 /** The student's assignments with start / continue / result actions; also the Exam page's "Được giao" tab. */
-export function MyAssignmentList() {
+export function MyAssignmentList({ at = 3 }: { at?: number }) {
   const { t } = useI18n();
   const dateTime = useDateTime();
   const navigate = useNavigate();
@@ -282,7 +282,7 @@ export function MyAssignmentList() {
 
   return (
     <>
-      <section className="in" style={order(3)}>
+      <section className="in" style={order(at)}>
         <ErrorAlert error={list.error ?? start.error} />
         {list.isPending && <Loading />}
         {list.data?.length === 0 && <Empty title={t.my.emptyTitle}>{t.my.emptyBody}</Empty>}
@@ -294,6 +294,7 @@ export function MyAssignmentList() {
               <li key={row.id} data-key={row.id} className={`my-item${go ? ' is-go' : action.run === null ? ' is-off' : ''}`}>
                 <div>
                   <span className="kicker">{kicker(row)}</span>
+                  {row.mode === 'exam' && <span className="tag tag-live">{t.exams.counts}</span>}
                   <h2>{row.testTitle ?? t.my.untitled}</h2>
                   <span className="muted">
                     {[row.className, row.status === 'upcoming' ? t.my.metaOpens(dateTime(row.opensAt)) : t.my.meta(dateTime(row.dueAt), row.durationMinutes === null ? null : t.my.minutes(row.durationMinutes), row.maxAttempts), t.assignments.modes[row.mode], t.my.used(row.attemptsUsed, row.maxAttempts)].filter(Boolean).join(' · ')}
