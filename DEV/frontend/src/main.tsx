@@ -16,6 +16,7 @@ import { ExamRoomPage } from './pages/exam/room';
 import { ResultPage } from './pages/exam/result';
 import { ReviewPage } from './pages/exam/review';
 import { AnalysisPage } from './pages/analysis';
+import { PracticeDoPage, PracticeSkillsPage, PracticeTypesPage } from './pages/practice';
 import { SettingsPage, SoonPage, StudentHomePage } from './pages/student';
 import { DetailsPage, EditorLayout, NewTestPage } from './pages/tests/editor';
 import { KeyPage } from './pages/tests/key';
@@ -92,7 +93,11 @@ const router = createBrowserRouter(
           <Route path="/home" element={<StudentHomePage />} />
           {/* Each area swaps its SoonPage for the real page when it ships. /exams, not /exam: /exam/* is the full-screen room. */}
           <Route path="/chatbot" element={<SoonPage area="chatbot" />} />
-          <Route path="/practice" element={<SoonPage area="practice" />} />
+          <Route path="/practice">
+            <Route index element={<PracticeSkillsPage />} />
+            <Route path=":skill" element={<PracticeTypesPage />} />
+            <Route path=":skill/:type" element={<PracticeDoPage />} />
+          </Route>
           <Route path="/exams" element={<SoonPage area="exam" />} />
           <Route path="/analysis" element={<AnalysisPage />} />
           <Route path="/exam/:attemptId" element={<ExamRoomPage />} />

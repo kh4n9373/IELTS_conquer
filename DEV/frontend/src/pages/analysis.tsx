@@ -5,7 +5,7 @@ import './analysis.css';
 
 const pct = (c: number, t: number) => Math.round((c / t) * 100);
 // BR-09 (PRODUCT_SPEC): four confidence levels by the number of questions behind the figure.
-const confidence = (total: number) => (total < 5 ? 'none' : total < 10 ? 'low' : total < 20 ? 'mid' : 'high');
+export const confidence = (total: number) => (total < 5 ? 'none' : total < 10 ? 'low' : total < 20 ? 'mid' : 'high');
 
 function TrendTile({ name, attempts }: { name: string; attempts: Attempt[] }) {
   const { t } = useI18n();
