@@ -161,3 +161,7 @@
   .rev-hero { padding: 24px 16px; }
   .rev-pair { grid-template-columns: 1fr; }
 }
+
+/* Screen 11: teacher comment and review agent, seamed panes shared with Practice. */
+.res-review { grid-template-columns: minmax(0, 1fr); }
+.res-teacher-note { margin: 0; line-height: 1.6; }
