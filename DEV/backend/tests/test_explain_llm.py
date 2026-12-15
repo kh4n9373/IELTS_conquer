@@ -142,3 +142,22 @@ def test_chat_from_env_without_keys_is_none(monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.delenv("GROQ_API_KEY", raising=False)
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     assert llm.chat_from_env(client(lambda req: httpx.Response(500))) is None
+
+
+def test_from_env_treats_empty_model_names_as_unset(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("GROQ_API_KEY", "k")
+    monkeypatch.setenv("GEMINI_API_KEY", "g")
+    monkeypatch.setenv("GROQ_MODEL", "")
+    monkeypatch.setenv("GEMINI_MODEL", "")
+    models: list[str] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        if req.url.host == "api.groq.com":
+            models.append(json.loads(req.content)["model"])
+            return httpx.Response(500)
+        models.append(req.url.path)
+        return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": '{"a":1}'}]}}]})
+
+    assert from_env(client(handler))("p", SCHEMA) == {"a": 1}
+    assert models[0] == llm.GROQ_MODEL
+    assert llm.GEMINI_MODEL in models[1]

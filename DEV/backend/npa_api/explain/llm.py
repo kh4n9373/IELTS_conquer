@@ -157,11 +157,11 @@ def with_fallback[T](*providers: Callable[..., T]) -> Callable[..., T]:
 
 
 def from_env(client: httpx.Client) -> Llm:
-    fallback = gemini(os.environ["GEMINI_API_KEY"], client, os.environ.get("GEMINI_MODEL", GEMINI_MODEL))
+    fallback = gemini(os.environ["GEMINI_API_KEY"], client, os.environ.get("GEMINI_MODEL") or GEMINI_MODEL)
     key = os.environ.get("GROQ_API_KEY")
     if not key:
         return fallback
-    return with_fallback(groq(key, client, os.environ.get("GROQ_MODEL", GROQ_MODEL)), fallback)
+    return with_fallback(groq(key, client, os.environ.get("GROQ_MODEL") or GROQ_MODEL), fallback)
 
 
 def chat_from_env(client: httpx.Client) -> Chat | None:
