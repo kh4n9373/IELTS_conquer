@@ -162,7 +162,8 @@ a.top-link.active { background: var(--mark); }
   .topbar { flex-wrap: wrap; }
   .topbar > .brand { padding: 6px 12px; }
   .topbar > .brand img { width: 104px; }
-  .top-nav { flex: 0 0 auto; }
+  /* Own row that wraps, so five student tabs never scroll sideways. */
+  .top-nav { order: 3; flex: 1 1 100%; flex-wrap: wrap; }
   .top-nav a { min-height: 52px; padding: 0 12px; font-size: 0.875rem; }
   .top-nav a .icon, .top-user-text { display: none; }
   .top-tools { margin-left: auto; gap: 2px; padding: 0 6px; }
