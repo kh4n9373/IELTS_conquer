@@ -1,6 +1,7 @@
 ---
 name: Issue
 about: Một lát dọc, một PR. Spec do Architect/BA viết.
+title: "<type>(<scope>): <mô tả tiếng Việt>"
 labels: needs-triage
 ---
 
