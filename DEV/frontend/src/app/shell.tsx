@@ -8,11 +8,11 @@ import type { Copy } from '../locales/vi';
 import { homeFor, needsSetup, useMe } from './session';
 import { Avatar, Brand, ErrorAlert, Icon, LangSwitch, PageLoader, type IconName } from '../components/ui';
 
-/** Only screens that exist today get a tab. Upcoming areas are listed on the student home. */
+/** Student areas without a screen yet route to SoonPage (see main.tsx). */
 const TABS: Record<Me['role'], [string, keyof Copy['nav'], IconName][]> = {
   admin: [['/admin', 'teachers', 'users']],
   teacher: [['/classes', 'classes', 'book'], ['/tests', 'tests', 'exam'], ['/assignments', 'assignments', 'pen']],
-  student: [['/home', 'home', 'book'], ['/assignments', 'myWork', 'exam']],
+  student: [['/home', 'home', 'book'], ['/chatbot', 'chatbot', 'chat'], ['/practice', 'practice', 'pen'], ['/exams', 'exam', 'exam'], ['/analysis', 'analysis', 'chart']],
 };
 
 /** The red block glides to the active tab and sits flush against the logo plate. */
