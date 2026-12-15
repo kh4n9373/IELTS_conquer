@@ -78,9 +78,9 @@ def test_ielts_test_with_5_passages_reports_ielts_shape(h: Harness, t: dict[str,
 
 
 def test_pilot_structure_groups_to_20_10_6_4() -> None:
-    ranges = [(20, "sentence_completion"), (10, "matching_headings"), (6, "multiple_choice"), (4, "ynng")]
+    ranges = [(20, "matching_headings"), (10, "sentence_completion"), (6, "multiple_choice"), (4, "ynng")]
     counts = Counter(QUESTION_GROUPS[kind] for n, kind in ranges for _ in range(n))
-    assert [counts[g] for g in ("completion", "matching", "multiple_choice", "tfng")] == [20, 10, 6, 4]
+    assert [counts[g] for g in ("matching", "completion", "multiple_choice", "tfng")] == [20, 10, 6, 4]
 
 
 def test_every_test_requires_a_source_type(h: Harness, t: dict[str, str]) -> None:
