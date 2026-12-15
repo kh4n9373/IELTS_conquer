@@ -43,3 +43,21 @@
 .ex-rule { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 14px 0; }
 @media (max-width: 1080px) { .pr-tiles-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 760px) { .pr-tiles-3 { grid-template-columns: minmax(0, 1fr); } .ex-tabs > button { padding: 0 4px; font-size: 0.875rem; } }
+
+/* Chatbot (screens 4, 5) reuses the Practice tiles and seamed panes. */
+.cb-work { grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.5fr) minmax(0, 0.7fr); }
+.cb-new { display: grid; gap: 10px; }
+.cb-new > button { justify-self: start; }
+.cb-list { display: grid; margin: 0; padding: 0; list-style: none; }
+.cb-list > li { padding: 10px 0; border-bottom: 1px solid var(--line); }
+.cb-list label { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; align-items: start; cursor: pointer; }
+.cb-list label.is-locked { cursor: not-allowed; opacity: 0.6; }
+.cb-list label > span { display: grid; gap: 2px; }
+.cb-title { overflow-wrap: anywhere; font-weight: 700; }
+.cb-session { width: 100%; justify-content: flex-start; text-align: left; overflow-wrap: anywhere; }
+.cb-session[aria-current='true'] { color: #fff; background: #111112; border-color: #111112; }
+.pr-msgs li.cb-me { border-left-color: var(--ink); background: var(--paper-2); }
+.cb-cites { display: grid; gap: 2px; margin: 4px 0 0; padding-left: 20px; font-size: 0.875rem; color: var(--muted); }
+.cb-ask { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+@media (max-width: 1080px) { .cb-work { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 760px) { .cb-work { grid-template-columns: minmax(0, 1fr); } }

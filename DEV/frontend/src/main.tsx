@@ -18,7 +18,8 @@ import { ReviewPage } from './pages/exam/review';
 import { AnalysisPage } from './pages/analysis';
 import { ExamsPage } from './pages/exams';
 import { PracticeDoPage, PracticeSkillsPage, PracticeTypesPage } from './pages/practice';
-import { SettingsPage, SoonPage, StudentHomePage } from './pages/student';
+import { SettingsPage, StudentHomePage } from './pages/student';
+import { ChatbotProjectPage, ChatbotProjectsPage } from './pages/chatbot';
 import { DetailsPage, EditorLayout, NewTestPage } from './pages/tests/editor';
 import { KeyPage } from './pages/tests/key';
 import { TestListPage } from './pages/tests/list';
@@ -93,7 +94,10 @@ const router = createBrowserRouter(
         <Route element={<RoleGate roles={['student']} />}>
           <Route path="/home" element={<StudentHomePage />} />
           {/* Each area swaps its SoonPage for the real page when it ships. /exams, not /exam: /exam/* is the full-screen room. */}
-          <Route path="/chatbot" element={<SoonPage area="chatbot" />} />
+          <Route path="/chatbot">
+            <Route index element={<ChatbotProjectsPage />} />
+            <Route path=":projectId" element={<ChatbotProjectPage />} />
+          </Route>
           <Route path="/practice">
             <Route index element={<PracticeSkillsPage />} />
             <Route path=":skill" element={<PracticeTypesPage />} />
