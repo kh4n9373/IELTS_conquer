@@ -86,6 +86,7 @@ MATRIX: dict[str, tuple[Any, int | None]] = {
     "POST /api/attempts/{id}/submit": ({"writerToken": "x"}, None),
     "GET /api/attempts/{id}/result": (None, 404),
     "GET /api/attempts/{id}/review": (None, 404),
+    "POST /api/chat": ({"messages": [{"role": "user", "text": "hi"}]}, None),
 }
 
 

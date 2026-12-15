@@ -3,6 +3,7 @@ import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
+import httpx
 import uvicorn
 from fastapi import FastAPI
 
@@ -11,6 +12,7 @@ from .core.db import open_pool
 from .core.google import GoogleVerifier, TokenInfoVerifier
 from .core.mailer import ConsoleMailer
 from .core.storage import FileStore, S3FileStore
+from .explain.llm import chat_from_env
 from .grading.settle import SweepThread
 
 
@@ -48,6 +50,8 @@ def create_app() -> FastAPI:
         raise RuntimeError("DATABASE_URL is required (connect as npa_app)")
     logging.basicConfig(level=logging.INFO)
     pool = open_pool(database_url)
+    # Optional: without GROQ_API_KEY and GEMINI_API_KEY the chat route returns 503.
+    llm_client = httpx.Client(follow_redirects=False)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -59,6 +63,7 @@ def create_app() -> FastAPI:
         finally:
             sweeper.stop()
             pool.close()
+            llm_client.close()
 
     return build_app(
         pool=pool,
@@ -68,6 +73,7 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
         store=create_store(),
         google=create_google(),
+        chat=chat_from_env(llm_client),
     )
 
 

@@ -1,12 +1,11 @@
-// shortcut: sample Projects, sources and canned AI replies for Chatbot until the backend and RAG ship (autopilot 2026-12-15); replace with API queries.
-
-import type { Lang } from '../lib/i18n';
+// shortcut: sample Projects, sources and sample sessions for Chatbot until the backend and RAG ship (autopilot 2026-12-15); replace with API queries.
 
 /** SF-03: a Project draws on personal files, teacher-shared files and submitted work. */
 export type SourceKind = 'own' | 'teacher' | 'submitted';
 /** `locked`: an exam not yet submitted, so it cannot be selected (screen 5). */
 export type Source = { id: string; title: string; kind: SourceKind; locked?: boolean };
-export type Turn = { from: 'me' | 'ai'; text: string; cites?: { source: string; where: string }[] };
+/** `failed`: an error notice shown in the chat, never sent back to the LLM as history. */
+export type Turn = { from: 'me' | 'ai'; text: string; cites?: { source: string; where: string }[]; failed?: boolean };
 export type Session = { id: string; title: string; turns: Turn[] };
 export type Project = { id: string; name: string; updated: string; sources: Source[]; sessions: Session[] };
 
@@ -39,12 +38,3 @@ export const MOCK_PROJECTS: Project[] = [
   },
   { id: 'writing-task-2', name: 'Writing Task 2 · ý tưởng', updated: '10/12/2026', sources: [], sessions: [] },
 ];
-
-/** Canned answer that cites only the sources the student selected. */
-export const cannedReply = (selected: Source[], lang: Lang): Turn => ({
-  from: 'ai',
-  text: lang === 'vi'
-    ? `Dựa trên ${selected.length} nguồn bạn chọn: ý chính nằm ở các đoạn được trích bên dưới. Đây là câu trả lời mẫu, chưa phải AI thật.`
-    : `Based on the ${selected.length} sources you picked: the key points are in the passages cited below. This is a sample answer, not real AI yet.`,
-  cites: selected.slice(0, 2).map((s, i) => ({ source: s.id, where: lang === 'vi' ? (i === 0 ? 'đoạn A' : 'trang 1') : (i === 0 ? 'paragraph A' : 'page 1') })),
-});

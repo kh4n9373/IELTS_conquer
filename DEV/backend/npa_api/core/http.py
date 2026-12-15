@@ -73,6 +73,8 @@ class Ctx:
     limiter: RateLimiter | None
     store: FileStore | None = None
     google: GoogleVerifier | None = None
+    # explain.llm.Chat, spelled out: importing it here would be circular.
+    chat: Callable[[str, list[dict[str, str]]], str] | None = None
 
 
 def access(rule: Access, limit: int | None = None) -> Callable[[F], F]:
