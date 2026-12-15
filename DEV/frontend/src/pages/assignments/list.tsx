@@ -234,6 +234,17 @@ type Action = { label: string; run: (() => void) | null; primary: boolean };
 
 function MyAssignments() {
   const { t } = useI18n();
+  return (
+    <>
+      <PageHead title={t.my.title} lede={t.my.lede} />
+      <MyAssignmentList />
+    </>
+  );
+}
+
+/** The student's assignments with start / continue / result actions; also the Exam page's "Được giao" tab. */
+export function MyAssignmentList() {
+  const { t } = useI18n();
   const dateTime = useDateTime();
   const navigate = useNavigate();
   const list = useQuery({ queryKey: ['my-assignments'], queryFn: examApi.myAssignments });
@@ -271,7 +282,6 @@ function MyAssignments() {
 
   return (
     <>
-      <PageHead title={t.my.title} lede={t.my.lede} />
       <section className="in" style={order(3)}>
         <ErrorAlert error={list.error ?? start.error} />
         {list.isPending && <Loading />}
