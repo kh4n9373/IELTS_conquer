@@ -8,9 +8,9 @@ from typing import Any
 import pytest
 from fakes import make_pdf
 from playwright.sync_api import Browser, Page, expect, sync_playwright
-from test_m1 import PASSWORD, WEB_URL, login
+from test_m1 import PASSWORD, WEB_URL, complete_setup, login
 from test_m1 import servers as servers  # noqa: PLC0414
-from test_m3_room import api
+from test_m3_room import api, enter_room
 
 SHOTS = os.environ.get("E2E_SHOTS")
 # Several lines of invented test text on one page, drawn as separate text runs.
@@ -39,7 +39,7 @@ def teacher_page(browser: Browser, teacher: str, students: list[str]) -> tuple[P
         f"{WEB_URL}/api/e2e/seed-class", data={"password": PASSWORD, "teacher": teacher, "students": students}
     )
     login(page, teacher, PASSWORD)
-    expect(page.get_by_role("heading", name="Lớp học")).to_be_visible()
+    complete_setup(page, "teacher")
     return page, str(seeded.json()["classId"])
 
 
@@ -51,6 +51,14 @@ def new_test(page: Page, mode: str, title: str) -> str:
     page.get_by_role("button", name="Tiếp tục").click()
     expect(page).to_have_url(re.compile(r"/tests/[^/]+/structure$"))
     return page.url.split("/")[-2]
+
+
+def expect_saved(page: Page) -> None:
+    """The editor shows "Đang lưu…" from an edit until the server has it; a failed save shows an alert."""
+    saving = page.get_by_role("status").filter(has_text="Đang lưu…")
+    expect(saving).to_be_visible()
+    expect(saving).to_have_count(0)
+    expect(page.get_by_role("alert")).to_have_count(0)
 
 
 def options(group: Any, *texts: str, label: str = "Các lựa chọn") -> None:
@@ -91,8 +99,8 @@ def test_teacher_writes_test_and_student_takes_it(servers: None) -> None:
         q4.get_by_label("Đề câu hỏi").fill("They live in ___.")
         options(q4, "caves", "towns", label="Từ gợi ý")
         q4.get_by_label("Đáp án câu hỏi 4").select_option("caves")
+        expect_saved(teacher)
         shot(teacher, "2-manual-editor")
-        expect(teacher.get_by_text("Đã lưu câu hỏi và đáp án.")).to_be_visible()
 
         key = api(teacher, "GET", f"/api/tests/{tid}/key")
         got = {i["number"]: i["answers"] for i in key["items"]}
@@ -110,9 +118,9 @@ def test_teacher_writes_test_and_student_takes_it(servers: None) -> None:
 
         page = browser.new_context().new_page()
         login(page, "manual-student@test.local", PASSWORD)
-        expect(page).not_to_have_url(re.compile(r"/login"))
+        complete_setup(page, "student")
         page.goto(f"{WEB_URL}/assignments")
-        page.get_by_role("button", name=re.compile("^(Bắt đầu|Làm tiếp)$")).click()
+        enter_room(page)
         expect(page.get_by_text("Zorbs live in caves.")).to_be_visible()
         page.get_by_role("radio").nth(1).check()  # B, right
         page.get_by_role("checkbox").nth(2).check()
@@ -160,8 +168,8 @@ def test_pdf_is_processed_into_questions_and_teacher_fills_answers(servers: None
         teacher.get_by_role("group", name="Câu hỏi 2").get_by_role(
             "button", name="Chọn B là đáp án đúng"
         ).click()
+        expect_saved(teacher)
         shot(teacher, "4-pdf-editor")
-        expect(teacher.get_by_text("Đã lưu câu hỏi và đáp án.")).to_be_visible()
         got = {i["number"]: i["answers"] for i in api(teacher, "GET", f"/api/tests/{tid}/key")["items"]}
         assert got == {1: ["FALSE"], 2: ["B"]}
         browser.close()

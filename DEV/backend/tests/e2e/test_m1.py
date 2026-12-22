@@ -6,6 +6,7 @@ import subprocess
 import sys
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any, Literal
 
 import pytest
 from playwright.sync_api import Browser, Page, expect, sync_playwright
@@ -91,6 +92,29 @@ def login(page: Page, email: str, password: str) -> None:
     page.get_by_role("button", name="Đăng nhập").click()
 
 
+def complete_setup(page: Page, role: Literal["teacher", "student"]) -> None:
+    """A signed-in new account must land on the profile setup. Answers it through the API, then opens home."""
+    expect(page).to_have_url(f"{WEB_URL}/setup")
+    body: dict[str, Any] = {"displayName": "Invented Name", "age": 30}
+    if role == "student":
+        body |= {
+            "occupation": "university",
+            "referralSource": "friend",
+            "targetBand": 6.5,
+            "cefrLevel": "B1",
+            "skillRank": ["reading", "listening", "writing", "speaking"],
+            "studyMinutes": 30,
+            "studyTime": "evening",
+            "studyStyles": ["exercise"],
+            "reminders": False,
+        }
+    res = page.request.post(f"{WEB_URL}/api/me/setup", data=body)
+    assert res.ok, res.text()
+    page.goto(WEB_URL)
+    home = "Lớp học" if role == "teacher" else "Trang chủ"
+    expect(page.get_by_role("heading", name=home)).to_be_visible()
+
+
 def provision_teacher(browser: Browser, admin: Page, name: str, email: str) -> Page:
     admin.get_by_label("Họ tên").fill(name)
     admin.get_by_label("Email").fill(email)
@@ -103,8 +127,34 @@ def provision_teacher(browser: Browser, admin: Page, name: str, email: str) -> P
     page.get_by_role("button", name="Lưu mật khẩu").click()
     expect(page.get_by_text("Đã đặt mật khẩu mới.")).to_be_visible()
     login(page, email, PASSWORD)
+    expect(page.get_by_role("heading", name="Học viên sẽ gọi thầy/cô là gì?")).to_be_visible()
+    expect(page.get_by_label("Tên gọi")).to_have_value(name)
+    page.get_by_role("button", name="Hoàn tất").click()
+    page.get_by_role("button", name="Vào trang giáo viên").click()
     expect(page.get_by_role("heading", name="Lớp học")).to_be_visible()
     return page
+
+
+def finish_student_setup(page: Page) -> None:
+    """Answers the seven student setup screens by hand."""
+    following = page.get_by_role("button", name="Tiếp tục")
+    expect(page.get_by_role("heading", name="Tụi mình gọi bạn là gì nè?")).to_be_visible()
+    expect(page.get_by_label("Tên gọi")).to_have_value("Minh")
+    following.click()
+    page.get_by_role("radio", name="Sinh viên").click()
+    following.click()
+    page.get_by_role("radio", name="Bạn bè").click()
+    following.click()
+    for question in (
+        "Mục tiêu IELTS của bạn là bao nhiêu?",
+        "Bạn tự thấy mình đang ở level nào?",
+        "Xếp hạng 4 kỹ năng của bạn",
+    ):
+        expect(page.get_by_role("heading", name=question)).to_be_visible()
+        following.click()
+    expect(page.get_by_role("heading", name="Học kiểu nào hợp với bạn?")).to_be_visible()
+    page.get_by_role("button", name="Hoàn tất").click()
+    page.get_by_role("button", name="Vào học thôi").click()
 
 
 @pytest.mark.e2e
@@ -144,6 +194,7 @@ def test_admin_teacher_class_invite_student_with_tenant_isolation(servers: None)
         student.get_by_label("Mật khẩu", exact=False).first.fill("student-password-1")
         student.get_by_label(re.compile("Tôi đồng ý xử lý dữ liệu")).check()
         student.get_by_role("button", name="Tạo tài khoản và vào lớp").click()
+        finish_student_setup(student)
         expect(student.get_by_role("heading", name="Trang chủ")).to_be_visible()
         expect(student.get_by_text("IELTS Reading K1")).to_be_visible()
 

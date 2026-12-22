@@ -7,11 +7,11 @@ from typing import Any
 
 import pytest
 from playwright.sync_api import Browser, expect, sync_playwright
-from test_m1 import PASSWORD, WEB_URL, login
+from test_m1 import WEB_URL
 from test_m1 import (
     servers as servers,  # noqa: PLC0414  (reused fixture: API with in-memory files + web dev server)
 )
-from test_m3_flow import KEY_PREFIX, publish, start, student_page
+from test_m3_flow import KEY_PREFIX, publish, seed, start, student_page
 from test_m3_room import api
 
 SHOTS = os.environ.get("STATS_SHOTS")  # a folder to save screenshots into, when set
@@ -35,20 +35,6 @@ def answer(page: Any, picks: list[str | None], flags: set[int]) -> None:
     ]
     api(page, "PUT", f"/api/attempts/{attempt}/answers", {"writerToken": token, "items": items})
     api(page, "POST", f"/api/attempts/{attempt}/submit", {"writerToken": token})
-
-
-def seed(browser: Browser, teacher_email: str, students: list[str]) -> tuple[Any, str]:
-    """Like test_m3_flow.seed, plus the first-run profile setup new accounts now go through."""
-    teacher = browser.new_context().new_page()
-    res = teacher.request.post(
-        f"{WEB_URL}/api/e2e/seed-class",
-        data={"password": PASSWORD, "teacher": teacher_email, "students": students},
-    )
-    assert res.ok
-    login(teacher, teacher_email, PASSWORD)
-    expect(teacher).not_to_have_url(re.compile(r"/login"))
-    api(teacher, "POST", "/api/me/setup", {"displayName": "Co Stats", "age": 30})
-    return teacher, str(res.json()["classId"])
 
 
 def key(n: int) -> str:
@@ -87,7 +73,7 @@ def test_teacher_sees_class_question_and_student_stats(browser: Browser) -> None
 
     tabs.get_by_role("button", name="Từng học viên").click()
     expect(teacher.get_by_role("heading", name="Kết quả bài làm")).to_be_visible()
-    expect(teacher.get_by_role("heading", name="Câu sai: lỗi chung hay lỗi riêng?")).to_be_visible()
+    expect(teacher.get_by_role("heading", name="Câu sai: lỗi riêng hay lỗi chung?")).to_be_visible()
     expect(teacher.get_by_text("Sure and right")).to_have_count(0)
     shot(teacher, "3-student")
 
