@@ -555,6 +555,7 @@ export const vi = {
     thinking: 'Đang trả lời…',
     busy: 'Chatbot đang bận, thử lại sau một phút nhé.',
     failed: 'Chatbot chưa trả lời được, thử lại sau nhé. Tin nhắn của bạn vẫn còn đây.',
+    examInProgress: 'Bạn đang làm bài nên Chatbot tạm khóa. Nộp bài xong là hỏi được liền. Tin nhắn của bạn vẫn còn đây.',
     you: 'Bạn',
     cites: 'Trích dẫn',
     citeN: (n: number) => `Nguồn ${n}`,

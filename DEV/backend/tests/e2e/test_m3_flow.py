@@ -266,3 +266,25 @@ def test_retake_does_not_count_toward_progress(browser: Browser) -> None:
     page.goto(f"{WEB_URL}/results/{second}")
     expect(page.get_by_text("8/10", exact=True)).to_be_visible()
     expect(page.get_by_text("lần làm lại nên không tính vào tiến độ")).to_be_visible()
+
+
+@pytest.mark.e2e
+def test_s10_chatbot_says_why_it_is_locked_during_an_attempt(browser: Browser) -> None:
+    teacher, class_id = seed(browser, "lock-teacher@test.local", ["lock-student@test.local"])
+    publish(teacher, class_id, sizes=COURSE_SIZES, test_type="course", minutes=30)
+    page = student_page(browser, "lock-student@test.local")
+    api(page, "POST", "/api/consents", {"purpose": "ai_processing", "granted": True}, 204)
+    start(page)
+    page.goto(f"{WEB_URL}/chatbot/writing-task-2")
+    for language, ask, reason in (
+        ("Tiếng Việt", "Câu hỏi", "Bạn đang làm bài nên Chatbot tạm khóa"),
+        ("English", "Question", "Chatbot is locked while you have a test in progress"),
+    ):
+        page.get_by_role("button", name=language, exact=True).first.click()
+        question = f"What is skimming? ({language})"
+        page.get_by_label(ask, exact=True).fill(question)
+        page.get_by_label(ask, exact=True).press("Enter")
+        expect(page.get_by_role("alert").last).to_contain_text(reason)
+        expect(page.locator(".cb-me").last).to_contain_text(question)
+    generic = re.compile("Chatbot chưa trả lời được|Chatbot could not answer")
+    expect(page.get_by_text(generic)).to_have_count(0)

@@ -554,6 +554,7 @@ export const en: Copy = {
     thinking: 'Thinking…',
     busy: 'Chatbot is busy, try again in a minute.',
     failed: 'Chatbot could not answer, try again later. Your message is still here.',
+    examInProgress: 'Chatbot is locked while you have a test in progress. You can ask again once you submit. Your message is still here.',
     you: 'You',
     cites: 'Citations',
     citeN: (n: number) => `Source ${n}`,

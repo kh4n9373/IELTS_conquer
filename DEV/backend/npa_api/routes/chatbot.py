@@ -1,5 +1,6 @@
 """Student chat with the LLM (Groq, then Gemini). Nothing is stored or logged."""
 
+from datetime import timedelta
 from typing import Literal
 
 from fastapi import APIRouter
@@ -7,6 +8,7 @@ from fastapi import APIRouter
 from ..core.db import with_identity
 from ..core.http import Body, CtxDep, GuardedRoute, HttpError, IdentityDep, access, storable
 from ..explain.llm import LlmError
+from ..grading.settle import GRACE_SECONDS
 from .consent import has_consent
 
 router = APIRouter(route_class=GuardedRoute)
@@ -48,6 +50,13 @@ def chat(body: ChatBody, ctx: CtxDep, identity: IdentityDep) -> dict[str, str]:
     with with_identity(ctx.pool, identity) as tx:
         if not has_consent(tx, "ai_processing"):
             raise HttpError(403, "ai_consent_required")
+        # Same cutoff as openAttempts in app.attempt_result_row: an overdue attempt may not be settled yet.
+        if tx.execute(
+            """select 1 from attempts where student_id = app.user_id()
+               and status = 'in_progress' and deadline_at >= %s limit 1""",
+            (ctx.now() - timedelta(seconds=GRACE_SECONDS),),
+        ).fetchone():
+            raise HttpError(409, "exam_in_progress")
     if ctx.chat is None:
         raise HttpError(503, "chat_unavailable")
     try:

@@ -126,7 +126,8 @@ function ChatbotProject({ projectId }: { projectId?: string }) {
       const res = await api.post<{ reply: string }>('/api/chat', { messages });
       addTurns(at, [{ from: 'ai', text: res.reply }]);
     } catch (err) {
-      addTurns(at, [{ from: 'ai', text: err instanceof ApiError && err.status === 429 ? t.chatbot.busy : t.chatbot.failed, failed: true }]);
+      const text = !(err instanceof ApiError) ? t.chatbot.failed : err.code === 'exam_in_progress' ? t.chatbot.examInProgress : err.status === 429 ? t.chatbot.busy : t.chatbot.failed;
+      addTurns(at, [{ from: 'ai', text, failed: true }]);
     } finally {
       setPending(false);
     }
