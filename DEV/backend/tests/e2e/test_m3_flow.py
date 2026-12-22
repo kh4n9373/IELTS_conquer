@@ -7,11 +7,11 @@ from typing import Any
 import pytest
 from fakes import make_pdf
 from playwright.sync_api import Browser, Page, expect, sync_playwright
-from test_m1 import PASSWORD, WEB_URL, login
+from test_m1 import PASSWORD, WEB_URL, complete_setup, login
 from test_m1 import (
     servers as servers,  # noqa: PLC0414  (reused fixture: API with in-memory files + web dev server)
 )
-from test_m3_room import api, field
+from test_m3_room import api, enter_room, field
 
 KEY_PREFIX = "zqkey"  # Invented answer text. A student must not see it before release.
 COURSE_SIZES = [5, 5]
@@ -26,7 +26,7 @@ def seed(browser: Browser, teacher_email: str, students: list[str]) -> tuple[Pag
     )
     assert res.ok
     login(teacher, teacher_email, PASSWORD)
-    expect(teacher.get_by_role("heading", name="Lớp học")).to_be_visible()
+    complete_setup(teacher, "teacher")
     return teacher, str(res.json()["classId"])
 
 
@@ -97,7 +97,7 @@ def publish(
 def student_page(browser: Browser, email: str) -> Page:
     page = browser.new_context().new_page()
     login(page, email, PASSWORD)
-    expect(page).not_to_have_url(re.compile(r"/login"))
+    complete_setup(page, "student")
     return page
 
 
@@ -139,7 +139,7 @@ def test_full_flow_assign_take_submit_result(browser: Browser) -> None:
     publish(teacher, class_id, sizes=COURSE_SIZES, test_type="course", minutes=30)
     page = student_page(browser, "flow-student@test.local")
     page.goto(f"{WEB_URL}/assignments")
-    page.get_by_role("button", name=re.compile("^(Bắt đầu|Làm tiếp)$")).click()
+    enter_room(page)
     expect(page.get_by_role("timer")).to_be_visible()
     field(page, 1).fill(f"{KEY_PREFIX}1")
     field(page, 2).fill(f"{KEY_PREFIX}2")

@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 from fakes import make_pdf
 from playwright.sync_api import Browser, BrowserContext, Page, expect, sync_playwright
-from test_m1 import PASSWORD, WEB_URL, login
+from test_m1 import PASSWORD, WEB_URL, complete_setup, login
 from test_m1 import (
     servers as servers,  # noqa: PLC0414  (reused fixture: API with in-memory files + web dev server)
 )
@@ -35,7 +35,11 @@ def publish_assignment(browser: Browser) -> str:
     assert seeded.ok
     class_id = seeded.json()["classId"]
     login(teacher, TEACHER, PASSWORD)
-    expect(teacher.get_by_role("heading", name="Lớp học")).to_be_visible()
+    complete_setup(teacher, "teacher")
+    student = browser.new_context().new_page()
+    login(student, STUDENT, PASSWORD)
+    complete_setup(student, "student")
+    student.context.close()
 
     test = api(
         teacher,
@@ -97,12 +101,22 @@ def publish_assignment(browser: Browser) -> str:
     return str(test["id"])
 
 
+def enter_room(page: Page) -> None:
+    """Starts or resumes the one assignment. Only a first start spends an attempt, so only it asks first."""
+    button = page.get_by_role("button", name=re.compile("^(Bắt đầu|Làm tiếp)$"))
+    first_start = button.inner_text().strip() == "Bắt đầu"
+    button.click()
+    if first_start:
+        dialog = page.get_by_role("dialog", name="Bạn có chắc chắn muốn làm bài không?")
+        dialog.get_by_role("button", name="Làm bài").click()
+
+
 def open_room(context: BrowserContext) -> Page:
     page = context.new_page()
     login(page, STUDENT, PASSWORD)
     expect(page).not_to_have_url(re.compile(r"/login"))
     page.goto(f"{WEB_URL}/assignments")
-    page.get_by_role("button", name=re.compile("^(Bắt đầu|Làm tiếp)$")).click()
+    enter_room(page)
     expect(page.get_by_role("timer")).to_be_visible()
     return page
 
