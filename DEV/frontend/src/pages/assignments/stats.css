@@ -254,7 +254,8 @@
 .st-hero { display: flex; flex-wrap: wrap; background: var(--ink); color: #fff; }
 .st-hero .who { flex: 999 1 340px; min-width: 0; padding: 28px; display: flex; flex-direction: column; gap: 8px; }
 .st-hero h2 { margin: 0; font-size: clamp(2.5rem, 5vw, 4rem); font-weight: 900; letter-spacing: -0.04em; line-height: 1; overflow-wrap: anywhere; }
-.st-hero .who p:last-child { margin: 6px 0 0; max-width: 560px; color: #d7d7da; line-height: 1.5; }
+.st-hero .who p:not(.st-kick) { margin: 6px 0 0; max-width: 560px; color: #d7d7da; line-height: 1.5; }
+.st-hero .who .button-link { align-self: flex-start; margin-top: 12px; }
 .st-hero .nums { flex: 1 1 480px; display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); }
 .st-hero .nums div { display: flex; flex-direction: column; gap: 2px; padding: 16px; border-left: 1px solid rgb(255 255 255 / 0.18); }
 .st-hero .nums strong { font-size: 1.875rem; font-weight: 900; letter-spacing: -0.03em; }

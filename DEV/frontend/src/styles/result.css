@@ -168,6 +168,55 @@
   .rev-pair { grid-template-columns: 1fr; }
 }
 
-/* Screen 11: teacher comment and review agent, seamed panes shared with Practice. */
-.res-review { grid-template-columns: minmax(0, 1fr); }
-.res-teacher-note { margin: 0; line-height: 1.6; }
+/* Screen 11: teacher comments and review agent, seamed panes shared with Practice. Two classes: practice.css loads later. */
+.pr-work.res-review { grid-template-columns: minmax(0, 1fr); }
+.fb-list { display: grid; margin: 0; padding: 0; list-style: none; }
+.fb-list li + li { border-top: 1px solid var(--line); }
+.fb-list a { display: grid; grid-template-columns: 72px 88px minmax(0, 1fr) 20px; align-items: center; gap: 12px; min-height: 64px; padding: 12px 4px; text-decoration: none; }
+.fb-list a:hover { background: var(--hi); }
+.fb-list b { font-weight: 900; }
+.fb-list .res-badge { justify-self: start; }
+.fb-list .res-badge + span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.5; overflow-wrap: anywhere; }
+
+/* A teacher's comment on one question: read by the student, edited by the teacher. */
+.rev .res-detail-head { margin: 0; }
+.rev-card { scroll-margin-top: 80px; }
+.rev-card:focus { outline: none; }
+.fb-text { margin: 0; white-space: pre-line; line-height: 1.6; overflow-wrap: anywhere; }
+.fb-from { border: 2px solid var(--ink); }
+.fb-from-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 16px; padding: 8px 16px; background: var(--ink); color: #fff; font-size: 0.875rem; }
+.fb-from-head strong { font-weight: 800; }
+.fb-from-head span { color: var(--on-ink-muted); font-size: 0.8125rem; }
+.fb-from > p { padding: 14px 16px; }
+.fb-ailabel { display: flex; align-items: center; gap: 8px; }
+.fb-ailabel .tag { min-height: 20px; border-radius: 0; font-weight: 800; background: #fff; }
+.fb-hero .rev-hero h1 { font-size: clamp(2rem, 5vw, 3.5rem); }
+.fb-hero .rev-score { text-align: right; }
+.fb-hero .rev-score b { display: block; font-size: 2.5rem; line-height: 1; letter-spacing: -0.03em; }
+.fb-hero .res-updated { margin: 0; padding: 14px 32px; border: 1px solid var(--line); border-top: 0; }
+.fb-hero .is-off::before { background: transparent; border: 2px solid var(--ink); }
+.fb-zone { border: 1px solid var(--ink); }
+.fb-part { display: grid; gap: 12px; padding: 16px 18px; }
+.fb-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; min-height: 28px; }
+.fb-line h3 { margin: 0; font-size: 0.9375rem; font-weight: 800; line-height: 1.4; }
+.fb-line .muted { font-size: 0.8125rem; }
+.fb-part textarea { min-height: 112px; padding: 12px 14px; font-size: 1rem; line-height: 1.6; }
+.fb-part textarea:disabled { color: var(--muted); background: var(--paper); }
+.fb-part button { min-height: 44px; font-weight: 800; }
+.fb-part .row-actions button { min-width: 88px; }
+.fb-part .alert { border-left: 0; }
+.fb-bad { margin: 0; color: var(--pen); font-size: 0.875rem; font-weight: 800; }
+.fb-ok { display: inline-flex; align-items: center; gap: 6px; font-size: 0.8125rem; font-weight: 700; }
+.fb-ai { background: var(--paper); }
+.fb-ai summary { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 18px; font-size: 0.875rem; font-weight: 800; cursor: pointer; list-style: none; }
+.fb-ai summary::-webkit-details-marker { display: none; }
+.fb-ai summary .icon { margin-left: auto; transform: rotate(90deg); }
+.fb-ai[open] summary .icon { transform: rotate(-90deg); }
+@media (max-width: 860px) { .rev-card { scroll-margin-top: 132px; } }
+@media (max-width: 640px) {
+  .fb-hero .rev-score { text-align: left; }
+  .fb-hero .res-updated { padding: 14px 16px; }
+  .fb-part { padding: 14px; }
+  .fb-list a { grid-template-columns: auto 1fr 20px; padding: 12px 0; }
+  .fb-list .res-badge + span { grid-column: 1 / -1; grid-row: 2; }
+}

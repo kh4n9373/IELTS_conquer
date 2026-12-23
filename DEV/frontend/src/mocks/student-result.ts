@@ -1,12 +1,6 @@
-// shortcut: sample teacher comment and canned AI replies for the Result screen until teacher feedback and the review agent ship (autopilot 2026-12-15); replace with API queries.
+// shortcut: canned AI replies for the Result screen until the review agent ships in M5 (autopilot 2026-12-15); replace with API queries.
 
 import type { Copy } from '../locales/vi';
-
-export const MOCK_TEACHER_NOTE = {
-  teacher: 'Cô Lan',
-  date: '14/12/2026',
-  text: 'Phần True/False/Not Given còn nhầm FALSE với NOT GIVEN: chỉ chọn FALSE khi bài đọc nói ngược lại. Tuần này làm thêm 2 bài Matching Headings nhé.',
-};
 
 /** Canned answer built from the student's real wrong answers, so the sample stays tied to this attempt. */
 export const cannedReview = (q: string, items: { number: number; key: string[]; correct: boolean }[], c: Copy['result']['canned']): string => {

@@ -1,0 +1,213 @@
+"""A teacher comments on questions and the student reads each comment at that question. All text is invented."""
+
+import json
+import os
+import re
+from pathlib import Path
+from typing import Any
+
+import pytest
+from playwright.sync_api import Browser, Page, Route, expect, sync_playwright
+from test_m1 import WEB_URL
+from test_m1 import (
+    servers as servers,  # noqa: PLC0414  (reused fixture: API with in-memory files + web dev server)
+)
+from test_m3_flow import KEY_PREFIX, publish, seed, start, student_page, submit
+from test_m3_room import api
+
+SHOTS = os.environ.get("COMMENT_SHOTS")  # a folder to save screenshots into, when set
+NOTE = "Để ý từ <img src=x onerror=\"document.title='hacked'\"> all.\nTìm ngoại lệ trước."
+WIDTHS = [("desktop", 1280, 900), ("tablet", 900, 900), ("phone", 390, 844)]
+
+
+@pytest.fixture(scope="module")
+def browser(servers: None) -> Any:
+    with sync_playwright() as p:
+        b = p.chromium.launch(channel="chrome", headless=True)
+        yield b
+        b.close()
+
+
+def shot(page: Page, name: str) -> None:
+    """The page must fit every width without scrolling sideways. Saves pictures in both languages when asked."""
+    for language in ("English", "Tiếng Việt") if SHOTS else ("Tiếng Việt",):
+        if SHOTS:
+            page.get_by_role("button", name=language, exact=True).first.click()
+        for label, width, height in WIDTHS:
+            page.set_viewport_size({"width": width, "height": height})
+            if SHOTS:
+                page.wait_for_timeout(1000)  # let the entrance animation finish
+                file = f"{name}-{language[:2]}-{label}.png"
+                page.screenshot(path=str(Path(SHOTS) / file), full_page=True)
+            assert page.evaluate("document.body.scrollWidth") <= width, f"{name} {label}"
+    page.set_viewport_size({"width": 1280, "height": 720})
+
+
+def card(page: Page, number: int) -> Any:
+    return page.get_by_role("article").filter(has=page.get_by_text(f"Câu {number}", exact=True))
+
+
+def write(page: Page, number: int, text: str) -> None:
+    card(page, number).get_by_role("button", name="Viết nhận xét").click()
+    card(page, number).get_by_label(f"Nhận xét câu {number}", exact=True).fill(text)
+    card(page, number).get_by_role("button", name="Lưu nhận xét").click()
+    expect(card(page, number).get_by_text("Đã lưu", exact=True)).to_be_visible()
+
+
+def explained(route: Route) -> None:
+    """PDF tests have no question text, so no AI explanation: add one to see where it stands."""
+    body = route.fetch().json()
+    for i in body["items"]:
+        i["prompt"] = "Which word fills the gap?"
+        i["explanation"] = {"correct": "AI-WHY", "chosen": None if i["correct"] else "AI-CHOSEN"}
+        i["explanationState"] = "ready"
+    route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
+
+
+@pytest.mark.e2e
+def test_teacher_comments_and_the_student_reads_them_at_the_question(browser: Browser) -> None:
+    emails = ["note-a@test.local", "note-b@test.local"]
+    teacher, class_id = seed(browser, "note-teacher@test.local", emails)
+    publish(teacher, class_id, sizes=[5, 5, 5], test_type="course", minutes=30)
+    student, other = student_page(browser, emails[0]), student_page(browser, emails[1])
+    attempt = start(student)
+    submit(student, attempt, correct=12, wrong=2)  # 13 and 14 wrong, 15 blank
+
+    # Not released yet: the classmate has not handed in.
+    assignment = api(teacher, "GET", "/api/assignments")[0]["id"]
+    teacher.goto(f"{WEB_URL}/assignments/{assignment}?tab=students")
+    shot(teacher, "1-entry")
+    teacher.get_by_role("link", name="Nhận xét bài này").click()
+    expect(teacher).to_have_url(re.compile(f"/assignments/{assignment}/attempts/{attempt}"))
+    name = api(teacher, "GET", f"/api/attempts/{attempt}/review")["student"]["name"]
+    expect(teacher.get_by_role("heading", level=1, name=name)).to_be_visible()
+    expect(teacher.get_by_text("12/15")).to_be_visible()
+    expect(teacher.get_by_text("Kết quả chưa công bố")).to_be_visible()
+    expect(card(teacher, 12)).to_have_count(0)  # opens on the wrong and blank ones
+
+    # A failed save keeps the text, also after looking at another filter.
+    url = "**/comments/13"
+    teacher.route(url, lambda r: r.fulfill(status=500, json={"error": "internal_error"}))
+    card(teacher, 13).get_by_role("button", name="Viết nhận xét").click()
+    box = card(teacher, 13).get_by_label("Nhận xét câu 13", exact=True)
+    expect(box).to_be_focused()
+    save = card(teacher, 13).get_by_role("button", name="Lưu nhận xét")
+    box.fill("  \n ")
+    expect(save).to_be_disabled()
+    box.fill("x" * 2036)
+    expect(card(teacher, 13).get_by_text("Dài quá 36 ký tự. Rút ngắn lại để lưu.")).to_be_visible()
+    expect(save).to_be_disabled()
+    box.fill(NOTE)
+    save.click()
+    expect(card(teacher, 13).get_by_role("alert")).to_contain_text("Chưa lưu được nhận xét")
+    expect(box).to_have_value(NOTE)
+    shot(teacher, "3-failed")
+    teacher.get_by_role("button", name=re.compile("^Bỏ trống")).click()
+    expect(card(teacher, 13)).to_have_count(0)
+    teacher.get_by_role("button", name=re.compile("^Sai")).click()
+    expect(box).to_have_value(NOTE)
+    teacher.unroute(url)
+    card(teacher, 13).get_by_role("button", name=re.compile("^(Thử lại|Lưu nhận xét)$")).click()
+    expect(card(teacher, 13).get_by_text("Đã lưu", exact=True)).to_be_visible()
+    write(teacher, 15, "Chừa hai phút cuối cho câu trống.")
+
+    pending = api(student, "GET", f"/api/attempts/{attempt}/result")
+    assert set(pending) == {"released", "status", "expectedAt", "testTitle", "submittedAt"}
+    student.goto(f"{WEB_URL}/results/{attempt}")
+    expect(student.get_by_role("heading", name="Đã nộp bài")).to_be_visible()
+    assert "nhận xét" not in student.locator("main").inner_text().lower()
+
+    # Released. A right answer on the second page gets a comment too.
+    submit(other, start(other), correct=1)
+    teacher.route("**/review", explained)
+    teacher.reload()
+    expect(teacher.get_by_text("Kết quả đã công bố")).to_be_visible()
+    expect(card(teacher, 13).locator(".fb-text")).to_have_text(NOTE, use_inner_text=True)
+    teacher.get_by_role("button", name=re.compile("^Tất cả")).click()
+    teacher.get_by_role("button", name="Câu 11–15").click()
+    write(teacher, 12, "Tìm từ đồng nghĩa tốt lắm.")
+    shot(teacher, "2-grade")
+
+    student.reload()
+    pane = student.get_by_role("region", name="Nhận xét của giáo viên")
+    expect(pane.get_by_role("listitem")).to_have_count(3)
+    for _, width, height in WIDTHS:
+        student.set_viewport_size({"width": width, "height": height})
+        columns = student.locator(".res-review").evaluate("e => getComputedStyle(e).gridTemplateColumns")
+        assert len(columns.split()) == 1, width
+    shot(student, "7-result")
+    student.route("**/review", explained)
+    pane.get_by_role("link", name=re.compile("Câu 12")).click()
+    expect(student).to_have_url(re.compile(rf"/results/{attempt}/review\?q=12$"))
+    expect(card(student, 12)).to_be_in_viewport()
+    expect(card(student, 12)).to_contain_text("Tìm từ đồng nghĩa tốt lắm.")
+    # The teacher's words stand above the AI's, each with its own label.
+    text = card(student, 13).inner_text()
+    assert text.index("Nhận xét của giáo viên") < text.index("Tìm ngoại lệ trước.") < text.index("AI-WHY")
+    expect(card(student, 13).locator(".fb-text")).to_have_text(NOTE, use_inner_text=True)
+    expect(card(student, 13).locator("img")).to_have_count(0)
+    assert student.title() != "hacked"
+    expect(card(student, 14)).not_to_contain_text("Nhận xét của giáo viên")
+    shot(student, "6-review")
+    student.goto(f"{WEB_URL}/results/{attempt}/review?q=99")  # not a question: the page opens as usual
+    expect(card(student, 13)).to_be_visible()
+    expect(card(student, 12)).to_have_count(0)
+
+    # Edit and delete after release.
+    card(teacher, 13).get_by_role("button", name="Sửa nhận xét câu 13").click()
+    card(teacher, 13).get_by_label("Nhận xét câu 13", exact=True).fill("Bản sửa.")
+    shot(teacher, "3-editing")
+    card(teacher, 13).get_by_role("button", name="Lưu nhận xét").click()
+    expect(card(teacher, 13).get_by_text("Đã lưu", exact=True)).to_be_visible()
+    for n in (12, 15):
+        card(teacher, n).get_by_role("button", name=f"Xóa nhận xét câu {n}").click()
+        dialog = teacher.get_by_role("dialog", name=f"Xóa nhận xét câu {n}?")
+        if n == 12:
+            shot_dialog(teacher)
+        dialog.get_by_role("button", name="Xóa nhận xét").click()
+        expect(card(teacher, n).get_by_role("button", name="Viết nhận xét")).to_be_visible()
+    student.goto(f"{WEB_URL}/results/{attempt}")
+    expect(pane.get_by_role("listitem")).to_have_count(1)
+    expect(pane).to_contain_text("Bản sửa.")
+    card(teacher, 13).get_by_role("button", name="Xóa nhận xét câu 13").click()
+    teacher.get_by_role("dialog").get_by_role("button", name="Xóa nhận xét").click()
+    expect(card(teacher, 13).get_by_role("button", name="Viết nhận xét")).to_be_visible()
+    student.reload()
+    expect(student.get_by_role("heading", name="Chữa bài với agent")).to_be_visible()
+    expect(pane).to_have_count(0)
+    shot(student, "7-result-none")
+
+    teacher.get_by_role("link", name="Về thống kê").click()
+    expect(teacher.get_by_role("link", name="Nhận xét bài này")).to_be_visible()
+    expect(teacher.get_by_role("heading", level=2, name=name, exact=True)).to_be_visible()
+
+
+def shot_dialog(page: Page) -> None:
+    if SHOTS:
+        for label, width, height in WIDTHS:
+            page.set_viewport_size({"width": width, "height": height})
+            page.wait_for_timeout(800)
+            page.screenshot(path=str(Path(SHOTS) / f"3-delete-{label}.png"))
+        page.set_viewport_size({"width": 1280, "height": 720})
+
+
+@pytest.mark.e2e
+def test_key_history_opens_the_very_attempt_it_lists(browser: Browser) -> None:
+    teacher, class_id = seed(browser, "hist-teacher@test.local", ["hist-student@test.local"])
+    publish(teacher, class_id, sizes=[5, 5], test_type="course", minutes=30, max_attempts=2, mode="practice")
+    student = student_page(browser, "hist-student@test.local")
+    first = start(student)
+    submit(student, first, correct=4, wrong=1)
+    second = start(student)
+    submit(student, second, correct=2, wrong=8)
+    test_id = api(teacher, "GET", "/api/tests")[0]["id"]
+    body = {"baseVersion": 1, "items": [{"number": 5, "answers": [f"{KEY_PREFIX}5", "x"]}]}
+    api(teacher, "POST", f"/api/tests/{test_id}/key/corrections", body)
+    teacher.goto(f"{WEB_URL}/tests/{test_id}/key?view=history")
+    shot(teacher, "h-history")
+    for nth, attempt, score in ((1, first, "5/10"), (2, second, "3/10")):
+        teacher.goto(f"{WEB_URL}/tests/{test_id}/key?view=history")
+        row = teacher.get_by_role("row").filter(has_text=f"Lần {nth}")
+        row.get_by_role("link", name=re.compile("^Xem bài")).click()
+        expect(teacher).to_have_url(re.compile(f"/attempts/{attempt}$"))
+        expect(teacher.get_by_text(score)).to_be_visible()

@@ -190,6 +190,7 @@ export type ResultReleased = {
   bandTableVersion?: string;
   sections: { position: number; title: string; unitsPrimary: string[]; unitsSecondary: string[]; correct: number; total: number }[];
   items: { number: number; answer: string | null; correct: boolean; key: string[] }[];
+  comments: { number: number; text: string; updatedAt: string }[];
 };
 /** A teacher can also read a graded attempt that is not yet released to students. */
 export type ResultPreview = Omit<ResultReleased, 'released'> & { released: false };
@@ -208,8 +209,16 @@ export type ReviewItem = {
   key: string[];
   explanation: { correct: string; chosen: string | null } | null;
   explanationState: 'ready' | 'pending' | 'none';
+  /** The teacher's comment on this question. */
+  comment: { text: string; updatedAt: string } | null;
 };
 export type ReviewView = ResultPending | { released: true; testTitle: string; items: ReviewItem[] };
+/** A teacher also reads an attempt that is not released, and sees whose it is. */
+export type TeacherReviewView = ResultPending | { released: boolean; testTitle: string; student: { name: string }; items: ReviewItem[] };
+
+/** Poll only while the worker is still writing explanations. */
+export const pollExplanations = (d: ReviewView | TeacherReviewView | undefined) =>
+  d && 'items' in d && d.items.some((i) => i.explanationState === 'pending') ? 5000 : false;
 
 const a = '/api/assignments';
 const at = (id: string) => `/api/attempts/${id}`;
@@ -222,6 +231,10 @@ export const examApi = {
   updateAssignment: (id: string, body: PatchAssignment) => api.patch<Assignment>(`${a}/${id}`, body),
   cancelAssignment: (id: string) => api.post(`${a}/${id}/cancel`),
   assignmentStats: (id: string) => api.get<AssignmentStats>(`${a}/${id}/stats`),
+  teacherReview: (attemptId: string) => api.get<TeacherReviewView>(`${at(attemptId)}/review`),
+  saveComment: (attemptId: string, number: number, text: string) =>
+    api.put<{ number: number; comment: string; updatedAt: string }>(`${at(attemptId)}/comments/${number}`, { text }),
+  deleteComment: (attemptId: string, number: number) => api.delete(`${at(attemptId)}/comments/${number}`),
   // Student
   myAssignments: () => api.get<MyAssignment[]>('/api/my/assignments'),
   startAttempt: (assignmentId: string, device: string) =>
