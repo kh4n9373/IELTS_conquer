@@ -191,6 +191,7 @@ def test_function_grants_are_explicit(db: TestDb) -> None:
         assert who(name) == {"npa_student"}, name  # an empty name would be PUBLIC
     for name in ("attempt_lock_for_grading", "attempt_due", "attempt_store_grade", "attempt_result_row"):
         assert who(name) == {"npa_app"}, name
+    assert who("attempt_store_regrade") == {"npa_teacher"}
 
 
 @pytest.mark.parametrize("table", TEACHER_TABLES)

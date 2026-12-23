@@ -64,6 +64,11 @@ MATRIX: dict[str, tuple[Any, int | None]] = {
     "POST /api/tests/{id}/key/review": ({"items": [{"number": 1, "answers": ["A"]}]}, 404),
     "POST /api/tests/{id}/key/import": (None, 404),
     "POST /api/tests/{id}/key/scan": (None, 404),
+    "POST /api/tests/{id}/key/corrections": (
+        {"baseVersion": 1, "items": [{"number": 1, "answers": ["A"]}]},
+        404,
+    ),
+    "GET /api/tests/{id}/key/history": (None, 404),
     "PUT /api/tests/{id}/pdf": (None, 404),
     "PUT /api/tests/{id}/key-source": (None, 404),
     "GET /api/tests/{id}/pdf-url": (None, 404),

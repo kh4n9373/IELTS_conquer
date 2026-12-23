@@ -102,6 +102,8 @@ def build_result(row: dict[str, Any], *, released: bool) -> dict[str, Any]:
             for i in items
         ],
     }
+    if run["scoreUpdatedAt"] is not None:  # a released score changed after a key correction
+        out["scoreUpdatedAt"] = datetime.fromisoformat(run["scoreUpdatedAt"]).astimezone(UTC).isoformat()
     if run["band"] is not None:  # key absent, never null, for tests without a band
         out["band"] = run["band"]
         out["bandLabel"] = "estimated"
