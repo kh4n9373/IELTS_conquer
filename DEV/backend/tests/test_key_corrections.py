@@ -197,7 +197,14 @@ def test_second_correction_from_the_same_version_is_refused(h: Harness) -> None:
 def test_double_click_creates_one_version(h: Harness) -> None:
     w = World(h)
     out: list[Result] = []
-    threads = [threading.Thread(target=lambda: out.append(w.correct({1: ["one"]}))) for _ in range(2)]
+    url = f"/api/tests/{w.test_id}/key/corrections"
+    body = {"baseVersion": 1, "items": [{"number": 1, "answers": ["one"]}]}
+
+    # Not w.correct: it moves the shared clock, which two threads must not do at once.
+    def click() -> None:
+        out.append(h.call(w.teacher, "POST", url, body))
+
+    threads = [threading.Thread(target=click) for _ in range(2)]
     for t in threads:
         t.start()
     for t in threads:
