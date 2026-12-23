@@ -144,14 +144,16 @@ button.secondary-link, .button-link.secondary-link { color: var(--text); backgro
 @media (max-width: 640px) { .import-dialog { padding: 18px 16px; } }
 
 /* Published key: correct answers, regrade, history (#70) */
-.kc-panel { padding: 0; gap: 0; border-color: var(--ink); }
+.kc-panel { grid-template-columns: minmax(0, 1fr); padding: 0; gap: 0; border-color: var(--ink); }
+/* Holds the hidden header text too, so a wide table scrolls here and never widens the page. */
+.kc-panel .table-scroll { position: relative; padding: 0; border: 0; }
 .kc-tabs { display: flex; flex-wrap: wrap; border-bottom: 1px solid var(--ink); }
 .kc-tabs a { display: flex; align-items: center; gap: 8px; min-height: 52px; padding: 0 20px; font-size: 0.9375rem; font-weight: 800; text-decoration: none; color: var(--text); border-right: 1px solid var(--line); }
 .kc-tabs a:hover { background: var(--hi); }
 .kc-tabs a[aria-current] { background: var(--ink); color: #fff; }
 .kc-count { min-width: 22px; padding: 1px 6px; text-align: center; font-size: 0.75rem; background: var(--paper-2); color: var(--ink); }
 .kc-tabs a[aria-current] .kc-count { background: var(--mark); color: #fff; }
-.kc-panel > .notice { padding: 16px 20px; border-radius: 0; font-size: 1.125rem; font-weight: 800; }
+.kc-panel > .notice { align-items: center; padding: 16px 20px; border-radius: 0; font-size: 1.125rem; font-weight: 800; }
 .kc-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; padding: 20px; }
 .kc-head > div { display: grid; gap: 4px; min-width: 0; flex: 1 1 280px; }
 .kc-lock { display: flex; gap: 10px; align-items: flex-start; padding: 12px 20px; background: var(--paper); border-block: 1px solid var(--line); font-size: 0.875rem; line-height: 1.5; }
