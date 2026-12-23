@@ -223,6 +223,7 @@
 .fb-ai summary::-webkit-details-marker { display: none; }
 .fb-ai summary .icon { margin-left: auto; transform: rotate(90deg); }
 .fb-ai[open] summary .icon { transform: rotate(-90deg); }
+@media (max-width: 1024px) { .fb-causes { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 860px) { .rev-card { scroll-margin-top: 132px; } }
 @media (max-width: 640px) {
   .fb-hero .rev-score { text-align: left; }
