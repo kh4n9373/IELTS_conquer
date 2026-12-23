@@ -94,9 +94,29 @@ def _explain(llm: Llm, batch: list[Item]) -> list[Explanation] | LlmError:
         return LlmError("provider_error")
 
 
-def _finish(pool: Pool, job: Claim, items: list[Item], found: list[Explanation], now: datetime) -> None:
-    hashes = {i.question_id: content_hash(i) for i in items}
+def _hold_key(tx: Conn, test_id: UUID) -> None:
+    """A key correction holds the test row for update, so none can land between our check and commit.
+
+    Lock order everywhere: tests, then explain_jobs.
+    """
+    tx.execute("select 1 from tests where id = %s for share", (test_id,))
+
+
+def _requeue_changed(tx: Conn, job: Claim, loaded: list[Item]) -> None:
+    """Queues the next job when a key changed after this one read it. Unanswered questions do not count."""
+    before = {i.question_id: set(i.accepted) for i in loaded}
+    if any(set(i.accepted) != before.get(i.question_id) for i in stale(tx, load_items(tx, job.test_id))):
+        tx.execute(
+            "insert into explain_jobs (test_id, teacher_id) values (%s, %s)"
+            " on conflict (test_id) where state in ('queued', 'running') do nothing",
+            (job.test_id, job.teacher_id),
+        )
+
+
+def _finish(pool: Pool, job: Claim, loaded: list[Item], found: list[Explanation], now: datetime) -> None:
+    items = {i.question_id: i for i in loaded}
     with with_identity(pool, job.identity) as tx:
+        _hold_key(tx, job.test_id)
         owned = tx.execute(
             """update explain_jobs set state = 'done', finished_at = %s, error_code = null, lease_until = null
                where id = %s and state = 'running' and attempts = %s""",
@@ -107,24 +127,26 @@ def _finish(pool: Pool, job: Claim, items: list[Item], found: list[Explanation],
         with tx.cursor() as cursor:
             cursor.executemany(
                 """insert into keys.question_explanations
-                     (question_id, test_id, teacher_id, content_hash, correct, options, source)
-                   values (%s, %s, %s, %s, %s, %s, 'ai')
+                     (question_id, test_id, teacher_id, content_hash, accepted, correct, options, source)
+                   values (%s, %s, %s, %s, %s, %s, %s, 'ai')
                    on conflict (question_id) do update
-                     set content_hash = excluded.content_hash, correct = excluded.correct,
-                         options = excluded.options, created_at = now()
+                     set content_hash = excluded.content_hash, accepted = excluded.accepted,
+                         correct = excluded.correct, options = excluded.options, created_at = now()
                      where keys.question_explanations.source = 'ai'""",
                 [
                     (
                         e.question_id,
                         job.test_id,
                         job.teacher_id,
-                        hashes[e.question_id],
+                        content_hash(items[e.question_id]),
+                        items[e.question_id].accepted,
                         e.correct,
                         json.dumps(e.options, ensure_ascii=False),
                     )
                     for e in found
                 ],
             )
+        _requeue_changed(tx, job, loaded)
 
 
 def settle(pool: Pool, job: Claim, code: str, now: datetime) -> None:
@@ -150,7 +172,8 @@ def run_once(pool: Pool, llm: Llm, now: Clock) -> bool:
         return False
     job = Claim(row["id"], row["test_id"], row["teacher_id"], row["attempts"])
     with with_identity(pool, job.identity) as tx:
-        todo = stale(tx, load_items(tx, job.test_id))
+        loaded = load_items(tx, job.test_id)
+        todo = stale(tx, loaded)
     groups = batches(todo)
     with ThreadPoolExecutor(max_workers=PARALLEL) as pool_threads:
         results = list(pool_threads.map(lambda b: _explain(llm, b), groups))
@@ -158,8 +181,11 @@ def run_once(pool: Pool, llm: Llm, now: Clock) -> bool:
     errors = [r for r in results if isinstance(r, LlmError)]
     if groups and len(errors) == len(groups):
         settle(pool, job, errors[-1].code, now())
+        with with_identity(pool, job.identity) as tx:
+            _hold_key(tx, job.test_id)
+            _requeue_changed(tx, job, loaded)  # no-op unless that was the last try
     else:
-        _finish(pool, job, todo, found, now())
+        _finish(pool, job, loaded, found, now())
     return True
 
 

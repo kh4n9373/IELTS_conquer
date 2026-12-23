@@ -308,7 +308,13 @@ def assignment_stats(id: UUID, ctx: CtxDep, identity: IdentityDep) -> Any:
             """select q.number, q.question_type, q.prompt, q.options, s.title,
                       e.correct as explanation, e.source
                from questions q join sections s on s.id = q.section_id
+               left join keys.answer_key_items k on k.question_number = q.number
+                 and k.version_id = (select v.id from keys.answer_key_versions v
+                                     where v.test_id = q.test_id and v.approved_at is not null
+                                     order by v.version desc limit 1)
+               -- Only text written for the current key, as in app.attempt_review_row.
                left join keys.question_explanations e on e.question_id = q.id
+                 and e.accepted @> k.answers and e.accepted <@ k.answers
                where q.test_id = %s order by q.number""",
             (head["test_id"],),
         ).fetchall()

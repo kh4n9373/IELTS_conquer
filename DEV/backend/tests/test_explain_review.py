@@ -5,7 +5,7 @@ from typing import Any
 import pytest
 from m3_helpers import StudentRef, publish_test
 from test_attempts import enter, item, save, submit_with
-from test_explain_db import MCQ, MCQ_KEY, assign, typed_test
+from test_explain_db import MCQ, MCQ_KEY, assign, new_key, typed_test
 
 from conftest import Harness
 
@@ -34,13 +34,31 @@ def review(h: Harness, student: StudentRef, attempt: str) -> Any:
     return res.json
 
 
-def explain(h: Harness, tid: str, number: int, correct: str, options: dict[str, str]) -> None:
+def explain(
+    h: Harness, tid: str, number: int, correct: str, options: dict[str, str], source: str = "ai"
+) -> None:
+    """An explanation written for the key approved right now."""
     h.owner_rows(
         """insert into keys.question_explanations
-             (question_id, test_id, teacher_id, content_hash, correct, options)
-           select q.id, q.test_id, q.teacher_id, 'h', %s, %s from questions q
-           where q.test_id = %s and q.number = %s""",
-        (correct, json.dumps(options), tid, number),
+             (question_id, test_id, teacher_id, content_hash, correct, options, source, accepted)
+           select q.id, q.test_id, q.teacher_id, 'h', %s, %s, %s, i.answers
+           from questions q join keys.answer_key_versions v on v.test_id = q.test_id
+           join keys.answer_key_items i on i.version_id = v.id and i.question_number = q.number
+           where q.test_id = %s and q.number = %s and v.approved_at is not null
+           order by v.version desc limit 1""",
+        (correct, json.dumps(options), source, tid, number),
+    )
+
+
+def states(body: Any) -> list[str]:
+    return [q["explanationState"] for q in body["items"]]
+
+
+def job_finished(h: Harness, tid: str) -> None:
+    """The test's job ended ten minutes before the review is read, so the cooldown holds."""
+    h.owner_rows(
+        "update explain_jobs set state = 'done', created_at = %s where test_id = %s",
+        (h.now + timedelta(hours=3, minutes=-10), tid),
     )
 
 
@@ -154,3 +172,81 @@ def test_review_marks_choices(h: Harness) -> None:
         {"label": "A", "text": "a1", "mark": "wrong"},
         {"label": "B", "text": "b1", "mark": "key"},
     ]
+
+
+def test_changed_answer_hides_only_that_explanation(h: Harness) -> None:
+    cookie, tid, _ = typed_test(h, "xr-t11@test.local", TWO, TWO_KEY)
+    asg, students = assign(h, cookie, tid)
+    explain(h, tid, 1, "OLD-ONE", {"a": "OLD-A"})
+    explain(h, tid, 2, "why two", {})
+    attempt = submit(h, students[0], asg, {1: "A", 2: "A"})
+    job_finished(h, tid)
+    new_key(h, tid, {1: ["A"]})
+    body = review(h, students[0], attempt)
+    assert states(body) == ["none", "ready"]
+    assert "OLD" not in json.dumps(body) and body["items"][1]["explanation"]["correct"] == "why two"
+    for state in ("queued", "running"):
+        h.owner_rows("update explain_jobs set state = %s where test_id = %s", (state, tid))
+        body = review(h, students[0], attempt)
+        assert states(body) == ["pending", "ready"] and "OLD" not in json.dumps(body)
+
+
+def test_changed_answer_requeues_after_cooldown(h: Harness) -> None:
+    cookie, tid, _ = typed_test(h, "xr-t12@test.local", MCQ, MCQ_KEY)
+    asg, students = assign(h, cookie, tid)
+    h.owner_rows("delete from explain_jobs")
+    explain(h, tid, 1, "OLD", {})
+    attempt = submit(h, students[0], asg, {1: "A"})
+    new_key(h, tid, {1: ["A"]})
+    assert states(review(h, students[0], attempt)) == ["pending"]
+    assert active_jobs(h, tid) == 1
+
+
+@pytest.mark.parametrize("change", ["reordered", "unapproved"])
+def test_same_approved_answers_keep_the_explanation(h: Harness, change: str) -> None:
+    key = [{"number": 1, "answers": ["B", "b1"]}]
+    question = [{"number": 1, "questionType": "short_answer", "prompt": "Name it", "options": []}]
+    cookie, tid, _ = typed_test(h, f"xr-{change}@test.local", question, key)
+    asg, students = assign(h, cookie, tid)
+    h.owner_rows("delete from explain_jobs")
+    explain(h, tid, 1, "still right", {})
+    attempt = submit(h, students[0], asg, {1: "A"})
+    if change == "reordered":
+        new_key(h, tid, {1: ["b1", "B"]})
+    else:
+        new_key(h, tid, {1: ["other"]}, approved=False)
+    assert states(review(h, students[0], attempt)) == ["ready"]
+    assert active_jobs(h, tid) == 0
+
+
+def test_accepted_variant_added_or_removed_hides_the_explanation(h: Harness) -> None:
+    question = [{"number": 1, "questionType": "short_answer", "prompt": "Name it", "options": []}]
+    cookie, tid, _ = typed_test(h, "xr-t13@test.local", question, [{"number": 1, "answers": ["x", "y"]}])
+    asg, students = assign(h, cookie, tid)
+    explain(h, tid, 1, "OLD", {})
+    attempt = submit(h, students[0], asg, {1: "z"})
+    job_finished(h, tid)
+    for answers in (["x"], ["x", "y", "w"]):
+        new_key(h, tid, {1: answers})
+        assert states(review(h, students[0], attempt)) == ["none"]
+
+
+def test_teacher_explanation_for_the_old_key_is_hidden(h: Harness) -> None:
+    cookie, tid, _ = typed_test(h, "xr-t14@test.local", MCQ, MCQ_KEY)
+    asg, students = assign(h, cookie, tid)
+    explain(h, tid, 1, "teacher words", {}, source="teacher")
+    attempt = submit(h, students[0], asg, {1: "A"})
+    job_finished(h, tid)
+    assert states(review(h, students[0], attempt)) == ["ready"]
+    new_key(h, tid, {1: ["A"]})
+    assert states(review(h, students[0], attempt)) == ["none"]
+
+
+def test_changed_answer_reveals_nothing_before_release(h: Harness) -> None:
+    cookie, tid, _ = typed_test(h, "xr-t15@test.local", MCQ, MCQ_KEY)
+    asg, students = assign(h, cookie, tid, students=2, mode="exam", releasePolicy="after_last")
+    explain(h, tid, 1, "SECRET-WHY", {"a": "SECRET-A"})
+    attempt = submit(h, students[0], asg, {1: "A"})
+    before = review(h, students[0], attempt)
+    new_key(h, tid, {1: ["A"]})
+    assert before["released"] is False and review(h, students[0], attempt) == before

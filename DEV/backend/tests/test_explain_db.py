@@ -1,5 +1,6 @@
 """Explanation tables and job queue (migration 0008)."""
 
+from contextlib import nullcontext
 from datetime import timedelta
 from typing import Any
 from uuid import UUID
@@ -11,7 +12,8 @@ from test_attempts import enter
 from test_manual_tests import create
 
 from conftest import Harness
-from npa_api.core.db import Identity, with_identity
+from npa_api.core.db import Conn, Identity, migrate, with_identity
+from npa_api.explain.worker import run_once
 
 
 def typed_test(
@@ -54,6 +56,39 @@ def call(h: Harness, sql: str, *params: Any) -> list[dict[str, Any]]:
     with h.db.app_pool.connection() as conn:
         cur = conn.execute(sql, params)
         return cur.fetchall() if cur.description else []
+
+
+def new_key(
+    h: Harness, tid: str, changes: dict[int, list[str]], approved: bool = True, conn: Conn | None = None
+) -> None:
+    """The next key version: a copy of the latest one with some answers changed."""
+    with nullcontext(conn) if conn else h.db.owner_pool.connection() as conn:
+        version = conn.execute(
+            """insert into keys.answer_key_versions (test_id, teacher_id, version)
+               select test_id, teacher_id, version + 1 from keys.answer_key_versions
+               where test_id = %s order by version desc limit 1 returning id, version""",
+            (tid,),
+        ).fetchone()
+        assert version is not None
+        conn.execute(
+            """insert into keys.answer_key_items (version_id, teacher_id, question_number, answers, origin)
+               select %s, i.teacher_id, i.question_number, i.answers, i.origin
+               from keys.answer_key_items i join keys.answer_key_versions v on v.id = i.version_id
+               where v.test_id = %s and v.version = %s""",
+            (version["id"], tid, version["version"] - 1),
+        )
+        for number, answers in changes.items():
+            conn.execute(
+                "update keys.answer_key_items set answers = %s"
+                " where version_id = %s and question_number = %s",
+                (answers, version["id"], number),
+            )
+        if approved:
+            conn.execute(
+                "update keys.answer_key_versions set approved_at = now(), approved_by = teacher_id"
+                " where id = %s",
+                (version["id"],),
+            )
 
 
 @pytest.fixture(autouse=True)
@@ -124,3 +159,27 @@ def test_other_teacher_sees_no_jobs_or_explanations(h: Harness) -> None:
         assert tx.execute("select * from keys.question_explanations").fetchall() == []
     with with_identity(h.db.app_pool, Identity(owner, "teacher", owner)) as tx:
         assert len(tx.execute("select * from keys.question_explanations").fetchall()) == 1
+
+
+def test_migration_keeps_existing_explanations(h: Harness) -> None:
+    """Rows written before 0013 stay visible and cost no provider call."""
+    cookie, tid, _ = typed_test(h, "xd-t6@test.local", MCQ, MCQ_KEY)
+    asg, students = assign(h, cookie, tid)
+    reply = {"items": [{"number": 1, "correct": "kept", "options": []}]}
+    assert run_once(h.db.app_pool, lambda prompt, schema: reply, lambda: h.now)
+    with h.later(hours=2):
+        attempt, _ = enter(h, students[0], asg)
+    # Back to the schema before 0013, with the row in it, then migrate again.
+    h.owner_rows("alter table keys.question_explanations drop column accepted")
+    h.owner_rows("delete from schema_migrations where name = '0013_explanation_freshness.sql'")
+    migrate(h.db.url)
+    row = call(h, "select app.attempt_review_row(%s) as r", attempt)[0]["r"]
+    assert row["questions"][0]["explanation"]["correct"] == "kept"
+
+    def no_call(prompt: str, schema: dict[str, Any]) -> dict[str, Any]:
+        raise AssertionError("the provider was called")
+
+    call(h, "select app.explain_enqueue(%s)", tid)
+    assert run_once(h.db.app_pool, no_call, lambda: h.now)
+    jobs = h.owner_rows("select state from explain_jobs where test_id = %s", (tid,))
+    assert [j["state"] for j in jobs] == ["done", "done"]
