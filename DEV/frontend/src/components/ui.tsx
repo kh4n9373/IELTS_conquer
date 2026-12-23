@@ -195,6 +195,7 @@ export type ConfirmRequest = { title: string; body: string; action: string; run:
 export function useConfirm() {
   const [request, setRequest] = useState<ConfirmRequest | null>(null);
   const ref = useRef<HTMLDialogElement>(null);
+  const closing = useRef(false);
   const { t } = useI18n();
 
   useEffect(() => {
@@ -207,8 +208,11 @@ export function useConfirm() {
   }, [request]);
 
   const close = useCallback((after?: () => void) => {
+    if (closing.current) return; // a second click while the dialog fades out
+    closing.current = true;
     const el = ref.current;
     const finish = () => {
+      closing.current = false;
       el?.close();
       setRequest(null);
       after?.();

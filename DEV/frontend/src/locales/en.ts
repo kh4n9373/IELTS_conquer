@@ -1027,6 +1027,7 @@ export const en: Copy = {
     deleteFailed: 'The comment was not deleted. Try again later.',
     leaveTitle: 'Leave without saving your comments?',
     leaveBody: 'What you wrote and did not save will be lost.',
+    leaveBusy: 'A change is still being saved. If you leave now, it and anything not saved may be lost.',
     leaveYes: 'Leave page',
   },
   settings: {

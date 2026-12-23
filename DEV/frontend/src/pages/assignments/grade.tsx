@@ -13,7 +13,12 @@ type Status = 'saving' | 'saved' | 'saveFailed' | 'deleting' | 'deleteFailed';
 
 /** A teacher reads one finished attempt and comments on its questions, released or not. */
 export function GradePage() {
-  const { id = '', attemptId = '' } = useParams();
+  const { attemptId = '' } = useParams();
+  return <Grade key={attemptId} attemptId={attemptId} />; // a new page per attempt: no text or save state can cross over
+}
+
+function Grade({ attemptId }: { attemptId: string }) {
+  const { id = '' } = useParams();
   const [params] = useSearchParams();
   const { t } = useI18n();
   const { ask, dialog } = useConfirm();
@@ -31,6 +36,11 @@ export function GradePage() {
     client.setQueryData<TeacherReviewView>(queryKey, (old) =>
       old && 'items' in old ? { ...old, items: old.items.map((i) => (i.number === n ? { ...i, comment } : i)) } : old);
   };
+  // The change may have reached the server even when its answer did not: show what the student really sees.
+  const fail = (n: number, status: Status) => {
+    setStatus(n, status);
+    void client.invalidateQueries({ queryKey: ['teacher-review', attemptId] });
+  };
   const save = useMutation({
     mutationFn: ({ n, text }: { n: number; text: string }) => examApi.saveComment(attemptId, n, text),
     onMutate: ({ n }) => setStatus(n, 'saving'),
@@ -39,7 +49,7 @@ export function GradePage() {
       setDraft(n, undefined);
       setStatus(n, 'saved');
     },
-    onError: (_error, { n }) => setStatus(n, 'saveFailed'),
+    onError: (_error, { n }) => fail(n, 'saveFailed'),
   });
   const remove = useMutation({
     mutationFn: (n: number) => examApi.deleteComment(attemptId, n),
@@ -48,7 +58,7 @@ export function GradePage() {
       await show(n, null);
       setStatus(n, undefined);
     },
-    onError: (_error, n) => setStatus(n, 'deleteFailed'),
+    onError: (_error, n) => fail(n, 'deleteFailed'),
   });
   const review = useQuery({
     queryKey: ['teacher-review', attemptId],
@@ -57,16 +67,18 @@ export function GradePage() {
   });
   const items = review.data && 'items' in review.data ? review.data.items : [];
   const unsaved = items.some((i) => i.number in drafts && drafts[i.number] !== (i.comment?.text ?? ''));
-  const blocker = useBlocker(({ currentLocation, nextLocation }) => unsaved && currentLocation.pathname !== nextLocation.pathname);
+  const busy = Object.values(statuses).some((s) => s === 'saving' || s === 'deleting');
+  const atRisk = unsaved || busy;
+  const blocker = useBlocker(({ currentLocation, nextLocation }) => atRisk && currentLocation.pathname !== nextLocation.pathname);
   useEffect(() => {
-    if (blocker.state === 'blocked') ask({ title: t.grade.leaveTitle, body: t.grade.leaveBody, action: t.grade.leaveYes, run: blocker.proceed, cancel: blocker.reset });
-  }, [blocker, ask, t]);
+    if (blocker.state === 'blocked') ask({ title: t.grade.leaveTitle, body: busy ? t.grade.leaveBusy : t.grade.leaveBody, action: t.grade.leaveYes, run: blocker.proceed, cancel: blocker.reset });
+  }, [blocker, ask, busy, t]);
   useEffect(() => {
-    if (!unsaved) return;
+    if (!atRisk) return;
     const warn = (e: BeforeUnloadEvent) => e.preventDefault();
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
-  }, [unsaved]);
+  }, [atRisk]);
   const student = params.get('s');
   const back = (
     <Link className="back-link" to={`/assignments/${id}${student ? `?tab=students&s=${student}` : ''}`} viewTransition>

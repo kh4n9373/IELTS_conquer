@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 from playwright.sync_api import Browser, Page, Route, expect, sync_playwright
-from test_m1 import WEB_URL
+from test_m1 import PASSWORD, WEB_URL, login
 from test_m1 import (
     servers as servers,  # noqa: PLC0414  (reused fixture: API with in-memory files + web dev server)
 )
@@ -314,3 +314,170 @@ def test_saving_survives_a_filter_change_and_unsaved_text_is_not_lost_silently(b
     card(teacher, 8).get_by_role("button", name="Sửa nhận xét câu 8").click()
     leave.click()
     expect(teacher.get_by_role("link", name="Nhận xét bài này")).to_be_visible()
+
+
+def two_attempts(browser: Browser, name: str) -> tuple[Page, str, str]:
+    """The teacher on the statistics page, and attempts A (7/10) and B (6/10), both with question 8 wrong."""
+    emails = [f"{name}-a@test.local", f"{name}-b@test.local"]
+    teacher, class_id = seed(browser, f"{name}-teacher@test.local", emails)
+    publish(teacher, class_id, sizes=[5, 5], test_type="course", minutes=30)
+    attempts = []
+    for email, correct in zip(emails, (7, 6), strict=True):
+        student = student_page(browser, email)
+        attempts.append(start(student))
+        submit(student, attempts[-1], correct=correct, wrong=2)
+    assignment = api(teacher, "GET", "/api/assignments")[0]["id"]
+    teacher.goto(f"{WEB_URL}/assignments/{assignment}?tab=students")
+    return teacher, attempts[0], attempts[1]
+
+
+def open_attempt(page: Page, score: str) -> None:
+    page.get_by_role("group", name="Chọn học viên").get_by_role("button", name=score).click()
+    page.get_by_role("link", name="Nhận xét bài này").click()
+    expect(page.locator(".rev-score")).to_contain_text(score)
+
+
+def type_draft(page: Page, text: str) -> Any:
+    card(page, 8).get_by_role("button", name=re.compile("^(Viết|Sửa) nhận xét")).click()
+    box = card(page, 8).get_by_label("Nhận xét câu 8", exact=True)
+    box.fill(text)
+    return box
+
+
+@pytest.mark.e2e
+def test_text_and_save_state_never_cross_attempts(browser: Browser) -> None:
+    teacher, a, b = two_attempts(browser, "cross")
+    dialog = teacher.get_by_role("dialog", name="Rời trang khi chưa lưu nhận xét?")
+    errors: list[str] = []
+    teacher.on("pageerror", lambda e: errors.append(str(e)))
+    open_attempt(teacher, "7/10")
+    teacher.get_by_role("link", name="Về thống kê").click()
+    open_attempt(teacher, "6/10")
+
+    # Back asks first, and staying keeps the text.
+    box = type_draft(teacher, "Chỉ dành cho B.")
+    teacher.evaluate("history.back()")
+    dialog.get_by_role("button", name="Hủy").click()
+    expect(dialog).to_have_count(0)
+    expect(teacher).to_have_url(re.compile(f"/attempts/{b}"))
+    expect(box).to_have_value("Chỉ dành cho B.")
+
+    # Straight from B to A: B's text does not follow. A double click leaves once (#88).
+    teacher.evaluate("history.go(-2)")
+    dialog.get_by_role("button", name="Rời trang").dblclick()
+    expect(teacher).to_have_url(re.compile(f"/attempts/{a}"))
+    expect(teacher.locator(".rev-score")).to_contain_text("7/10")
+    expect(card(teacher, 8).get_by_role("button", name="Viết nhận xét")).to_be_visible()
+    expect(card(teacher, 8).get_by_role("textbox")).to_have_count(0)
+
+    # A save for A that ends while B is open lands on A only.
+    held: list[Route] = []
+    teacher.route("**/comments/*", lambda r: held.append(r))
+    type_draft(teacher, "Chỉ dành cho A.")
+    with teacher.expect_request("**/comments/8"):
+        card(teacher, 8).get_by_role("button", name="Lưu nhận xét").click()
+    teacher.evaluate("history.go(2)")
+    expect(dialog).to_contain_text("Đang lưu")
+    dialog.get_by_role("button", name="Rời trang").click()
+    expect(teacher.locator(".rev-score")).to_contain_text("6/10")
+    with teacher.expect_response("**/comments/8"):
+        held[0].continue_()
+    teacher.wait_for_timeout(200)
+    expect(card(teacher, 8).get_by_role("button", name="Viết nhận xét")).to_be_visible()
+    expect(card(teacher, 8).get_by_text("Đã lưu", exact=True)).to_have_count(0)
+    teacher.evaluate("history.go(-2)")
+    expect(teacher.locator(".rev-score")).to_contain_text("7/10")
+    expect(card(teacher, 8).locator(".fb-text")).to_have_text("Chỉ dành cho A.")
+    for attempt, text in ((a, "Chỉ dành cho A."), (b, None)):
+        items = api(teacher, "GET", f"/api/attempts/{attempt}/review")["items"]
+        assert [i["comment"] and i["comment"]["text"] for i in items if i["number"] == 8] == [text]
+
+    # A delete still on its way asks too: its failure would go unseen.
+    card(teacher, 8).get_by_role("button", name="Xóa nhận xét câu 8").click()
+    with teacher.expect_request("**/comments/8"):
+        teacher.get_by_role("dialog").get_by_role("button", name="Xóa nhận xét").click()
+    teacher.get_by_role("link", name="Về thống kê").click()
+    expect(dialog).to_contain_text("Đang lưu")
+    dialog.get_by_role("button", name="Hủy").click()
+    held[1].fulfill(status=500, json={"error": "internal_error"})
+    expect(card(teacher, 8).get_by_role("alert")).to_contain_text("Chưa xóa được nhận xét")
+    assert errors == []
+
+
+@pytest.mark.e2e
+def test_signing_out_asks_before_the_session_ends(browser: Browser) -> None:
+    teacher, a, _b = two_attempts(browser, "out")
+    dialog = teacher.get_by_role("dialog", name="Rời trang khi chưa lưu nhận xét?")
+    logouts: list[str] = []
+    prompts: list[str] = []
+    teacher.on("request", lambda r: logouts.append(r.url) if r.url.endswith("/auth/logout") else None)
+    teacher.on("dialog", lambda d: (prompts.append(d.type), d.dismiss()))
+    open_attempt(teacher, "7/10")
+    box = type_draft(teacher, "Chưa lưu.")
+
+    def sign_out() -> None:
+        teacher.locator(".top-user").click()
+        teacher.get_by_role("menuitem", name="Đăng xuất").click()
+
+    # Staying keeps the text, the page and the session.
+    sign_out()
+    dialog.get_by_role("button", name="Hủy").click()
+    expect(dialog).to_have_count(0)
+    expect(teacher).to_have_url(re.compile(f"/attempts/{a}"))
+    expect(box).to_have_value("Chưa lưu.")
+    assert logouts == []
+
+    # A dropped connection that comes back must not replace the page.
+    teacher.route("**/api/me", lambda r: r.fulfill(status=500, json={"error": "internal_error"}))
+    teacher.context.set_offline(True)
+    teacher.context.set_offline(False)
+    teacher.wait_for_timeout(500)
+    expect(box).to_have_value("Chưa lưu.")
+    teacher.unroute("**/api/me")
+
+    # Signing out during a save: staying lets it finish.
+    held: list[Route] = []
+    teacher.route("**/comments/*", lambda r: held.append(r))
+    with teacher.expect_request("**/comments/8"):
+        card(teacher, 8).get_by_role("button", name="Lưu nhận xét").click()
+    sign_out()
+    expect(dialog).to_contain_text("Đang lưu")
+    dialog.get_by_role("button", name="Hủy").click()
+    held[0].continue_()
+    expect(card(teacher, 8).get_by_text("Đã lưu", exact=True)).to_be_visible()
+    teacher.unroute("**/comments/*")
+
+    # The server saved but the answer got lost: cancelling shows what the student really sees.
+    box = type_draft(teacher, "Đã tới máy chủ.")
+    teacher.route("**/comments/*", lambda r: (r.fetch(), r.abort()))
+    card(teacher, 8).get_by_role("button", name="Lưu nhận xét").click()
+    expect(card(teacher, 8).get_by_role("alert")).to_contain_text("Chưa lưu được nhận xét")
+    card(teacher, 8).get_by_role("button", name="Hủy").click()
+    expect(card(teacher, 8).locator(".fb-text")).to_have_text("Đã tới máy chủ.")
+
+    # Leaving signs out, with one question only.
+    type_draft(teacher, "Bỏ đi.")
+    sign_out()
+    dialog.get_by_role("button", name="Rời trang").click()
+    expect(teacher).to_have_url(f"{WEB_URL}/login")
+    assert prompts == []
+    assert teacher.request.get(f"{WEB_URL}/api/me").status == 401
+    # Going back after signing in again does not sign out a second time.
+    login(teacher, "out-teacher@test.local", PASSWORD)
+    expect(teacher.get_by_role("heading", name="Lớp học")).to_be_visible()
+    teacher.evaluate("history.back()")
+    teacher.wait_for_timeout(500)
+    assert teacher.request.get(f"{WEB_URL}/api/me").status == 200
+
+
+@pytest.mark.e2e
+def test_signing_out_with_nothing_unsaved_asks_nothing(browser: Browser) -> None:
+    teacher, _class = seed(browser, "plain-teacher@test.local", ["plain-student@test.local"])
+    teacher.route("**/api/auth/logout", lambda r: r.fulfill(status=500, json={"error": "internal_error"}))
+    for _ in range(2):  # the first try fails and the teacher tries again from the same page
+        expect(teacher.get_by_role("heading", name="Lớp học")).to_be_visible()
+        teacher.locator(".top-user").click()
+        with teacher.expect_response("**/api/auth/logout"):
+            teacher.get_by_role("menuitem", name="Đăng xuất").click()
+        teacher.unroute("**/api/auth/logout")
+    expect(teacher).to_have_url(f"{WEB_URL}/login")

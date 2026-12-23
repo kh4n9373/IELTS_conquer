@@ -1028,6 +1028,7 @@ export const vi = {
     deleteFailed: 'Chưa xóa được nhận xét. Thử lại sau.',
     leaveTitle: 'Rời trang khi chưa lưu nhận xét?',
     leaveBody: 'Phần bạn vừa viết mà chưa lưu sẽ mất.',
+    leaveBusy: 'Đang lưu thay đổi. Rời trang bây giờ thì thay đổi và phần chưa lưu có thể mất.',
     leaveYes: 'Rời trang',
   },
   settings: {
