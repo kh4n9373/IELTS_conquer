@@ -1,4 +1,4 @@
-"""A teacher comments on questions and the student reads each comment at that question. All text is invented."""
+"""A teacher comments on questions and the student reads each comment at that question. Invented text."""
 
 import json
 import os
@@ -29,7 +29,7 @@ def browser(servers: None) -> Any:
 
 
 def shot(page: Page, name: str) -> None:
-    """The page must fit every width without scrolling sideways. Saves pictures in both languages when asked."""
+    """The page must fit every width without scrolling sideways. Saves pictures when asked."""
     for language in ("English", "Tiếng Việt") if SHOTS else ("Tiếng Việt",):
         if SHOTS:
             page.get_by_role("button", name=language, exact=True).first.click()
