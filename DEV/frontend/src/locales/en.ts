@@ -34,7 +34,7 @@ export const en: Copy = {
     settings: 'Settings',
     profile: 'Profile',
     logout: 'Log out',
-    logoutFailed: 'You are still logged in: logging out failed. Check your connection, then choose Log out again.',
+    logoutFailed: 'You have not been logged out yet. Check your connection, then choose Log out again.',
   },
   roles: { admin: 'Admin', teacher: 'Teacher', student: 'Student' },
   errors: {
