@@ -16,7 +16,8 @@ GRACE_SECONDS = 30
 SWEEP_SECONDS = 5
 
 
-def _grade_locked(data: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+def grade_attempt(data: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """The run and its items for one attempt. `data` has the shape of app.attempt_lock_for_grading."""
     if data["keyVersionId"] is None:
         raise RuntimeError("no approved key")
     questions = [
@@ -68,7 +69,7 @@ def settle_attempt(ctx: Ctx, attempt_id: UUID, *, source: Literal["student", "au
             deadline = datetime.fromisoformat(data["deadlineAt"])
             if now <= deadline + timedelta(seconds=GRACE_SECONDS):
                 return False
-        run, items = _grade_locked(data)
+        run, items = grade_attempt(data)
         conn.execute(
             "select app.attempt_store_grade(%s, %s, %s, %s::jsonb, %s::jsonb)",
             (

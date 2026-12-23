@@ -177,6 +177,8 @@ export type ResultReleased = {
   testTitle: string;
   /** ISO time the attempt was handed in. */
   submittedAt: string;
+  /** Only when a released score changed after the answer key was corrected. */
+  scoreUpdatedAt?: string;
   correct: number;
   total: number;
   percent: number;

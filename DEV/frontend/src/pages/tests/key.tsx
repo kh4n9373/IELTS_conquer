@@ -5,6 +5,7 @@ import { Empty, ErrorAlert, Icon, Loading } from '../../components/ui';
 import { useI18n } from '../../lib/i18n';
 import { testsApi, type KeyItem } from '../../lib/tests-api';
 import { useTest } from './editor';
+import { PublishedKey } from './key-published';
 
 const keyQuery = (id: string) => ['test', id, 'key'] as const;
 const readinessQuery = (id: string) => ['test', id, 'readiness'] as const;
@@ -13,10 +14,13 @@ const readinessQuery = (id: string) => ['test', id, 'readiness'] as const;
 const toAnswers = (text: string) => text.split(';').map((a) => a.trim()).filter(Boolean);
 
 export function KeyPage() {
+  return useTest().test.status === 'draft' ? <DraftKey /> : <PublishedKey />;
+}
+
+function DraftKey() {
   const { t } = useI18n();
   const { test } = useTest();
   const client = useQueryClient();
-  const locked = test.status !== 'draft';
   const key = useQuery({ queryKey: keyQuery(test.id), queryFn: () => testsApi.getKey(test.id) });
 
   const refresh = () => {
@@ -72,12 +76,11 @@ export function KeyPage() {
     <section className="panel" aria-label={t.tests.key.area}>
         <div className="panel-head">
           <strong className="big">{t.tests.key.reviewed(reviewed, questions.length)}</strong>
-          <button type="button" disabled={locked || reviewable.length === 0 || action.isPending || unsettled} onClick={() => reviewShown(reviewable)}>
+          <button type="button" disabled={reviewable.length === 0 || action.isPending || unsettled} onClick={() => reviewShown(reviewable)}>
             {t.tests.key.reviewClean}
           </button>
         </div>
         <ErrorAlert error={key.error ?? action.error} />
-        {locked && <p className="muted">{t.tests.key.notEditable}</p>}
         {questions.length === 0 && <Empty title={t.tests.key.area}>{t.tests.key.empty}</Empty>}
         {questions.length > 0 && (
           <div className="table-scroll">
@@ -100,8 +103,7 @@ export function KeyPage() {
                   const value = (item?.answers ?? []).join('; ');
                   return (
                     <tr key={q.number} className={!has || item?.flagged ? 'is-flag' : undefined}>
-                      {/* Locked rows have no enabled control, so the number stays reachable by keyboard. */}
-                      <th scope="row" tabIndex={locked ? 0 : undefined}>{q.number}</th>
+                      <th scope="row">{q.number}</th>
                       <td className="muted">{t.tests.questionTypes[q.questionType]}{q.wordLimit ? ` (${q.wordLimit})` : ''}</td>
                       <td>
                         <input
@@ -109,7 +111,6 @@ export function KeyPage() {
                           aria-label={t.tests.key.answerFor(q.number)}
                           value={drafts[q.number] ?? value}
                           maxLength={400}
-                          disabled={locked}
                           onChange={(e) => setDraft(q.number, e.target.value)}
                           onBlur={(e) => commitAnswer(q.number, e.target.value)}
                         />
@@ -124,7 +125,7 @@ export function KeyPage() {
                           className={done ? 'review is-on' : 'secondary review'}
                           aria-label={t.tests.key.reviewLabel(q.number)}
                           aria-pressed={done}
-                          disabled={locked || !has || done || action.isPending || unsettled}
+                          disabled={!has || done || action.isPending || unsettled}
                           onClick={() => reviewShown([q.number])}
                         >
                           {status}

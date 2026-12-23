@@ -52,7 +52,7 @@ const statusOf = (i: Item) => (i.correct ? 'right' : i.answer ? 'wrong' : 'blank
 const PAGE = 10;
 
 function Released({ data }: { data: ResultReleased | ResultPreview }) {
-  const { t } = useI18n();
+  const { t, formatDate } = useI18n();
   const { attemptId = '' } = useParams();
   const dateTime = useDateTime();
   const [filter, setFilter] = useState<Filter>('all');
@@ -122,6 +122,12 @@ function Released({ data }: { data: ResultReleased | ResultPreview }) {
           </div>
           <span className="res-percent"><b>{`${percent}%`}</b> {t.result.rate.toLowerCase()}</span>
         </div>
+        {data.scoreUpdatedAt && (
+          <p className="res-updated" role="note">
+            <strong>{t.result.updated(formatDate(data.scoreUpdatedAt))}</strong>
+            <span>{t.result.updatedWhy}</span>
+          </p>
+        )}
         <div className="res-split">
           <div className="res-split-bar" role="img"
             aria-label={`${t.result.right} ${counts.right}, ${t.result.wrong} ${counts.wrong}, ${t.result.blankLabel} ${counts.blank}`}>
