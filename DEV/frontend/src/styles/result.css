@@ -28,6 +28,9 @@
 .res-score-sub b { color: #fff; font-weight: 900; }
 .res-percent b { color: #fff; font-weight: 900; font-size: 1.125rem; }
 
+.res-updated { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin: 0 -40px -24px; padding: 14px 40px; background: #fff; color: var(--text); font-size: 0.9375rem; }
+.res-updated strong { font-weight: 900; }
+.res-updated::before { content: ''; width: 10px; height: 10px; background: var(--mark); }
 .res-split { grid-column: 1 / -1; margin: 0 -40px; padding: 20px 40px 24px; border-top: 1px solid rgb(255 255 255 / 0.14); }
 .res-split-bar { display: flex; gap: 3px; height: 14px; }
 .res-split-bar span { flex: 1 1 0; min-width: 6px; transform-origin: left; animation: res-grow 700ms cubic-bezier(.2,.8,.2,1) both; }
@@ -115,6 +118,9 @@
   .res-pending { padding: 24px 16px; }
   .res-hero { grid-template-columns: 1fr; padding: 24px 16px 0; gap: 20px; }
   .res-score { align-items: flex-start; text-align: left; min-width: 0; }
+  .res-updated { display: block; margin: 0 -16px -20px; padding: 14px 16px; }
+  .res-updated::before { display: none; }
+  .res-updated strong { display: block; }
   .res-split { margin: 0 -16px; padding: 16px 16px 20px; }
   .res-split-legend { gap: 8px 20px; }
   .res-card { padding: 16px; }

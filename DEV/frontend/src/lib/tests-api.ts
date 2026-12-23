@@ -104,6 +104,29 @@ export type KeyData = {
 export type SavedKey = Pick<KeyData, 'version' | 'approvedAt' | 'items'>;
 export type ImportCounts = { filled: number; flagged: number; kept: number; unmatched: number; conflicts: number[] };
 
+export type CorrectionResult = { version: number; regraded: number; scoreChanged: number };
+/** `band` is there only for tests with a band table. */
+export type KeyScore = { correct: number; total: number; band?: string };
+export type Correction = {
+  version: number;
+  approvedAt: string;
+  questions: number[];
+  regraded: number;
+  scoreChanged: number;
+  /** Only the attempts whose score changed. */
+  attempts: {
+    attemptId: string;
+    studentName: string;
+    assignmentId: string;
+    assignmentTitle: string;
+    assignmentOpensAt: string;
+    attemptNumber: number;
+    before: KeyScore;
+    after: KeyScore;
+  }[];
+};
+export type KeyHistory = { version: number | null; submittedAttempts: number; corrections: Correction[] };
+
 export type StructureSection = {
   title: string;
   suggestedMinutes: number | null;
@@ -152,6 +175,10 @@ export const testsApi = {
     api.put<SavedKey>(`${base(id)}/key/items`, body),
   /** Sends the answers on screen: the server refuses the review if the stored ones differ. */
   reviewKey: (id: string, items: { number: number; answers: string[] }[]) => api.post<SavedKey>(`${base(id)}/key/review`, { items }),
+  /** Published tests only: a new key version, and every finished attempt graded with it. */
+  correctKey: (id: string, baseVersion: number, items: { number: number; answers: string[] }[]) =>
+    api.post<CorrectionResult>(`${base(id)}/key/corrections`, { baseVersion, items }),
+  keyHistory: (id: string) => api.get<KeyHistory>(`${base(id)}/key/history`),
   keySourceUrl: (id: string, revision: string) =>
     api.get<{ url: string; expiresIn: number }>(`${base(id)}/key-source-url?revision=${encodeURIComponent(revision)}`),
   uploadKeySource: (id: string, file: File) => api.upload<KeySourceInfo>(`${base(id)}/key-source`, file),
