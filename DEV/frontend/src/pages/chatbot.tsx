@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { createElement, Fragment, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router';
 import { api, ApiError, type Consents } from '../lib/api';
+import { clip } from '../lib/clip';
 import { useI18n } from '../lib/i18n';
 import { parseMarkdown, type Run } from '../lib/markdown';
 import { Icon, order, PageHead } from '../components/ui';
@@ -117,12 +118,12 @@ function ChatbotProject({ projectId }: { projectId?: string }) {
     if (!q || !session || pending) return;
     const at = active;
     const history = [...session.turns, { from: 'me', text: q } as Turn].filter((m) => !m.failed);
-    addTurns(at, [{ from: 'me', text: q }], q.slice(0, 40));
+    addTurns(at, [{ from: 'me', text: q }], clip(q, 40));
     setDraft('');
     setPending(true);
     try {
       // The API takes at most 20 messages of 1000 characters; older turns are dropped.
-      const messages = history.slice(-20).map((m) => ({ role: m.from === 'me' ? 'user' : 'assistant', text: m.text.slice(0, 1000) }));
+      const messages = history.slice(-20).map((m) => ({ role: m.from === 'me' ? 'user' : 'assistant', text: clip(m.text, 1000) }));
       const res = await api.post<{ reply: string }>('/api/chat', { messages });
       addTurns(at, [{ from: 'ai', text: res.reply }]);
     } catch (err) {
