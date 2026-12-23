@@ -189,12 +189,13 @@ export function Disclosure({ label, icon, children }: { label: string; icon: Ico
   );
 }
 
-export type ConfirmRequest = { title: string; body: string; action: string; run: () => void; tone?: 'danger' | 'go' };
+export type ConfirmRequest = { title: string; body: string; action: string; run: () => void; cancel?: () => void; tone?: 'danger' | 'go' };
 
 /** Accessible replacement for window.confirm. Render `dialog` once per page. */
 export function useConfirm() {
   const [request, setRequest] = useState<ConfirmRequest | null>(null);
   const ref = useRef<HTMLDialogElement>(null);
+  const closing = useRef(false);
   const { t } = useI18n();
 
   useEffect(() => {
@@ -207,8 +208,11 @@ export function useConfirm() {
   }, [request]);
 
   const close = useCallback((after?: () => void) => {
+    if (closing.current) return; // a second click while the dialog fades out
+    closing.current = true;
     const el = ref.current;
     const finish = () => {
+      closing.current = false;
       el?.close();
       setRequest(null);
       after?.();
@@ -222,7 +226,7 @@ export function useConfirm() {
       ref={ref}
       className="confirm"
       aria-labelledby="confirm-title"
-      onCancel={(e) => { e.preventDefault(); close(); }}
+      onCancel={(e) => { e.preventDefault(); close(request?.cancel); }}
     >
       {request && (
         <>
@@ -230,7 +234,7 @@ export function useConfirm() {
           <h2 id="confirm-title">{request.title}</h2>
           <p className="muted">{request.body}</p>
           <div className="confirm-actions">
-            <button type="button" className="secondary" onClick={() => close()}>{t.common.cancel}</button>
+            <button type="button" className="secondary" onClick={() => close(request.cancel)}>{t.common.cancel}</button>
             <button type="button" className={request.tone === 'go' ? undefined : 'danger-solid'} autoFocus={request.tone === 'go'} onClick={() => close(request.run)}>{request.action}</button>
           </div>
         </>

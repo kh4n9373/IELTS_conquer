@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Navigate, NavLink, Outlet, useLocation } from 'react-router';
+import { Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import { api, type Me } from '../lib/api';
 import { useI18n } from '../lib/i18n';
 import { gsap, reducedMotion } from '../lib/motion';
@@ -59,7 +59,7 @@ function TopNav({ role }: { role: Me['role'] }) {
 }
 
 /** Account chip that opens a small menu: profile, settings and log out live here, not in the bar. */
-function UserMenu({ me, onLogout, loggingOut }: { me: Me; onLogout: () => void; loggingOut: boolean }) {
+function UserMenu({ me, onLogout }: { me: Me; onLogout: () => void }) {
   const { t } = useI18n();
   const { pathname } = useLocation();
   const [open, setOpen] = useState(false);
@@ -114,7 +114,7 @@ function UserMenu({ me, onLogout, loggingOut }: { me: Me; onLogout: () => void; 
               <span>{t.nav.settings}</span>
             </NavLink>
           )}
-          <button role="menuitem" type="button" className="user-menu-out" onClick={onLogout} disabled={loggingOut}>
+          <button role="menuitem" type="button" className="user-menu-out" onClick={onLogout}>
             <Icon name="out" />
             <span>{t.nav.logout}</span>
           </button>
@@ -128,14 +128,21 @@ export function Shell() {
   const me = useMe();
   const location = useLocation();
   const client = useQueryClient();
+  const navigate = useNavigate();
   const { t } = useI18n();
   const logout = useMutation({
     mutationFn: () => api.post('/api/auth/logout'),
     onSuccess: () => {
       client.clear();
-      window.location.assign('/login');
+      window.location.replace('/login');
     },
   });
+  // Signing out leaves the page first, so a page with unsaved text asks before the session ends.
+  const signingOut = location.state?.signOut === true;
+  const { mutate: signOut } = logout;
+  useEffect(() => {
+    if (signingOut) signOut();
+  }, [signingOut, location.key, signOut]);
 
   if (me.isPending) return <PageLoader />;
   if (me.isError) return <main className="page-error"><ErrorAlert error={me.error} /></main>;
@@ -145,6 +152,7 @@ export function Shell() {
 
   // The exam room is the whole screen: no app bar, so nothing else competes during the test.
   if (location.pathname.startsWith('/exam/')) return <Outlet />;
+  if (signingOut && !logout.isError) return <PageLoader />;
   const { displayName, role } = me.data;
   return (
     <div className="app">
@@ -154,7 +162,7 @@ export function Shell() {
         <TopNav role={role} />
         <div className="top-tools">
           <LangSwitch />
-          <UserMenu me={me.data} onLogout={() => logout.mutate()} loggingOut={logout.isPending} />
+          <UserMenu me={me.data} onLogout={() => void navigate(homeFor(role), { state: { signOut: true } })} />
         </div>
       </header>
       <main id="content" className="page"><Outlet /></main>

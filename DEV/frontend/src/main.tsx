@@ -7,6 +7,7 @@ import { RouterProvider } from 'react-router/dom';
 import { AdminPage } from './pages/admin';
 import { ForgotPage, LoginPage, ResetPage } from './pages/auth';
 import { AssignmentDetailPage } from './pages/assignments/detail';
+import { GradePage } from './pages/assignments/grade';
 import { AssignmentsPage } from './pages/assignments/list';
 import { ClassDetailPage, ClassesPage } from './pages/classes';
 import { JoinPage } from './pages/join';
@@ -81,6 +82,7 @@ const router = createBrowserRouter(
           <Route path="/classes" element={<ClassesPage />} />
           <Route path="/classes/:id" element={<ClassDetailPage />} />
           <Route path="/assignments/:id" element={<AssignmentDetailPage />} />
+          <Route path="/assignments/:id/attempts/:attemptId" element={<GradePage />} />
           <Route path="/tests" element={<TestListPage />} />
           <Route path="/tests/new" element={<NewTestPage />} />
           <Route path="/tests/:id" element={<EditorLayout />}>

@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { Link, useParams } from 'react-router';
+import { Icon } from '../../components/ui';
 import type { AnswerResult, AssignmentStats, StatsQuestion, StatsStudent } from '../../lib/exam-api';
 import { useI18n } from '../../lib/i18n';
 import './stats.css';
@@ -722,6 +724,7 @@ function missColour(othersMissed: number, others: number): string {
 
 function Student({ stats, studentId, onPick, onOpen }: { stats: AssignmentStats; studentId: string | null; onPick: (id: string) => void; onOpen: (n: number) => void }) {
   const { t } = useI18n();
+  const { id = '' } = useParams();
   const st = stats.students.find((x) => x.id === studentId) ?? stats.students[stats.students.length - 1];
   if (!st) return null;
   const s = stats.summary!;
@@ -777,6 +780,7 @@ function Student({ stats, studentId, onPick, onOpen }: { stats: AssignmentStats;
             {manyTopics && t.stats.topicLine(byHigh[0]?.name ?? '', byHigh[0]?.v ?? 0, byHigh[byHigh.length - 1]?.name ?? '', byHigh[byHigh.length - 1]?.v ?? 0)}
             {t.stats.missLine(wrong.length, solo, st.blank)}
           </p>
+          <Link className="button-link auto kc-go" to={`/assignments/${id}/attempts/${st.attemptId}?s=${st.id}`} viewTransition>{t.grade.open}<Icon name="arrow" /></Link>
         </div>
         <div className="nums">
           <div><strong>{st.correct}/{st.total}</strong><span>{t.stats.score}{st.band ? ` · band ${st.band}` : ''}</span></div>

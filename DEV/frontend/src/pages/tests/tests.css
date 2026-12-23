@@ -205,6 +205,7 @@ button.secondary-link, .button-link.secondary-link { color: var(--text); backgro
 .key-table .kc-num { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .kc-delta { display: inline-block; min-width: 40px; padding: 2px 8px; text-align: center; font-weight: 900; background: var(--ink); color: #fff; }
 .kc-delta.is-down { background: #fff; color: var(--pen); box-shadow: inset 0 0 0 2px var(--pen); }
+.key-table .kc-open { text-align: right; white-space: nowrap; }
 .kc-none { padding: 24px 20px; font-weight: 700; }
 .kc-none span { display: block; margin-top: 4px; font-weight: 500; color: var(--muted); font-size: 0.9375rem; }
 @media (max-width: 640px) {

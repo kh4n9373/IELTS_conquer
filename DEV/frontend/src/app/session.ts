@@ -5,6 +5,7 @@ import { STATIC_PREVIEW } from '../lib/preview';
 export function useMe() {
   return useQuery({
     queryKey: ['me'],
+    refetchOnReconnect: false, // a failed answer here replaces the whole page, and the text being written with it
     queryFn: async () => {
       if (STATIC_PREVIEW) return null;
       try {

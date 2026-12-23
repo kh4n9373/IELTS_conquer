@@ -13,7 +13,7 @@ from npa_api.testing import TestDb
 
 NOW = datetime(2026, 11, 23, 3, tzinfo=UTC)
 ROOM_TABLES = ["assignments", "assignment_recipients", "attempts", "attempt_answers"]
-TEACHER_TABLES = [*ROOM_TABLES, "late_answers", "keys.grading_runs", "keys.grading_items"]
+TEACHER_TABLES = [*ROOM_TABLES, "late_answers", "attempt_comments", "keys.grading_runs", "keys.grading_items"]
 
 
 @dataclass
@@ -99,6 +99,11 @@ def w(db: TestDb) -> World:
                values (%s, %s, 1, 'x')""",
             (attempt, a),
         )
+        conn.execute(
+            """insert into attempt_comments (attempt_id, teacher_id, question_number, body, updated_at)
+               values (%s, %s, 1, 'note', now())""",
+            (attempt, a),
+        )
     run = one(
         db,
         """insert into keys.grading_runs (attempt_id, teacher_id, run, key_version_id, rules_version,
@@ -130,7 +135,7 @@ def test_student_role_has_no_path_to_keys(db: TestDb, w: World) -> None:
     for table in ("keys.grading_runs", "keys.grading_items", "keys.answer_key_items"):
         with pytest.raises(psycopg.errors.InsufficientPrivilege), with_identity(db.app_pool, w.student) as tx:
             tx.execute(f"select * from {table}".encode())
-    for table in ("late_answers",):
+    for table in ("late_answers", "attempt_comments"):
         with pytest.raises(psycopg.errors.InsufficientPrivilege), with_identity(db.app_pool, w.student) as tx:
             tx.execute(f"select * from {table}".encode())
 
@@ -166,6 +171,7 @@ def test_student_cannot_write_attempts_directly(db: TestDb, w: World, sql: str) 
         "app.attempt_lock_for_grading(gen_random_uuid())",
         "app.attempt_due(now(), 10)",
         "app.attempt_result_row(gen_random_uuid(), now())",
+        "app.attempt_feedback(gen_random_uuid())",
     ],
 )
 def test_student_and_teacher_cannot_call_grading_functions(db: TestDb, w: World, call: str) -> None:
@@ -189,7 +195,13 @@ def test_function_grants_are_explicit(db: TestDb) -> None:
 
     for name in ("attempt_start", "attempt_claim", "attempt_room", "attempt_save", "attempt_pdf_key"):
         assert who(name) == {"npa_student"}, name  # an empty name would be PUBLIC
-    for name in ("attempt_lock_for_grading", "attempt_due", "attempt_store_grade", "attempt_result_row"):
+    for name in (
+        "attempt_lock_for_grading",
+        "attempt_due",
+        "attempt_store_grade",
+        "attempt_result_row",
+        "attempt_feedback",
+    ):
         assert who(name) == {"npa_app"}, name
     assert who("attempt_store_regrade") == {"npa_teacher"}
 
@@ -200,6 +212,23 @@ def test_teacher_a_sees_rows_and_b_sees_none(db: TestDb, w: World, table: str) -
         assert len(tx.execute(f"select 1 from {table}".encode()).fetchall()) == 1
     with with_identity(db.app_pool, w.b) as tx:
         assert tx.execute(f"select 1 from {table}".encode()).fetchall() == []
+
+
+def test_only_the_owning_teacher_writes_comments(db: TestDb, w: World) -> None:
+    insert = """insert into attempt_comments (attempt_id, teacher_id, question_number, body, updated_at)
+                values (%s, %s, 2, 'x', now())"""
+    denied = psycopg.errors.InsufficientPrivilege
+    for sql in (insert, "update attempt_comments set body = 'x'", "delete from attempt_comments"):
+        params = (w.attempt, w.a.user_id) if sql == insert else ()
+        with pytest.raises(denied), with_identity(db.app_pool, w.student) as tx:
+            tx.execute(sql, params)
+    with pytest.raises(denied), with_identity(db.app_pool, w.b) as tx:
+        tx.execute(insert, (w.attempt, w.a.user_id))  # A's tenant id: the policy refuses
+    with pytest.raises(psycopg.errors.ForeignKeyViolation), with_identity(db.app_pool, w.b) as tx:
+        tx.execute(insert, (w.attempt, w.b.user_id))  # B's own tenant id: not a real attempt
+    with with_identity(db.app_pool, w.b) as tx:
+        assert tx.execute("update attempt_comments set body = 'x'").rowcount == 0
+        assert tx.execute("delete from attempt_comments").rowcount == 0
 
 
 def test_composite_fk_blocks_cross_tenant_rows(db: TestDb, w: World) -> None:

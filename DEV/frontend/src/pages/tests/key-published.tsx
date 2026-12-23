@@ -390,6 +390,7 @@ function ChangedAttempts({ attempts }: { attempts: Correction['attempts'] }) {
             <th scope="col">{t.result.correct}</th>
             {band && <th scope="col">{c.band}</th>}
             <th scope="col">{c.delta}</th>
+            <th scope="col"><span className="sr-only">{c.work}</span></th>
           </tr>
         </thead>
         <tbody>
@@ -403,6 +404,7 @@ function ChangedAttempts({ attempts }: { attempts: Correction['attempts'] }) {
                 <td className="kc-num"><span className="kc-was">{a.before.correct}/{a.before.total}</span> → <span className="kc-now">{a.after.correct}/{a.after.total}</span></td>
                 {band && <td className="kc-num"><span className="kc-was">{a.before.band}</span> → <span className="kc-now">{a.after.band}</span></td>}
                 <td><span className={`kc-delta${delta < 0 ? ' is-down' : ''}`}>{delta < 0 ? `−${-delta}` : `+${delta}`}</span></td>
+                <td className="kc-open"><Link to={`/assignments/${a.assignmentId}/attempts/${a.attemptId}`} aria-label={c.openFor(a.studentName, a.attemptNumber)} viewTransition>{c.open}</Link></td>
               </tr>
             );
           })}
