@@ -93,6 +93,8 @@ MATRIX: dict[str, tuple[Any, int | None]] = {
     "GET /api/attempts/{id}/review": (None, 404),
     "PUT /api/attempts/{id}/comments/{number}": ({"text": "Hacked"}, 404),
     "DELETE /api/attempts/{id}/comments/{number}": (None, 404),
+    "PUT /api/attempts/{id}/causes/{number}": ({"cause": "trap"}, 404),
+    "DELETE /api/attempts/{id}/causes/{number}": (None, 404),
     "POST /api/chat": ({"messages": [{"role": "user", "text": "hi"}]}, None),
 }
 

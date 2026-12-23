@@ -13,7 +13,14 @@ from npa_api.testing import TestDb
 
 NOW = datetime(2026, 11, 23, 3, tzinfo=UTC)
 ROOM_TABLES = ["assignments", "assignment_recipients", "attempts", "attempt_answers"]
-TEACHER_TABLES = [*ROOM_TABLES, "late_answers", "attempt_comments", "keys.grading_runs", "keys.grading_items"]
+FEEDBACK_TABLES = ["attempt_comments", "attempt_error_causes"]
+TEACHER_TABLES = [
+    *ROOM_TABLES,
+    "late_answers",
+    *FEEDBACK_TABLES,
+    "keys.grading_runs",
+    "keys.grading_items",
+]
 
 
 @dataclass
@@ -104,6 +111,11 @@ def w(db: TestDb) -> World:
                values (%s, %s, 1, 'note', now())""",
             (attempt, a),
         )
+        conn.execute(
+            """insert into attempt_error_causes (attempt_id, teacher_id, question_number, cause, updated_at)
+               values (%s, %s, 1, 'trap', now())""",
+            (attempt, a),
+        )
     run = one(
         db,
         """insert into keys.grading_runs (attempt_id, teacher_id, run, key_version_id, rules_version,
@@ -135,7 +147,7 @@ def test_student_role_has_no_path_to_keys(db: TestDb, w: World) -> None:
     for table in ("keys.grading_runs", "keys.grading_items", "keys.answer_key_items"):
         with pytest.raises(psycopg.errors.InsufficientPrivilege), with_identity(db.app_pool, w.student) as tx:
             tx.execute(f"select * from {table}".encode())
-    for table in ("late_answers", "attempt_comments"):
+    for table in ("late_answers", *FEEDBACK_TABLES):
         with pytest.raises(psycopg.errors.InsufficientPrivilege), with_identity(db.app_pool, w.student) as tx:
             tx.execute(f"select * from {table}".encode())
 
@@ -214,11 +226,18 @@ def test_teacher_a_sees_rows_and_b_sees_none(db: TestDb, w: World, table: str) -
         assert tx.execute(f"select 1 from {table}".encode()).fetchall() == []
 
 
-def test_only_the_owning_teacher_writes_comments(db: TestDb, w: World) -> None:
-    insert = """insert into attempt_comments (attempt_id, teacher_id, question_number, body, updated_at)
-                values (%s, %s, 2, 'x', now())"""
+@pytest.mark.parametrize(
+    ("table", "column", "value"),
+    [("attempt_comments", "body", "x"), ("attempt_error_causes", "cause", "time")],
+)
+def test_only_the_owning_teacher_writes_feedback(
+    db: TestDb, w: World, table: str, column: str, value: str
+) -> None:
+    insert = f"""insert into {table} (attempt_id, teacher_id, question_number, {column}, updated_at)
+                 values (%s, %s, 2, '{value}', now())""".encode()
+    update, delete = f"update {table} set {column} = '{value}'".encode(), f"delete from {table}".encode()
     denied = psycopg.errors.InsufficientPrivilege
-    for sql in (insert, "update attempt_comments set body = 'x'", "delete from attempt_comments"):
+    for sql in (insert, update, delete):
         params = (w.attempt, w.a.user_id) if sql == insert else ()
         with pytest.raises(denied), with_identity(db.app_pool, w.student) as tx:
             tx.execute(sql, params)
@@ -227,8 +246,8 @@ def test_only_the_owning_teacher_writes_comments(db: TestDb, w: World) -> None:
     with pytest.raises(psycopg.errors.ForeignKeyViolation), with_identity(db.app_pool, w.b) as tx:
         tx.execute(insert, (w.attempt, w.b.user_id))  # B's own tenant id: not a real attempt
     with with_identity(db.app_pool, w.b) as tx:
-        assert tx.execute("update attempt_comments set body = 'x'").rowcount == 0
-        assert tx.execute("delete from attempt_comments").rowcount == 0
+        assert tx.execute(update).rowcount == 0
+        assert tx.execute(delete).rowcount == 0
 
 
 def test_composite_fk_blocks_cross_tenant_rows(db: TestDb, w: World) -> None:

@@ -1,6 +1,6 @@
 import json
 from datetime import UTC, datetime, timedelta
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Path
@@ -37,6 +37,10 @@ QuestionNumber = Annotated[int, Path(ge=1, le=1000)]
 
 class CommentBody(Body):
     text: CommentField
+
+
+class CauseBody(Body):
+    cause: Literal["vocabulary", "paraphrase", "trap", "grammar", "time", "spelling"]
 
 
 class StartBody(Body):
@@ -192,7 +196,7 @@ def result(id: UUID, ctx: CtxDep, identity: IdentityDep) -> Any:
 @router.get("/api/attempts/{id}/review")
 @access(BOTH)
 def review(id: UUID, ctx: CtxDep, identity: IdentityDep) -> Any:
-    """Questions with explanations and comments. Same gate as `result`: nothing before release."""
+    """Questions with explanations, comments and causes. Same gate as `result`: nothing before release."""
     _result_row(ctx, identity, id)
     settle_if_due(ctx, id)
     row = _result_row(ctx, identity, id)
@@ -276,4 +280,46 @@ def delete_comment(id: UUID, number: QuestionNumber, ctx: CtxDep, identity: Iden
         _check_question(tx, id, number)
         tx.execute(
             "delete from attempt_comments where attempt_id = %s and question_number = %s", (id, number)
+        )
+
+
+def _check_wrong(tx: Conn, id: UUID, number: int) -> None:
+    """A cause goes only on a question that the latest grading marks wrong. A blank answer is wrong."""
+    _check_question(tx, id, number)
+    row = tx.execute(
+        """select i.correct from keys.grading_runs r
+           left join keys.grading_items i on i.run_id = r.id and i.question_number = %s
+           where r.attempt_id = %s order by r.run desc limit 1""",
+        (number, id),
+    ).fetchone()
+    if row is None or row["correct"] is not False:
+        raise HttpError(409, "question_correct")
+
+
+@router.put("/api/attempts/{id}/causes/{number}")
+@access(TEACHER)
+def save_cause(id: UUID, number: QuestionNumber, body: CauseBody, ctx: CtxDep, identity: IdentityDep) -> Any:
+    _state(ctx, identity, id)
+    settle_if_due(ctx, id)
+    with with_identity(ctx.pool, identity) as tx:
+        _check_wrong(tx, id, number)
+        tx.execute(
+            """insert into attempt_error_causes (attempt_id, teacher_id, question_number, cause, updated_at)
+               values (%s, %s, %s, %s, %s)
+               on conflict (attempt_id, question_number)
+               do update set cause = excluded.cause, updated_at = excluded.updated_at""",
+            (id, identity.user_id, number, body.cause, ctx.now()),
+        )
+    return {"number": number, "cause": body.cause}
+
+
+@router.delete("/api/attempts/{id}/causes/{number}", status_code=204)
+@access(TEACHER)
+def delete_cause(id: UUID, number: QuestionNumber, ctx: CtxDep, identity: IdentityDep) -> None:
+    _state(ctx, identity, id)
+    settle_if_due(ctx, id)
+    with with_identity(ctx.pool, identity) as tx:
+        _check_wrong(tx, id, number)
+        tx.execute(
+            "delete from attempt_error_causes where attempt_id = %s and question_number = %s", (id, number)
         )
