@@ -1,15 +1,16 @@
 import json
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any
 from uuid import UUID
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Path
 from fastapi.responses import JSONResponse
 from pydantic import AfterValidator, Field
 
-from ..core.db import Identity, Role, with_identity
+from ..core.db import Conn, Identity, Role, with_identity
 from ..core.http import (
     Body,
+    CommentField,
     Ctx,
     CtxDep,
     GuardedRoute,
@@ -27,8 +28,15 @@ REQUEUE_AFTER = timedelta(hours=1)  # one safety-net job per test per hour, howe
 
 router = APIRouter(route_class=GuardedRoute)
 STUDENT: tuple[Role, ...] = ("student",)
+TEACHER: tuple[Role, ...] = ("teacher",)
 BOTH: tuple[Role, ...] = ("student", "teacher")
 Text = Annotated[str, AfterValidator(storable)]
+
+QuestionNumber = Annotated[int, Path(ge=1, le=1000)]
+
+
+class CommentBody(Body):
+    text: CommentField
 
 
 class StartBody(Body):
@@ -158,6 +166,14 @@ def _result_row(ctx: Ctx, identity: Identity, id: UUID) -> dict[str, Any]:
     return dict(row)
 
 
+def _feedback(ctx: Ctx, id: UUID) -> list[dict[str, Any]]:
+    """Only after the caller has checked ownership and release."""
+    with ctx.pool.connection() as conn:
+        found = conn.execute("select app.attempt_feedback(%s) as f", (id,)).fetchone()
+    assert found is not None  # noqa: S101
+    return list(found["f"])
+
+
 @router.get("/api/attempts/{id}/result")
 @access(BOTH)
 def result(id: UUID, ctx: CtxDep, identity: IdentityDep) -> Any:
@@ -169,19 +185,20 @@ def result(id: UUID, ctx: CtxDep, identity: IdentityDep) -> Any:
     if row["run"] is None or (student and not released):
         body = pending(row, student=student)
     else:
-        body = build_result(row, released=released)
+        body = build_result(row, released=released, feedback=_feedback(ctx, id))
     return JSONResponse(body, headers={"Cache-Control": "no-store"})
 
 
 @router.get("/api/attempts/{id}/review")
 @access(BOTH)
 def review(id: UUID, ctx: CtxDep, identity: IdentityDep) -> Any:
-    """Questions with explanations. Same gate as `result`: nothing before release."""
+    """Questions with explanations and comments. Same gate as `result`: nothing before release."""
     _result_row(ctx, identity, id)
     settle_if_due(ctx, id)
     row = _result_row(ctx, identity, id)
     student = identity.role == "student"
-    if row["run"] is None or (student and not is_released(facts_of(row), ctx.now())):
+    released = is_released(facts_of(row), ctx.now())
+    if row["run"] is None or (student and not released):
         return JSONResponse(pending(row, student=student), headers={"Cache-Control": "no-store"})
     with ctx.pool.connection() as conn:
         found = conn.execute("select app.attempt_review_row(%s) as r", (id,)).fetchone()
@@ -196,5 +213,67 @@ def review(id: UUID, ctx: CtxDep, identity: IdentityDep) -> Any:
             # Safety net: a failed or never-queued job is retried when someone reads it, once per cooldown.
             conn.execute("select app.explain_enqueue(%s)", (data["testId"],))
             generating = True
-    body = build_review(row, data, generating=generating)
+    name = None if student else _student_name(ctx, identity, id)
+    body = build_review(
+        row, data, generating=generating, released=released, feedback=_feedback(ctx, id), student_name=name
+    )
     return JSONResponse(body, headers={"Cache-Control": "no-store"})
+
+
+def _student_name(ctx: Ctx, identity: Identity, id: UUID) -> str:
+    with with_identity(ctx.pool, identity) as tx:
+        row = tx.execute(
+            """select u.display_name from attempts a join users u on u.id = a.student_id
+               where a.id = %s""",
+            (id,),
+        ).fetchone()
+    assert row is not None  # noqa: S101
+    return str(row["display_name"])
+
+
+def _check_question(tx: Conn, id: UUID, number: int) -> None:
+    """Feedback goes only on a question of a finished attempt."""
+    row = tx.execute(
+        """select a.status, exists (select 1 from assignments g join questions q on q.test_id = g.test_id
+                                    where g.id = a.assignment_id and q.number = %s) as known
+           from attempts a where a.id = %s""",
+        (number, id),
+    ).fetchone()
+    if row is None:
+        raise HttpError(404, "not_found")
+    if row["status"] == "in_progress":
+        raise HttpError(409, "attempt_not_final")
+    if not row["known"]:
+        raise HttpError(400, "invalid_input")
+
+
+@router.put("/api/attempts/{id}/comments/{number}")
+@access(TEACHER)
+def save_comment(
+    id: UUID, number: QuestionNumber, body: CommentBody, ctx: CtxDep, identity: IdentityDep
+) -> Any:
+    _state(ctx, identity, id)  # ownership first: settling must not reveal anything to strangers
+    settle_if_due(ctx, id)
+    now = ctx.now()
+    with with_identity(ctx.pool, identity) as tx:
+        _check_question(tx, id, number)
+        tx.execute(
+            """insert into attempt_comments (attempt_id, teacher_id, question_number, body, updated_at)
+               values (%s, %s, %s, %s, %s)
+               on conflict (attempt_id, question_number)
+               do update set body = excluded.body, updated_at = excluded.updated_at""",
+            (id, identity.user_id, number, body.text, now),
+        )
+    return {"number": number, "comment": body.text, "updatedAt": now.astimezone(UTC).isoformat()}
+
+
+@router.delete("/api/attempts/{id}/comments/{number}", status_code=204)
+@access(TEACHER)
+def delete_comment(id: UUID, number: QuestionNumber, ctx: CtxDep, identity: IdentityDep) -> None:
+    _state(ctx, identity, id)
+    settle_if_due(ctx, id)
+    with with_identity(ctx.pool, identity) as tx:
+        _check_question(tx, id, number)
+        tx.execute(
+            "delete from attempt_comments where attempt_id = %s and question_number = %s", (id, number)
+        )

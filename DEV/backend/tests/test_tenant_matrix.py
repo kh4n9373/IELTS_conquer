@@ -91,6 +91,8 @@ MATRIX: dict[str, tuple[Any, int | None]] = {
     "POST /api/attempts/{id}/submit": ({"writerToken": "x"}, None),
     "GET /api/attempts/{id}/result": (None, 404),
     "GET /api/attempts/{id}/review": (None, 404),
+    "PUT /api/attempts/{id}/comments/{number}": ({"text": "Hacked"}, 404),
+    "DELETE /api/attempts/{id}/comments/{number}": (None, 404),
     "POST /api/chat": ({"messages": [{"role": "user", "text": "hi"}]}, None),
 }
 
@@ -119,6 +121,7 @@ class World:
             .replace("{id}", self.class_id)
             .replace("{studentId}", self.student_id)
             .replace("{code}", self.code)
+            .replace("{number}", "1")
         )
 
 

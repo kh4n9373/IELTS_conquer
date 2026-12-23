@@ -70,7 +70,11 @@ def pending(row: dict[str, Any], *, student: bool) -> dict[str, Any]:
     }
 
 
-def build_result(row: dict[str, Any], *, released: bool) -> dict[str, Any]:
+def _utc(value: str) -> str:
+    return datetime.fromisoformat(value).astimezone(UTC).isoformat()
+
+
+def build_result(row: dict[str, Any], *, released: bool, feedback: list[dict[str, Any]]) -> dict[str, Any]:
     """Explicit allowlist. Only called for a graded attempt that may be shown."""
     run, items = row["run"], row["items"]
     by_number = {i["number"]: i for i in items}
@@ -101,6 +105,9 @@ def build_result(row: dict[str, Any], *, released: bool) -> dict[str, Any]:
             {"number": i["number"], "answer": i["given"], "correct": i["correct"], "key": i["accepted"]}
             for i in items
         ],
+        "comments": [
+            {"number": f["number"], "text": f["comment"], "updatedAt": _utc(f["updatedAt"])} for f in feedback
+        ],
     }
     if run["scoreUpdatedAt"] is not None:  # a released score changed after a key correction
         out["scoreUpdatedAt"] = datetime.fromisoformat(run["scoreUpdatedAt"]).astimezone(UTC).isoformat()
@@ -111,9 +118,21 @@ def build_result(row: dict[str, Any], *, released: bool) -> dict[str, Any]:
     return out
 
 
-def build_review(row: dict[str, Any], review: dict[str, Any], *, generating: bool) -> dict[str, Any]:
-    """Explicit allowlist, like `build_result`. `generating`: a job for this test is queued or running."""
+def build_review(
+    row: dict[str, Any],
+    review: dict[str, Any],
+    *,
+    generating: bool,
+    released: bool,
+    feedback: list[dict[str, Any]],
+    student_name: str | None = None,
+) -> dict[str, Any]:
+    """Explicit allowlist, like `build_result`. `generating`: a job for this test is queued or running.
+
+    `student_name` is for the teacher only: the key is absent without it.
+    """
     marks = {i["number"]: i for i in row["items"]}
+    comments = {f["number"]: {"text": f["comment"], "updatedAt": _utc(f["updatedAt"])} for f in feedback}
     items = []
     for q in review["questions"]:
         mark = marks.get(q["number"], {})
@@ -138,6 +157,10 @@ def build_review(row: dict[str, Any], review: dict[str, Any], *, generating: boo
                 "key": mark.get("accepted") or [],
                 "explanation": explanation,
                 "explanationState": state,
+                "comment": comments.get(q["number"]),
             }
         )
-    return {"released": True, "testTitle": row["testTitle"], "items": items}
+    out: dict[str, Any] = {"released": released, "testTitle": row["testTitle"], "items": items}
+    if student_name is not None:
+        out["student"] = {"name": student_name}
+    return out
