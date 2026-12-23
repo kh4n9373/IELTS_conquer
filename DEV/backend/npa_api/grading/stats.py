@@ -7,7 +7,7 @@ the gap between one answer's last save and the save before it.
 from dataclasses import dataclass, field
 from datetime import datetime
 from statistics import median
-from typing import Any
+from typing import Any, Literal, get_args
 
 from ..exams.types import QUESTION_GROUPS
 from ..explain.batch import canon, choices, key_values, lettered
@@ -17,6 +17,7 @@ TRAP_SHARE = 0.2  # and by at least this share of the graded students
 STRONG, WEAK = 75, 50  # topic percent bands, same as the colours on the page
 OUT_OF_TIME = 0.95  # used this share of the time or more
 MIN_GROUP_QUESTIONS = 5  # fewer questions than this in a type group: "not enough data", no verdict (S7)
+Cause = Literal["vocabulary", "paraphrase", "trap", "grammar", "time", "spelling"]  # in display order
 GROUP_ORDER = ("matching", "completion", "multiple_choice", "tfng")
 
 
@@ -57,6 +58,7 @@ class Graded:
     band: str | None
     items: dict[int, Item]
     saves: dict[int, Save] = field(default_factory=dict)
+    causes: dict[int, str] = field(default_factory=dict)  # as stored, also on answers now right
 
 
 def _blank(given: str | None) -> bool:
@@ -134,6 +136,31 @@ def _discrimination(q: int, ranked: list[Graded]) -> str | None:
     low = sum(_result(g.items.get(q)) == "ok" for g in ranked[-size:]) / size
     d = top - low
     return "good" if d >= 0.3 else "reverse" if d < 0 else "flat"
+
+
+def _causes(graded: list[Graded], results: dict[str, dict[int, str]]) -> dict[str, Any]:
+    """Wrong and blank answers by the cause the teacher gave them."""
+    items: list[dict[str, Any]] = []
+    for cause in get_args(Cause):
+        students = [
+            {"id": g.student_id, "name": g.name, "questions": numbers}
+            for g in sorted(graded, key=lambda g: (g.name.casefold(), g.student_id))
+            if (
+                numbers := [
+                    n for n, r in results[g.student_id].items() if r != "ok" and g.causes.get(n) == cause
+                ]
+            )
+        ]
+        if students:
+            students.sort(key=lambda s: -len(s["questions"]))
+            count = sum(len(s["questions"]) for s in students)
+            items.append({"cause": cause, "count": count, "students": students})
+    items.sort(key=lambda i: -i["count"])  # stable: equal counts keep the fixed order
+    return {
+        "wrong": sum(r != "ok" for rs in results.values() for r in rs.values()),
+        "tagged": sum(i["count"] for i in items),
+        "items": items,
+    }
 
 
 def build_stats(questions: list[Question], graded: list[Graded], duration: int) -> dict[str, Any]:
@@ -216,6 +243,7 @@ def build_stats(questions: list[Question], graded: list[Graded], duration: int) 
                 "seconds": used,
                 "blank": blanks,
                 "trailingBlank": trailing,
+                "untagged": sum(r != "ok" and x not in g.causes for x, r in rs.items()),
                 "topics": [topic_pct(rs, t) for t in topics],
                 "groups": [sum(rs[x] == "ok" for x in nums) for nums in by_group.values()],
                 "mistakes": {"shared": shared, "own": own, "blank": blanks},
@@ -268,6 +296,7 @@ def build_stats(questions: list[Question], graded: list[Graded], duration: int) 
         ],
         "minGroupQuestions": MIN_GROUP_QUESTIONS,
         "questions": qs,
+        "causes": _causes(graded, results),
         "students": students,
     }
 

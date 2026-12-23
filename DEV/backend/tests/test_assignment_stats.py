@@ -3,8 +3,10 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from m3_helpers import make_class_with_students, publish_test
 from test_attempts import enter, item, save, submit_with
+from test_error_causes import tag, untag
 from test_explain_db import MCQ, MCQ_KEY, assign, new_key, typed_test
 from test_explain_review import explain
+from test_key_corrections import World
 
 from conftest import Harness
 from npa_api.grading.stats import Graded, Item, Question, Save, build_stats
@@ -24,7 +26,13 @@ QUESTIONS = [mcq(1, "Tenses"), mcq(2, "Tenses"), mcq(3, "Conditionals"), mcq(4, 
 
 
 def student(
-    sid: str, picks: str, *, flags: tuple[int, ...] = (), gap: int = 60, used: int | None = None
+    sid: str,
+    picks: str,
+    *,
+    flags: tuple[int, ...] = (),
+    gap: int = 60,
+    used: int | None = None,
+    causes: dict[int, str] | None = None,
 ) -> Graded:
     items, saves = {}, {}
     for i, p in enumerate(picks, 1):
@@ -34,7 +42,9 @@ def student(
             saves[i] = Save(T0 + timedelta(seconds=gap * i), i in flags)
     correct = sum(it.correct for it in items.values())
     end = T0 + timedelta(seconds=used if used is not None else gap * len(picks))
-    return Graded(sid, sid.title(), f"att-{sid}", T0, end, correct, 4, correct * 25, None, items, saves)
+    return Graded(
+        sid, sid.title(), f"att-{sid}", T0, end, correct, 4, correct * 25, None, items, saves, causes or {}
+    )
 
 
 @pytest.fixture
@@ -220,3 +230,94 @@ def test_stats_hide_an_explanation_for_the_old_key(h: Harness, source: str) -> N
         (tid,),
     )
     assert shown() == [None, "why two"]
+
+
+# Wrong answers by cause (RDG-07)
+
+
+def counts(out: dict) -> dict[str, int]:
+    return {i["cause"]: i["count"] for i in out["causes"]["items"]}
+
+
+def test_causes_count_each_tagged_wrong_answer_once() -> None:
+    out = build_stats(
+        QUESTIONS,
+        [
+            student("ann", "BACC", causes={4: "trap"}),  # wrong on 4
+            student("bob", "BAAC", causes={3: "trap", 4: "trap"}),  # wrong on 3 and 4
+            student("cat", "BC--", causes={3: "time"}),  # wrong on 2, blank on 3 and 4
+        ],
+        600,
+    )
+    assert out["causes"] == {
+        "wrong": 6,  # blanks included
+        "tagged": 4,
+        "items": [
+            {
+                "cause": "trap",
+                "count": 3,
+                "students": [
+                    {"id": "bob", "name": "Bob", "questions": [3, 4]},
+                    {"id": "ann", "name": "Ann", "questions": [4]},
+                ],
+            },
+            {"cause": "time", "count": 1, "students": [{"id": "cat", "name": "Cat", "questions": [3]}]},
+        ],
+    }
+    assert {s["id"]: s["untagged"] for s in out["students"]} == {"ann": 0, "bob": 0, "cat": 2}
+
+
+def test_a_cause_kept_on_a_right_answer_is_not_counted() -> None:
+    out = build_stats(QUESTIONS, [student("ann", "BACC", causes={1: "trap", 4: "grammar"})], 600)
+    assert (out["causes"]["wrong"], out["causes"]["tagged"], counts(out)) == (1, 1, {"grammar": 1})
+
+
+def test_equal_causes_keep_the_fixed_order_and_every_student_is_listed_by_name() -> None:
+    tags = {1: "spelling", 2: "time", 3: "paraphrase", 4: "vocabulary"}
+    out = build_stats(QUESTIONS, [student(s, "----", causes=tags) for s in ("eve", "dan", "bob", "ann")], 600)
+    assert list(counts(out)) == ["vocabulary", "paraphrase", "time", "spelling"]
+    assert [s["name"] for s in out["causes"]["items"][0]["students"]] == ["Ann", "Bob", "Dan", "Eve"]
+
+
+def test_causes_with_nothing_tagged_and_nothing_wrong() -> None:
+    assert build_stats(QUESTIONS, [student("ann", "BACC")], 600)["causes"] == {
+        "wrong": 1,
+        "tagged": 0,
+        "items": [],
+    }
+    for graded in ([student("ann", "BACD", causes={1: "trap"})], []):
+        assert build_stats(QUESTIONS, graded, 600)["causes"] == {"wrong": 0, "tagged": 0, "items": []}
+
+
+def test_stats_endpoint_counts_causes_of_the_latest_attempt_and_grading(h: Harness) -> None:
+    w = World(h, 2)
+    aid = w.assign(maxAttempts=2)
+    first = w.do(aid, {1: "nope"})
+    assert tag(w, first, 1, "spelling", hours=2).status == 200
+    second = w.do(aid, {1: "alpha", 2: "nope"})  # 2 wrong, 3 blank
+    other = w.do(aid, {1: "alpha", 2: "beta", 3: "nope"}, who=1)
+
+    def causes(cookie: str | None = None) -> tuple[int, int, dict[str, int]]:
+        with h.later(hours=4):
+            res = h.call(cookie or w.teacher, "GET", f"/api/assignments/{aid}/stats")
+        assert res.status == 200
+        wrong, tagged = res.json["causes"]["wrong"], res.json["causes"]["tagged"]
+        assert sum(s["untagged"] for s in res.json["students"]) == wrong - tagged
+        return wrong, tagged, counts(res.json)
+
+    assert causes() == (3, 0, {})  # the first attempt no longer counts, nor does its cause
+    assert tag(w, second, 2, "trap").status == 200 and tag(w, second, 3, "time").status == 200
+    assert tag(w, other, 3, "trap").status == 200
+    assert causes() == (3, 3, {"trap": 2, "time": 1})
+    assert tag(w, other, 3, "time").status == 200 and untag(w, second, 3).status == 204
+    assert causes() == (3, 2, {"trap": 1, "time": 1})
+
+    # Question 2 becomes right: its stored cause no longer counts, until the key goes back.
+    assert w.correct({2: ["beta", "nope"]}).status == 200
+    assert causes() == (2, 1, {"time": 1})
+    assert w.correct({2: ["beta"]}, base=2).status == 200
+    assert causes() == (3, 2, {"trap": 1, "time": 1})
+
+    stats = f"/api/assignments/{aid}/stats"
+    assert h.call(World(h).teacher, "GET", stats).status == 404
+    assert h.call(w.students[0].cookie, "GET", stats).status == 403
