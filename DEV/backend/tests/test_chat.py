@@ -1,6 +1,8 @@
 from typing import Any
 
 import pytest
+from m3_helpers import StudentRef, make_class_with_students, publish_test
+from test_attempts import DUE, OPEN, enter, submit_with
 
 from conftest import Harness
 from npa_api.explain.llm import LlmError
@@ -99,3 +101,103 @@ def test_no_keys_configured_is_503(h: Harness, student: str) -> None:
     use(h, None)
     res = h.call(student, "POST", "/api/chat", HELLO)
     assert (res.status, res.json) == (503, {"error": "chat_unavailable"})
+
+
+# A student with an open attempt cannot ask the AI (AIB-07, S10).
+class Exam:
+    """One class of consenting students. Attempts start at 05:00 and are due at 06:00."""
+
+    def __init__(self, h: Harness, teacher_email: str, students: int) -> None:
+        h.create_user(teacher_email, "teacher")
+        self.cookie = h.login(teacher_email)
+        self.test_id = publish_test(h, self.cookie, answers={1: ["one"], 2: ["two"]})
+        self.class_id, self.students = make_class_with_students(h, self.cookie, students)
+        for s in self.students:
+            h.call(s.cookie, "POST", "/api/consents", {"purpose": "ai_processing", "granted": True})
+
+    def begin(self, h: Harness, student: StudentRef, mode: str = "exam") -> tuple[str, str]:
+        body = {
+            "testId": self.test_id,
+            "classId": self.class_id,
+            "opensAt": OPEN,
+            "dueAt": DUE,
+            "maxAttempts": 1,
+            "mode": mode,
+        }
+        res = h.call(self.cookie, "POST", "/api/assignments", body)
+        assert res.status == 201
+        return enter(h, student, str(res.json["id"]))
+
+
+@pytest.fixture(scope="module")
+def exam(h: Harness) -> Exam:
+    return Exam(h, "chat-exam-teacher@test.local", 8)
+
+
+@pytest.mark.parametrize(("who", "mode"), [(0, "exam"), (1, "practice")])
+def test_open_attempt_locks_chat(h: Harness, exam: Exam, who: int, mode: str) -> None:
+    fake = use(h, FakeChat())
+    student = exam.students[who]
+    with h.later(hours=2):
+        exam.begin(h, student, mode)
+        res = h.call(student.cookie, "POST", "/api/chat", HELLO)
+    assert (res.status, res.json) == (409, {"error": "exam_in_progress"})
+    assert fake.calls == []
+
+
+def test_chat_reopens_on_submit_before_release(h: Harness, exam: Exam) -> None:
+    use(h, FakeChat())
+    student = exam.students[2]
+    with h.later(hours=2):
+        attempt, token = exam.begin(h, student)
+        assert h.call(student.cookie, "POST", "/api/chat", HELLO).status == 409
+        assert submit_with(h, student, attempt, token).status == 200
+        # Classmates have not taken the test, so the result is still held back.
+        assert h.call(student.cookie, "GET", f"/api/attempts/{attempt}/result").json["released"] is False
+        assert h.call(student.cookie, "POST", "/api/chat", HELLO).status == 200
+
+
+def test_lock_ends_with_the_grace_period_even_if_not_settled(h: Harness, exam: Exam) -> None:
+    fake = use(h, FakeChat())
+    student = exam.students[3]
+    with h.later(hours=2):
+        attempt, _ = exam.begin(h, student)
+    with h.later(hours=3, seconds=30):
+        assert h.call(student.cookie, "POST", "/api/chat", HELLO).status == 409
+    assert fake.calls == []
+    with h.later(hours=3, seconds=31):
+        assert h.call(student.cookie, "POST", "/api/chat", HELLO).status == 200
+    row = h.owner_rows("select status from attempts where id = %s", (attempt,))
+    assert row == [{"status": "in_progress"}]
+
+
+def test_one_open_attempt_among_many_locks_chat(h: Harness, exam: Exam) -> None:
+    fake = use(h, FakeChat())
+    student = exam.students[4]
+    with h.later(hours=2):
+        exam.begin(h, student)
+        attempt, token = exam.begin(h, student)
+        assert submit_with(h, student, attempt, token).status == 200
+        assert h.call(student.cookie, "POST", "/api/chat", HELLO).status == 409
+    assert fake.calls == []
+
+
+def test_other_students_attempts_do_not_lock_chat(h: Harness, exam: Exam) -> None:
+    use(h, FakeChat())
+    other = Exam(h, "chat-other-teacher@test.local", 1)
+    with h.later(hours=2):
+        exam.begin(h, exam.students[5])
+        other.begin(h, other.students[0])
+        assert h.call(exam.students[6].cookie, "POST", "/api/chat", HELLO).status == 200
+
+
+def test_earlier_errors_win_over_the_lock(h: Harness, exam: Exam) -> None:
+    use(h, FakeChat())
+    student = exam.students[7]
+    with h.later(hours=2):
+        exam.begin(h, student)
+        res = h.call(student.cookie, "POST", "/api/chat", {"messages": []})
+        assert (res.status, res.json) == (422, {"error": "invalid_chat"})
+        h.call(student.cookie, "POST", "/api/consents", {"purpose": "ai_processing", "granted": False})
+        res = h.call(student.cookie, "POST", "/api/chat", HELLO)
+        assert (res.status, res.json) == (403, {"error": "ai_consent_required"})
