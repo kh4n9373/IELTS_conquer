@@ -560,6 +560,31 @@ def test_an_offline_sign_out_fails_at_once_and_is_not_sent_on_reconnect(browser:
 
 
 @pytest.mark.e2e
+def test_going_back_during_a_sign_out_keeps_the_page_closed_until_it_fails(browser: Browser) -> None:
+    teacher, a, _b = two_attempts(browser, "pending")
+    sent = count_logouts(teacher)
+    failed = teacher.get_by_role("alert").filter(has_text="Chưa đăng xuất được")
+    open_attempt(teacher, "7/10")
+    held: list[Route] = []
+    teacher.route("**/api/auth/logout", lambda r: held.append(r))
+    with teacher.expect_request("**/api/auth/logout"):
+        press_sign_out(teacher)
+
+    # The session may end any moment: nothing to type into until the answer comes.
+    teacher.evaluate("history.back()")
+    expect(teacher).to_have_url(re.compile(f"/attempts/{a}"))
+    teacher.wait_for_timeout(500)
+    expect(teacher.get_by_text("Đang tải…")).to_be_visible()
+    expect(card(teacher, 8)).to_have_count(0)
+
+    held[0].fulfill(status=500, json={"error": "internal_error"})
+    expect(failed).to_be_visible()
+    expect(card(teacher, 8)).to_be_visible()
+    assert len(sent) == 1
+    assert teacher.request.get(f"{WEB_URL}/api/me").status == 200
+
+
+@pytest.mark.e2e
 def test_every_role_signs_out_with_one_request(browser: Browser) -> None:
     teacher, _class = seed(browser, "roles-teacher@test.local", ["roles-student@test.local"])
     admin = browser.new_context().new_page()
