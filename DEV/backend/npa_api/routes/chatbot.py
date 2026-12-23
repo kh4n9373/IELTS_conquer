@@ -43,7 +43,7 @@ def _valid(messages: list[ChatMessage]) -> bool:
 
 
 @router.post("/api/chat")
-@access(("student",), limit=CHAT_LIMIT)
+@access(("student",), limit=CHAT_LIMIT, per="user")
 def chat(body: ChatBody, ctx: CtxDep, identity: IdentityDep) -> dict[str, str]:
     if not _valid(body.messages):
         raise HttpError(422, "invalid_chat")

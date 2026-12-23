@@ -4,10 +4,11 @@ import json
 
 import pytest
 from fastapi import APIRouter, FastAPI
+from fastapi.testclient import TestClient
 
 from conftest import Harness
 from npa_api.app import assert_all_guarded
-from npa_api.core.http import GuardedRoute, RateLimiter
+from npa_api.core.http import GuardedRoute, RateLimiter, access
 from npa_api.core.security import hash_password, verify_password
 
 
@@ -18,6 +19,16 @@ def test_endpoint_without_access_rule_cannot_register() -> None:
 
     with pytest.raises(RuntimeError, match="must declare @access"):
         router.get("/api/open")(open_endpoint)
+
+
+def test_per_user_limit_on_a_public_endpoint_cannot_register() -> None:
+    router = APIRouter(route_class=GuardedRoute)
+
+    @access("public", limit=1, per="user")
+    def endpoint() -> None: ...
+
+    with pytest.raises(RuntimeError, match="per-user limit"):
+        router.get("/api/open")(endpoint)
 
 
 def test_plain_route_added_to_app_is_refused() -> None:
@@ -82,6 +93,25 @@ def test_rate_limiter_blocks_then_recovers() -> None:
     assert limiter.allow("other-ip", "/r", 2)
     t[0] = 61
     assert limiter.allow("ip", "/r", 2)
+
+
+@pytest.mark.parametrize(
+    ("url", "body", "limit", "status"),
+    [
+        ("/api/auth/login", {"email": "nobody@test.local", "password": "wrong"}, 10, 401),
+        ("/api/auth/forgot", {"email": "nobody@test.local"}, 10, 204),
+        # Needs a session, and still counts callers who have none.
+        ("/api/invites/ABCD/join", None, 20, 401),
+    ],
+)
+def test_other_limits_count_per_ip_before_auth(
+    h: Harness, monkeypatch: pytest.MonkeyPatch, url: str, body: object, limit: int, status: int
+) -> None:
+    monkeypatch.setattr(h.app.state.ctx, "limiter", RateLimiter(clock=lambda: 0.0))
+    statuses = [h.call(None, "POST", url, body).status for _ in range(limit + 1)]
+    assert statuses == [status] * limit + [429]
+    other_ip = TestClient(h.app, client=("10.0.0.2", 5000))
+    assert other_ip.post(url, json=body).status_code == status
 
 
 def test_password_hash_round_trip_and_malformed_hash() -> None:

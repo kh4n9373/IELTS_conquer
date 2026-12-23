@@ -1,10 +1,13 @@
+from collections.abc import Iterator
 from typing import Any
 
 import pytest
+from fastapi.testclient import TestClient
 from m3_helpers import StudentRef, make_class_with_students, publish_test
 from test_attempts import DUE, OPEN, enter, submit_with
 
 from conftest import Harness
+from npa_api.core.http import RateLimiter
 from npa_api.explain.llm import LlmError
 
 HELLO = {"messages": [{"role": "user", "text": "Hi, what is IELTS?"}]}
@@ -201,3 +204,54 @@ def test_earlier_errors_win_over_the_lock(h: Harness, exam: Exam) -> None:
         h.call(student.cookie, "POST", "/api/consents", {"purpose": "ai_processing", "granted": False})
         res = h.call(student.cookie, "POST", "/api/chat", HELLO)
         assert (res.status, res.json) == (403, {"error": "ai_consent_required"})
+
+
+# 20 chat requests a minute belong to each student, not to the network they share.
+@pytest.fixture
+def clock(h: Harness) -> Iterator[list[float]]:
+    seconds = [0.0]
+    h.app.state.ctx.limiter = RateLimiter(clock=lambda: seconds[0])
+    yield seconds
+    h.app.state.ctx.limiter = None
+
+
+def chat_statuses(h: Harness, cookie: str | None, times: int) -> list[int]:
+    return [h.call(cookie, "POST", "/api/chat", HELLO).status for _ in range(times)]
+
+
+def test_students_behind_one_ip_have_separate_limits(
+    h: Harness, student: str, teacher: Any, clock: list[float]
+) -> None:
+    use(h, FakeChat())
+    h.create_user("chat-b@test.local", "student", teacher)
+    other = h.login("chat-b@test.local")
+    h.call(other, "POST", "/api/consents", {"purpose": "ai_processing", "granted": True})
+    assert chat_statuses(h, student, 21) == [200] * 20 + [429]
+    assert chat_statuses(h, other, 1) == [200]
+
+
+def test_one_student_shares_the_limit_across_sessions_and_ips(
+    h: Harness, student: str, clock: list[float]
+) -> None:
+    use(h, FakeChat())
+    second_session = h.login("chat@test.local")
+    assert second_session != student
+    assert chat_statuses(h, student, 10) + chat_statuses(h, second_session, 10) == [200] * 20
+    elsewhere = TestClient(h.app, client=("10.0.0.2", 5000))
+    assert elsewhere.post("/api/chat", json=HELLO, headers={"cookie": second_session}).status_code == 429
+
+
+def test_request_21_skips_the_llm_until_the_next_minute(h: Harness, student: str, clock: list[float]) -> None:
+    fake = use(h, FakeChat())
+    chat_statuses(h, student, 20)
+    res = h.call(student, "POST", "/api/chat", HELLO)
+    assert (res.status, res.json) == (429, {"error": "rate_limited"})
+    assert len(fake.calls) == 20
+    clock[0] = 60
+    assert chat_statuses(h, student, 1) == [200]
+
+
+def test_anonymous_chat_is_401_and_uses_nobodys_limit(h: Harness, student: str, clock: list[float]) -> None:
+    use(h, FakeChat())
+    assert chat_statuses(h, None, 21) == [401] * 21
+    assert chat_statuses(h, student, 20) == [200] * 20
