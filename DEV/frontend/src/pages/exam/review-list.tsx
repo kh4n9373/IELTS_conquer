@@ -129,10 +129,15 @@ function Card({ item, editor }: { item: ReviewItem; editor?: ReactNode }) {
         </div>
       )}
       {editor}
-      {!editor && item.comment && (
-        <section className="fb-from" aria-label={t.result.teacherNote}>
-          <div className="fb-from-head"><strong>{t.result.teacherNote}</strong><span>{formatDate(item.comment.updatedAt)}</span></div>
-          <p className="fb-text">{item.comment.text}</p>
+      {!editor && (item.comment || item.cause) && (
+        <section className="fb-from" aria-label={item.comment ? t.result.teacherNote : t.review.causeOnly}>
+          {item.comment && (
+            <>
+              <div className="fb-from-head"><strong>{t.result.teacherNote}</strong><span>{formatDate(item.comment.updatedAt)}</span></div>
+              <p className="fb-text">{item.comment.text}</p>
+            </>
+          )}
+          {item.cause && <div className="fb-cause">{item.comment ? t.review.cause : t.review.causeOnly} <b>{t.causes[item.cause]}</b></div>}
         </section>
       )}
       {editor && item.explanationState !== 'none' ? (

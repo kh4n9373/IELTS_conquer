@@ -168,6 +168,7 @@ def test_student_response_gains_only_the_comment(h: Harness) -> None:
         "explanation",
         "explanationState",
         "comment",
+        "cause",
     }
     assert set(body["items"][0]["comment"]) == {"text", "updatedAt"}
     result = w.result(attempt)

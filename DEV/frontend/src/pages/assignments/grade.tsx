@@ -1,8 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Link, useBlocker, useParams, useSearchParams } from 'react-router';
 import { ErrorAlert, Icon, Loading, PageHead, useConfirm, type ConfirmRequest } from '../../components/ui';
-import { examApi, pollExplanations, type ReviewItem, type TeacherReviewView } from '../../lib/exam-api';
+import { CAUSES, examApi, pollExplanations, type Cause, type ReviewItem, type TeacherReviewView } from '../../lib/exam-api';
 import { useI18n } from '../../lib/i18n';
 import { ReviewList } from '../exam/review-list';
 import { useDateTime } from './list';
@@ -10,8 +10,13 @@ import { useDateTime } from './list';
 const MAX_COMMENT = 2000;
 
 type Status = 'saving' | 'saved' | 'saveFailed' | 'deleting' | 'deleteFailed';
+/** A cause just picked, or null to clear it, and how its save went. Gone once a new cause is saved. */
+type CausePick = { cause: Cause | null; state: 'saving' | 'cleared' | 'failed' };
 
-/** A teacher reads one finished attempt and comments on its questions, released or not. */
+const put = <T,>(n: number, value: T | undefined) => ({ [n]: _old, ...rest }: Record<number, T>): Record<number, T> =>
+  value === undefined ? rest : { ...rest, [n]: value };
+
+/** A teacher reads one finished attempt, comments on its questions and tags wrong ones with a cause, released or not. */
 export function GradePage() {
   const { attemptId = '' } = useParams();
   return <Grade key={attemptId} attemptId={attemptId} />; // a new page per attempt: no text or save state can cross over
@@ -26,26 +31,29 @@ function Grade({ attemptId }: { attemptId: string }) {
   // Kept here, by question, so unsaved text and the outcome of a save survive a change of filter or page.
   const [drafts, setDrafts] = useState<Record<number, string>>({});
   const [statuses, setStatuses] = useState<Record<number, Status>>({});
-  const setDraft = (n: number, text: string | undefined) =>
-    setDrafts(({ [n]: _old, ...rest }) => (text === undefined ? rest : { ...rest, [n]: text }));
-  const setStatus = (n: number, status: Status | undefined) =>
-    setStatuses(({ [n]: _old, ...rest }) => (status === undefined ? rest : { ...rest, [n]: status }));
-  const show = async (n: number, comment: ReviewItem['comment']) => {
-    const queryKey = ['teacher-review', attemptId];
+  const [picks, setPicks] = useState<Record<number, CausePick>>({});
+  const setDraft = (n: number, text: string | undefined) => setDrafts(put(n, text));
+  const setStatus = (n: number, status: Status | undefined) => setStatuses(put(n, status));
+  const setPick = (n: number, pick: CausePick | undefined) => setPicks(put(n, pick));
+  const queryKey = ['teacher-review', attemptId];
+  const reload = () => void client.invalidateQueries({ queryKey });
+  const show = async (n: number, change: Partial<ReviewItem>) => {
+    const loading = client.isFetching({ queryKey }) > 0;
     await client.cancelQueries({ queryKey }); // an older answer must not land on top of this one
     client.setQueryData<TeacherReviewView>(queryKey, (old) =>
-      old && 'items' in old ? { ...old, items: old.items.map((i) => (i.number === n ? { ...i, comment } : i)) } : old);
+      old && 'items' in old ? { ...old, items: old.items.map((i) => (i.number === n ? { ...i, ...change } : i)) } : old);
+    if (loading) reload(); // another question may be waiting for the answer just dropped
   };
   // The change may have reached the server even when its answer did not: show what the student really sees.
   const fail = (n: number, status: Status) => {
     setStatus(n, status);
-    void client.invalidateQueries({ queryKey: ['teacher-review', attemptId] });
+    reload();
   };
   const save = useMutation({
     mutationFn: ({ n, text }: { n: number; text: string }) => examApi.saveComment(attemptId, n, text),
     onMutate: ({ n }) => setStatus(n, 'saving'),
     onSuccess: async (saved, { n }) => {
-      await show(n, { text: saved.comment, updatedAt: saved.updatedAt });
+      await show(n, { comment: { text: saved.comment, updatedAt: saved.updatedAt } });
       setDraft(n, undefined);
       setStatus(n, 'saved');
     },
@@ -55,24 +63,46 @@ function Grade({ attemptId }: { attemptId: string }) {
     mutationFn: (n: number) => examApi.deleteComment(attemptId, n),
     onMutate: (n) => setStatus(n, 'deleting'),
     onSuccess: async (_done, n) => {
-      await show(n, null);
+      await show(n, { comment: null });
       setStatus(n, undefined);
     },
     onError: (_error, n) => fail(n, 'deleteFailed'),
   });
+  const tag = useMutation({
+    mutationFn: async ({ n, cause }: { n: number; cause: Cause | null }) => {
+      if (cause) await examApi.saveCause(attemptId, n, cause);
+      else await examApi.deleteCause(attemptId, n);
+    },
+    onMutate: ({ n, cause }) => setPick(n, { cause, state: 'saving' }),
+    onSuccess: async (_done, { n, cause }) => {
+      await show(n, { cause });
+      setPick(n, cause ? undefined : { cause, state: 'cleared' });
+    },
+    onError: (_error, { n, cause }) => {
+      setPick(n, { cause, state: 'failed' });
+      reload();
+    },
+  });
   const review = useQuery({
-    queryKey: ['teacher-review', attemptId],
+    queryKey,
     queryFn: () => examApi.teacherReview(attemptId),
     refetchInterval: (q) => pollExplanations(q.state.data),
   });
   const items = review.data && 'items' in review.data ? review.data.items : [];
   const unsaved = items.some((i) => i.number in drafts && drafts[i.number] !== (i.comment?.text ?? ''));
-  const busy = Object.values(statuses).some((s) => s === 'saving' || s === 'deleting');
+  const commenting = Object.values(statuses).some((s) => s === 'saving' || s === 'deleting');
+  const busy = commenting || Object.values(picks).some((p) => p.state === 'saving');
+  const failed = items.some((i) => (i.comment && statuses[i.number] === 'deleteFailed') || pickFailed(i, picks[i.number]));
   const atRisk = unsaved || busy;
+  // Read again while the question is open: a save can end, well or badly, before the teacher answers.
+  const [leaveTitle, leaveBody]: [string, string] = unsaved || commenting ? [t.grade.leaveTitle, busy ? t.grade.leaveBusy : t.grade.leaveBody]
+    : busy ? [t.grade.leaveBusyTitle, t.grade.leaveBusy]
+      : failed ? [t.grade.leaveFailedTitle, t.grade.leaveFailed]
+        : [t.grade.leaveSavedTitle, t.grade.leaveSaved];
   const blocker = useBlocker(({ currentLocation, nextLocation }) => atRisk && currentLocation.pathname !== nextLocation.pathname);
   useEffect(() => {
-    if (blocker.state === 'blocked') ask({ title: t.grade.leaveTitle, body: busy ? t.grade.leaveBusy : t.grade.leaveBody, action: t.grade.leaveYes, run: blocker.proceed, cancel: blocker.reset });
-  }, [blocker, ask, busy, t]);
+    if (blocker.state === 'blocked') ask({ title: leaveTitle, body: leaveBody, action: t.grade.leaveYes, run: blocker.proceed, cancel: blocker.reset });
+  }, [blocker, ask, leaveTitle, leaveBody, t]);
   useEffect(() => {
     if (!atRisk) return;
     const warn = (e: BeforeUnloadEvent) => e.preventDefault();
@@ -126,20 +156,71 @@ function Grade({ attemptId }: { attemptId: string }) {
         items={data.items}
         label={t.grade.filter}
         editor={(item) => (
-          <CommentBox
-            item={item}
-            student={name}
-            draft={drafts[item.number]}
-            onDraft={(text) => setDraft(item.number, text)}
-            status={statuses[item.number]}
-            onReset={() => setStatus(item.number, undefined)}
-            onSave={(text) => save.mutate({ n: item.number, text })}
-            onDelete={() => remove.mutate(item.number)}
-            ask={ask}
-          />
+          <div className="fb-zone">
+            {!item.correct && (
+              <CausePicker item={item} pick={picks[item.number]} onPick={(cause) => tag.mutate({ n: item.number, cause })} />
+            )}
+            <CommentBox
+              item={item}
+              student={name}
+              draft={drafts[item.number]}
+              onDraft={(text) => setDraft(item.number, text)}
+              status={statuses[item.number]}
+              onReset={() => setStatus(item.number, undefined)}
+              onSave={(text) => save.mutate({ n: item.number, text })}
+              onDelete={() => remove.mutate(item.number)}
+              ask={ask}
+            />
+          </div>
         )}
       />
       {dialog}
+    </div>
+  );
+}
+
+/** An error whose change is there after all was only a lost answer. */
+const pickFailed = (item: ReviewItem, pick: CausePick | undefined) => pick?.state === 'failed' && pick.cause !== item.cause;
+
+function CausePicker({ item, pick, onPick }: { item: ReviewItem; pick: CausePick | undefined; onPick: (cause: Cause | null) => void }) {
+  const { t } = useI18n();
+  const g = t.grade;
+  const n = item.number;
+  const group = useRef<HTMLDivElement>(null);
+  const saving = pick?.state === 'saving';
+  const cause = saving ? pick.cause : item.cause;
+  const [focused, setFocused] = useState<Cause>();
+  const stop = focused ?? cause ?? CAUSES[0]; // one Tab stop; the arrows move inside the group without saving
+  const focus = (c: Cause) => group.current?.querySelectorAll('button')[CAUSES.indexOf(c)]?.focus();
+  const move = (e: KeyboardEvent, from: number) => {
+    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+    const next = step && CAUSES[(from + step + CAUSES.length) % CAUSES.length];
+    if (!next) return;
+    e.preventDefault();
+    focus(next);
+  };
+  return (
+    <div className="fb-part">
+      <div className="fb-line">
+        <h3 id={`cause-${n}`}>{t.review.cause}</h3>
+        {saving ? <span className="fb-ok" role="status">{g.saving}</span>
+          : cause ? (
+            <button type="button" className="fb-clear" aria-label={g.causeClearFor(n)} onClick={() => { focus(cause); onPick(null); }}>{g.causeClear}</button>
+          ) : pick?.state === 'cleared' ? <span className="fb-ok" role="status"><Icon name="check" size={16} />{g.causeCleared}</span>
+            : <span className="muted">{g.causeHint}</span>}
+      </div>
+      {pickFailed(item, pick) && (
+        <p className="alert" role="alert"><Icon name="close" /><span>{item.cause ? g.causeFailed(t.causes[item.cause]) : g.causeFailedNone}</span></p>
+      )}
+      <div className="fb-causes" role="radiogroup" aria-labelledby={`cause-${n}`} ref={group} onBlur={() => setFocused(undefined)}>
+        {CAUSES.map((c, i) => (
+          // aria-disabled, not disabled: the focus must stay here while the choice is saved.
+          <button key={c} type="button" role="radio" aria-checked={c === cause} aria-disabled={saving} tabIndex={c === stop ? 0 : -1}
+            onFocus={() => setFocused(c)} onKeyDown={(e) => move(e, i)} onClick={() => { if (!saving && c !== cause) onPick(c); }}>
+            {c === cause && <Icon name="check" size={16} />}{t.causes[c]}
+          </button>
+        ))}
+      </div>
     </div>
   );
 }
@@ -180,60 +261,56 @@ function CommentBox({ item, student, draft, onDraft, status, onReset, onSave, on
     const saving = status === 'saving';
     const number = (v: number) => v.toLocaleString(lang);
     return (
-      <div className="fb-zone">
-        <div className="fb-part">
-          <div className="fb-line">
-            <h3>{item.comment ? g.editing : g.comment}</h3>
-            <span className={over > 0 ? 'fb-bad' : 'muted'}>{g.count(number(length), number(MAX_COMMENT))}</span>
-          </div>
-          <textarea
-            rows={4}
-            aria-label={g.field(n)}
-            aria-invalid={over > 0 || undefined}
-            autoFocus
-            disabled={saving}
-            value={draft}
-            onChange={(e) => onDraft(e.target.value)}
-          />
-          {over > 0 && <p className="fb-bad" role="alert">{g.tooLong(number(over))}</p>}
-          {status === 'saveFailed' && <p className="alert" role="alert"><Icon name="close" /><span>{g.saveFailed}</span></p>}
-          <div className="row-actions end">
-            <button type="button" className="secondary" disabled={saving} onClick={() => { onReset(); onDraft(undefined); }}>{t.common.cancel}</button>
-            <button type="button" className="kc-go" disabled={saving || length === 0 || over > 0} onClick={() => onSave(draft)}>
-              {saving ? g.saving : status === 'saveFailed' ? t.result.retry : g.save}
-            </button>
-          </div>
+      <div className="fb-part">
+        <div className="fb-line">
+          <h3>{item.comment ? g.editing : g.comment}</h3>
+          <span className={over > 0 ? 'fb-bad' : 'muted'}>{g.count(number(length), number(MAX_COMMENT))}</span>
+        </div>
+        <textarea
+          rows={4}
+          aria-label={g.field(n)}
+          aria-invalid={over > 0 || undefined}
+          autoFocus
+          disabled={saving}
+          value={draft}
+          onChange={(e) => onDraft(e.target.value)}
+        />
+        {over > 0 && <p className="fb-bad" role="alert">{g.tooLong(number(over))}</p>}
+        {status === 'saveFailed' && <p className="alert" role="alert"><Icon name="close" /><span>{g.saveFailed}</span></p>}
+        <div className="row-actions end">
+          <button type="button" className="secondary" disabled={saving} onClick={() => { onReset(); onDraft(undefined); }}>{t.common.cancel}</button>
+          <button type="button" className="kc-go" disabled={saving || length === 0 || over > 0} onClick={() => onSave(draft)}>
+            {saving ? g.saving : status === 'saveFailed' ? t.result.retry : g.save}
+          </button>
         </div>
       </div>
     );
   }
   return (
-    <div className="fb-zone">
-      <div className="fb-part">
-        <div className="fb-line">
-          <h3>{g.comment}</h3>
-          {!item.comment ? (
-            <button type="button" className="secondary" aria-label={g.writeFor(n)} ref={opener} onClick={open}><Icon name="pen" />{g.write}</button>
-          ) : status === 'saved' ? (
-            <span className="fb-ok" role="status"><Icon name="check" size={16} />{g.saved}</span>
-          ) : (
-            <span className="muted">{g.savedAt(dateTime(item.comment.updatedAt))}</span>
-          )}
-        </div>
-        {item.comment && (
-          <>
-            <p className="fb-text">{item.comment.text}</p>
-            {status === 'deleteFailed' && <p className="alert" role="alert"><Icon name="close" /><span>{g.deleteFailed}</span></p>}
-            <div className="row-actions">
-              <button type="button" className="secondary" aria-label={g.editFor(n)} ref={opener} disabled={status === 'deleting'} onClick={open}>{g.edit}</button>
-              <button type="button" className="danger" aria-label={g.deleteFor(n)} disabled={status === 'deleting'}
-                onClick={() => ask({ title: g.deleteTitle(n), body: g.deleteBody(student), action: g.deleteYes, run: onDelete })}>
-                {g.delete}
-              </button>
-            </div>
-          </>
+    <div className="fb-part">
+      <div className="fb-line">
+        <h3>{g.comment}</h3>
+        {!item.comment ? (
+          <button type="button" className="secondary" aria-label={g.writeFor(n)} ref={opener} onClick={open}><Icon name="pen" />{g.write}</button>
+        ) : status === 'saved' ? (
+          <span className="fb-ok" role="status"><Icon name="check" size={16} />{g.saved}</span>
+        ) : (
+          <span className="muted">{g.savedAt(dateTime(item.comment.updatedAt))}</span>
         )}
       </div>
+      {item.comment && (
+        <>
+          <p className="fb-text">{item.comment.text}</p>
+          {status === 'deleteFailed' && <p className="alert" role="alert"><Icon name="close" /><span>{g.deleteFailed}</span></p>}
+          <div className="row-actions">
+            <button type="button" className="secondary" aria-label={g.editFor(n)} ref={opener} disabled={status === 'deleting'} onClick={open}>{g.edit}</button>
+            <button type="button" className="danger" aria-label={g.deleteFor(n)} disabled={status === 'deleting'}
+              onClick={() => ask({ title: g.deleteTitle(n), body: g.deleteBody(student, item.cause !== null), action: g.deleteYes, run: onDelete })}>
+              {g.delete}
+            </button>
+          </div>
+        </>
+      )}
     </div>
   );
 }

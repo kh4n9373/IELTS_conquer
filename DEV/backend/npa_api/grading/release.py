@@ -106,7 +106,9 @@ def build_result(row: dict[str, Any], *, released: bool, feedback: list[dict[str
             for i in items
         ],
         "comments": [
-            {"number": f["number"], "text": f["comment"], "updatedAt": _utc(f["updatedAt"])} for f in feedback
+            {"number": f["number"], "text": f["comment"], "updatedAt": _utc(f["updatedAt"])}
+            for f in feedback
+            if f["comment"] is not None
         ],
     }
     if run["scoreUpdatedAt"] is not None:  # a released score changed after a key correction
@@ -132,7 +134,12 @@ def build_review(
     `student_name` is for the teacher only: the key is absent without it.
     """
     marks = {i["number"]: i for i in row["items"]}
-    comments = {f["number"]: {"text": f["comment"], "updatedAt": _utc(f["updatedAt"])} for f in feedback}
+    comments = {
+        f["number"]: {"text": f["comment"], "updatedAt": _utc(f["updatedAt"])}
+        for f in feedback
+        if f["comment"] is not None
+    }
+    causes = {f["number"]: f["cause"] for f in feedback}
     items = []
     for q in review["questions"]:
         mark = marks.get(q["number"], {})
@@ -158,6 +165,7 @@ def build_review(
                 "explanation": explanation,
                 "explanationState": state,
                 "comment": comments.get(q["number"]),
+                "cause": causes.get(q["number"]),
             }
         )
     out: dict[str, Any] = {"released": released, "testTitle": row["testTitle"], "items": items}

@@ -196,6 +196,10 @@ export type ResultReleased = {
 export type ResultPreview = Omit<ResultReleased, 'released'> & { released: false };
 export type ResultView = ResultPending | ResultReleased | ResultPreview;
 
+/** Why a student got a question wrong, as the teacher sees it. The API sends these codes. */
+export const CAUSES = ['vocabulary', 'paraphrase', 'trap', 'grammar', 'time', 'spelling'] as const;
+export type Cause = (typeof CAUSES)[number];
+
 export type ReviewItem = {
   number: number;
   type: string;
@@ -211,6 +215,8 @@ export type ReviewItem = {
   explanationState: 'ready' | 'pending' | 'none';
   /** The teacher's comment on this question. */
   comment: { text: string; updatedAt: string } | null;
+  /** The one main cause the teacher gave; null while the question is right. */
+  cause: Cause | null;
 };
 export type ReviewView = ResultPending | { released: true; testTitle: string; items: ReviewItem[] };
 /** A teacher also reads an attempt that is not released, and sees whose it is. */
@@ -235,6 +241,9 @@ export const examApi = {
   saveComment: (attemptId: string, number: number, text: string) =>
     api.put<{ number: number; comment: string; updatedAt: string }>(`${at(attemptId)}/comments/${number}`, { text }),
   deleteComment: (attemptId: string, number: number) => api.delete(`${at(attemptId)}/comments/${number}`),
+  saveCause: (attemptId: string, number: number, cause: Cause) =>
+    api.put<{ number: number; cause: Cause }>(`${at(attemptId)}/causes/${number}`, { cause }),
+  deleteCause: (attemptId: string, number: number) => api.delete(`${at(attemptId)}/causes/${number}`),
   // Student
   myAssignments: () => api.get<MyAssignment[]>('/api/my/assignments'),
   startAttempt: (assignmentId: string, device: string) =>
