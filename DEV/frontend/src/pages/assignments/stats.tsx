@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Link, useParams } from 'react-router';
 import { Icon } from '../../components/ui';
-import type { AnswerResult, AssignmentStats, StatsQuestion, StatsStudent } from '../../lib/exam-api';
+import type { AnswerResult, AssignmentStats, Cause, StatsQuestion, StatsStudent } from '../../lib/exam-api';
 import { useI18n } from '../../lib/i18n';
 import './stats.css';
 
@@ -202,6 +202,63 @@ function TimeScore({ stats }: { stats: AssignmentStats }) {
   );
 }
 
+const WHO_SHOWN = 3;
+
+/** Wrong answers by the cause the teacher gave them. Counts only: no verdict on a student (BR-09). */
+function Causes({ stats }: { stats: AssignmentStats }) {
+  const { t } = useI18n();
+  const [open, setOpen] = useState<Cause[]>([]);
+  const { wrong, tagged, items } = stats.causes;
+  if (wrong === 0) return null;
+  const max = items[0]?.count ?? 1;
+  const toStudent = (id: string) => `?tab=students&s=${id}`;
+  const next = toStudent(stats.students.find((st) => st.untagged > 0)?.id ?? '');
+  return (
+    <Card title={t.stats.causeTitle} sub={t.stats.causeSub}>
+      <div className="cz-sum">
+        <p>
+          <span><strong>{tagged}/{wrong}</strong> {t.stats.causeTagged}</span>
+          {tagged > 0 && tagged < wrong && <Link to={next}>{t.stats.causeNext(wrong - tagged)}</Link>}
+        </p>
+        <div className="cz-track" role="img" aria-label={t.stats.causeTrack(tagged, wrong)}><i style={{ width: pct((tagged / wrong) * 100) }} /></div>
+      </div>
+      {tagged === 0 ? (
+        <div className="cz-empty">
+          <p className="empty-title">{t.stats.causeEmpty}</p>
+          <p>{t.stats.causeEmptyHelp}</p>
+          <Link className="button-link auto" to={next}>{t.stats.causeOpen}<Icon name="arrow" /></Link>
+        </div>
+      ) : (
+        <ul className="cz-rows">
+          {items.map(({ cause, count, students }) => {
+            const all = open.includes(cause);
+            return (
+              <li key={cause}>
+                <strong>{t.causes[cause]}</strong>
+                <div className="cz-bar" aria-hidden="true"><i style={{ width: pct((count / max) * 100) }} /></div>
+                <span className="cz-n">{t.stats.nQ(count)}</span>
+                <div className="cz-who">
+                  {(all ? students : students.slice(0, WHO_SHOWN)).map((st) => (
+                    <span key={st.id}>
+                      {stats.graded > 1 && <><Link to={toStudent(st.id)}>{st.name}</Link>: </>}
+                      {t.stats.causeQs(st.questions)}
+                    </span>
+                  ))}
+                  {students.length > WHO_SHOWN && (
+                    <button type="button" aria-expanded={all} onClick={() => setOpen(all ? open.filter((c) => c !== cause) : [...open, cause])}>
+                      {all ? t.stats.causeLess : t.stats.causeMore(students.length - WHO_SHOWN)}
+                    </button>
+                  )}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
 function Overview({ stats }: { stats: AssignmentStats }) {
   const { t } = useI18n();
   const s = stats.summary!;
@@ -229,6 +286,8 @@ function Overview({ stats }: { stats: AssignmentStats }) {
           </div>
         ))}
       </div>
+
+      <Causes stats={stats} />
 
       <div className="st-row">
         <Card title={t.stats.distTitle} sub={t.stats.distSub} className="grow">

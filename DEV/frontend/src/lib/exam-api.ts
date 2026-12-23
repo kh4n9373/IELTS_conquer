@@ -70,6 +70,8 @@ export type StatsStudent = {
   seconds: number;
   blank: number;
   trailingBlank: number;
+  /** Wrong or blank questions with no cause yet. */
+  untagged: number;
   /** Percent correct per topic, in the order of `topics`. */
   topics: number[];
   /** Correct answers per question-type group, in the order of `groups`. */
@@ -109,6 +111,12 @@ export type StatsGroup = {
   /** False under minGroupQuestions: show the count, draw no conclusion (S7). */
   enoughData: boolean;
 };
+/** Wrong and blank answers by the cause the teacher gave: most first, only causes in use, every student listed. */
+export type StatsCauses = {
+  wrong: number;
+  tagged: number;
+  items: { cause: Cause; count: number; students: { id: string; name: string; questions: number[] }[] }[];
+};
 export type AssignmentStats = {
   graded: number;
   total: number;
@@ -118,6 +126,7 @@ export type AssignmentStats = {
   groups: StatsGroup[];
   minGroupQuestions: number;
   questions: StatsQuestion[];
+  causes: StatsCauses;
   students: StatsStudent[];
 };
 
