@@ -3,6 +3,8 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from m3_helpers import make_class_with_students, publish_test
 from test_attempts import enter, item, save, submit_with
+from test_explain_db import MCQ, MCQ_KEY, assign, new_key, typed_test
+from test_explain_review import explain
 
 from conftest import Harness
 from npa_api.grading.stats import Graded, Item, Question, Save, build_stats
@@ -193,3 +195,28 @@ def test_s12_group_mean_correct_is_exact_not_from_rounded_percent() -> None:
 
 def test_s7_threshold_comes_from_the_api() -> None:
     assert build_stats(QUESTIONS[:3], [student("ann", "BAC")], 600)["minGroupQuestions"] == 5
+
+
+@pytest.mark.parametrize("source", ["ai", "teacher"])
+def test_stats_hide_an_explanation_for_the_old_key(h: Harness, source: str) -> None:
+    two = [*MCQ, {**MCQ[0], "number": 2}]
+    cookie, tid, _ = typed_test(
+        h, f"stats-old-{source}@test.local", two, [*MCQ_KEY, {"number": 2, "answers": ["B"]}]
+    )
+    aid, _ = assign(h, cookie, tid)
+    explain(h, tid, 1, "OLD", {}, source)
+    explain(h, tid, 2, "why two", {}, source)
+
+    def shown() -> list[str | None]:
+        out = h.call(cookie, "GET", f"/api/assignments/{aid}/stats")
+        assert out.status == 200
+        return [q["explanation"] and q["explanation"]["text"] for q in out.json["questions"]]
+
+    new_key(h, tid, {1: ["A"]}, approved=False)
+    assert shown() == ["OLD", "why two"]
+    h.owner_rows(
+        "update keys.answer_key_versions set approved_at = now(), approved_by = teacher_id"
+        " where test_id = %s and approved_at is null",
+        (tid,),
+    )
+    assert shown() == [None, "why two"]
