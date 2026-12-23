@@ -182,12 +182,12 @@ def test_teacher_comments_and_the_student_reads_them_at_the_question(browser: Br
     expect(teacher.get_by_role("heading", level=2, name=name, exact=True)).to_be_visible()
 
 
-def shot_dialog(page: Page) -> None:
+def shot_dialog(page: Page, name: str = "3-delete") -> None:
     if SHOTS:
         for label, width, height in WIDTHS:
             page.set_viewport_size({"width": width, "height": height})
             page.wait_for_timeout(800)
-            page.screenshot(path=str(Path(SHOTS) / f"3-delete-{label}.png"))
+            page.screenshot(path=str(Path(SHOTS) / f"{name}-{label}.png"))
         page.set_viewport_size({"width": 1280, "height": 720})
 
 
