@@ -132,27 +132,38 @@ export function Shell() {
   const { t } = useI18n();
   const logout = useMutation({
     mutationFn: () => api.post('/api/auth/logout'),
+    networkMode: 'always', // offline it fails at once, never waits to be sent on reconnect
     onSuccess: () => {
       client.clear();
       window.location.replace('/login');
     },
   });
   // Signing out leaves the page first, so a page with unsaved text asks before the session ends.
-  const signingOut = location.state?.signOut === true;
-  const { mutate: signOut } = logout;
+  // Each click has its own mark: history keeps the entry, and going back to it must not sign out again.
+  const [asked, setAsked] = useState<number>();
+  const signingOut = asked !== undefined && location.state?.signOut === asked;
+  const signOut = (home: string) => {
+    const mark = Date.now();
+    setAsked(mark);
+    void navigate(home, { state: { signOut: mark } });
+  };
   useEffect(() => {
-    if (signingOut) signOut();
-  }, [signingOut, location.key, signOut]);
+    if (signingOut) setAsked(undefined);
+    if (logout.isPending) return;
+    if (signingOut) logout.mutate();
+    else logout.reset(); // the message about a failed sign-out goes away with the page
+  }, [location.key]);
 
   if (me.isPending) return <PageLoader />;
-  if (me.isError) return <main className="page-error"><ErrorAlert error={me.error} /></main>;
+  // Only a first load can fail the page: a failed refetch must not hide what is on it.
+  if (me.isError && !me.data) return <main className="page-error"><ErrorAlert error={me.error} /></main>;
   if (!me.data) return <Navigate to="/login" replace state={{ from: location.pathname }} />;
   // A new account answers the setup screens once before anything else.
   if (needsSetup(me.data)) return <Navigate to="/setup" replace />;
 
+  if (signingOut || logout.isPending || logout.isSuccess) return <PageLoader />;
   // The exam room is the whole screen: no app bar, so nothing else competes during the test.
   if (location.pathname.startsWith('/exam/')) return <Outlet />;
-  if (signingOut && !logout.isError) return <PageLoader />;
   const { displayName, role } = me.data;
   return (
     <div className="app">
@@ -162,10 +173,13 @@ export function Shell() {
         <TopNav role={role} />
         <div className="top-tools">
           <LangSwitch />
-          <UserMenu me={me.data} onLogout={() => void navigate(homeFor(role), { state: { signOut: true } })} />
+          <UserMenu me={me.data} onLogout={() => signOut(homeFor(role))} />
         </div>
       </header>
-      <main id="content" className="page"><Outlet /></main>
+      <main id="content" className="page">
+        {logout.isError && <p className="alert" role="alert"><Icon name="close" /><span>{t.nav.logoutFailed}</span></p>}
+        <Outlet />
+      </main>
     </div>
   );
 }
