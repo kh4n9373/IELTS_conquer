@@ -205,7 +205,7 @@ function TimeScore({ stats }: { stats: AssignmentStats }) {
 const WHO_SHOWN = 3;
 
 /** Wrong answers by the cause the teacher gave them. Counts only: no verdict on a student (BR-09). */
-function Causes({ stats }: { stats: AssignmentStats }) {
+function Causes({ stats, assigned }: { stats: AssignmentStats; assigned: number }) {
   const { t } = useI18n();
   const [open, setOpen] = useState<Cause[]>([]);
   const { wrong, tagged, items } = stats.causes;
@@ -240,7 +240,7 @@ function Causes({ stats }: { stats: AssignmentStats }) {
                 <div className="cz-who">
                   {(all ? students : students.slice(0, WHO_SHOWN)).map((st) => (
                     <span key={st.id}>
-                      {stats.graded > 1 && <><Link to={toStudent(st.id)}>{st.name}</Link>: </>}
+                      {assigned > 1 && <><Link to={toStudent(st.id)}>{st.name}</Link>: </>}
                       {t.stats.causeQs(st.questions)}
                     </span>
                   ))}
@@ -259,7 +259,7 @@ function Causes({ stats }: { stats: AssignmentStats }) {
   );
 }
 
-function Overview({ stats }: { stats: AssignmentStats }) {
+function Overview({ stats, assigned }: { stats: AssignmentStats; assigned: number }) {
   const { t } = useI18n();
   const s = stats.summary!;
   const insights = useInsights(stats);
@@ -287,7 +287,7 @@ function Overview({ stats }: { stats: AssignmentStats }) {
         ))}
       </div>
 
-      <Causes stats={stats} />
+      <Causes stats={stats} assigned={assigned} />
 
       <div className="st-row">
         <Card title={t.stats.distTitle} sub={t.stats.distSub} className="grow">
@@ -1010,8 +1010,10 @@ function Student({ stats, studentId, onPick, onOpen }: { stats: AssignmentStats;
   );
 }
 
-export function StatsPanel({ stats, tab, question, student, onQuestion, onStudent, onOpenQuestion }: {
+export function StatsPanel({ stats, assigned, tab, question, student, onQuestion, onStudent, onOpenQuestion }: {
   stats: AssignmentStats;
+  /** How many students the assignment was given to, handed in or not. */
+  assigned: number;
   tab: StatsTab;
   question: number;
   student: string | null;
@@ -1023,7 +1025,7 @@ export function StatsPanel({ stats, tab, question, student, onQuestion, onStuden
   if (!stats.summary) return null;
   if (tab === 'questions') return <Questions stats={stats} selected={question} onSelect={onQuestion} />;
   if (tab === 'students') return <Student stats={stats} studentId={student} onPick={onStudent} onOpen={onOpenQuestion ?? onQuestion} />;
-  return <Overview stats={stats} />;
+  return <Overview stats={stats} assigned={assigned} />;
 }
 
 /** One row per student, for a spreadsheet. */

@@ -181,6 +181,25 @@ def test_one_student_class_shows_no_name_and_nothing_wrong_shows_no_block(browse
     shot_causes(teacher, "z-one")
 
 
+@pytest.mark.e2e
+def test_first_graded_student_of_a_larger_class_is_named(browser: Browser) -> None:
+    emails = [f"cz3-{c}@test.local" for c in "abc"]
+    teacher, class_id = seed(browser, "cz3-teacher@test.local", emails)
+    publish(teacher, class_id, sizes=[3, 3, 3], test_type="course", minutes=30)
+    page = student_page(browser, emails[0])
+    answer(page, [*(key(n) for n in range(1, 8)), "nope", "nope"], set())
+    attempt = api(page, "GET", "/api/my/assignments")[0]["latestAttemptId"]
+    for n in (8, 9):
+        api(teacher, "PUT", f"/api/attempts/{attempt}/causes/{n}", {"cause": "trap"})
+    aid = api(teacher, "GET", "/api/assignments")[0]["id"]
+    student = next(s for s in api(teacher, "GET", f"/api/assignments/{aid}")["students"] if s["attempts"])
+    teacher.goto(f"{WEB_URL}/assignments/{aid}")
+    row = teacher.locator(".cz-rows").get_by_role("listitem")
+    expect(row).to_contain_text([re.compile("Bẫy đề.*2 câu.*: câu 8, 9$")])
+    row.get_by_role("link", name=student["name"], exact=True).click()
+    expect(teacher).to_have_url(re.compile(rf"tab=students&s={student['id']}$"))
+
+
 def shot_causes(page: Page, name: str) -> None:
     """The cause block must fit every width in both languages. Saves pictures when asked."""
     block = page.locator(".st-card").filter(has=page.locator(".cz-sum"))
