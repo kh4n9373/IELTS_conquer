@@ -211,3 +211,106 @@ def test_key_history_opens_the_very_attempt_it_lists(browser: Browser) -> None:
         row.get_by_role("link", name=re.compile("^Xem bài")).click()
         expect(teacher).to_have_url(re.compile(f"/attempts/{attempt}$"))
         expect(teacher.get_by_text(score)).to_be_visible()
+
+
+@pytest.mark.e2e
+def test_saving_survives_a_filter_change_and_unsaved_text_is_not_lost_silently(browser: Browser) -> None:
+    teacher, class_id = seed(browser, "slow-teacher@test.local", ["slow-student@test.local"])
+    publish(teacher, class_id, sizes=[5, 5], test_type="course", minutes=30)
+    student = student_page(browser, "slow-student@test.local")
+    attempt = start(student)
+    submit(student, attempt, correct=7, wrong=1)  # 8 wrong, 9 and 10 blank
+    assignment = api(teacher, "GET", "/api/assignments")[0]["id"]
+    teacher.goto(f"{WEB_URL}/assignments/{assignment}?tab=students")
+    teacher.get_by_role("link", name="Nhận xét bài này").click()
+
+    held: list[Route] = []
+    teacher.route("**/comments/*", lambda r: held.append(r))
+    box = card(teacher, 8).get_by_label("Nhận xét câu 8", exact=True)
+
+    def show(name: str) -> None:
+        teacher.get_by_role("button", name=re.compile(f"^{name}")).click()
+        expect(card(teacher, 8)).to_have_count(0 if name == "Bỏ trống" else 1)
+
+    def send(count: int, button: str) -> None:
+        with teacher.expect_request("**/comments/*"):
+            card(teacher, 8).get_by_role("button", name=button).click()
+        teacher.wait_for_timeout(100)
+        assert len(held) == count
+
+    # The save fails while its card is out of sight: the error is there on return.
+    card(teacher, 8).get_by_role("button", name="Viết nhận xét").click()
+    box.fill("Đọc lại đoạn hai.")
+    send(1, "Lưu nhận xét")
+    show("Bỏ trống")
+    # A save of another question at the same time keeps its own outcome.
+    card(teacher, 9).get_by_role("button", name="Viết nhận xét").click()
+    card(teacher, 9).get_by_label("Nhận xét câu 9", exact=True).fill("Đừng bỏ trống.")
+    with teacher.expect_response("**/comments/9"):
+        card(teacher, 9).get_by_role("button", name="Lưu nhận xét").click()
+        teacher.wait_for_timeout(100)
+        held[1].continue_()
+    expect(card(teacher, 9).get_by_text("Đã lưu", exact=True)).to_be_visible()
+    edit = card(teacher, 9).get_by_role("button", name="Sửa nhận xét câu 9")
+    expect(edit).to_be_focused()
+    edit.click()
+    card(teacher, 9).get_by_role("button", name="Hủy").click()
+    expect(edit).to_be_focused()
+    with teacher.expect_response("**/comments/8"):
+        held[0].fulfill(status=500, json={"error": "internal_error"})
+    show("Sai")
+    expect(card(teacher, 8).get_by_role("alert")).to_contain_text("Chưa lưu được nhận xét")
+    expect(box).to_have_value("Đọc lại đoạn hai.")
+
+    # Still saving on return: the box stays locked, so no newer text can be typed and then erased.
+    send(3, "Thử lại")
+    show("Bỏ trống")
+    show("Sai")
+    expect(box).to_be_disabled()
+    expect(card(teacher, 8).get_by_role("button", name="Đang lưu…")).to_be_disabled()
+    held[2].continue_()
+    expect(card(teacher, 8).get_by_text("Đã lưu", exact=True)).to_be_visible()
+
+    # A delete that fails out of sight is reported too.
+    card(teacher, 8).get_by_role("button", name="Xóa nhận xét câu 8").click()
+    with teacher.expect_request("**/comments/8"):
+        teacher.get_by_role("dialog").get_by_role("button", name="Xóa nhận xét").click()
+    teacher.wait_for_timeout(100)
+    show("Bỏ trống")
+    with teacher.expect_response("**/comments/8"):
+        held[3].fulfill(status=500, json={"error": "internal_error"})
+    show("Sai")
+    expect(card(teacher, 8).get_by_role("alert")).to_contain_text("Chưa xóa được nhận xét")
+
+    # Leaving with unsaved text asks first (#86).
+    grade_url = teacher.url
+    card(teacher, 8).get_by_role("button", name="Sửa nhận xét câu 8").click()
+    box.fill("Bản mới chưa lưu.")
+    leave = teacher.get_by_role("link", name="Về thống kê")
+    dialog = teacher.get_by_role("dialog", name="Rời trang khi chưa lưu nhận xét?")
+    for _ in range(2):  # asks again after a cancel
+        leave.click()
+        dialog.get_by_role("button", name="Hủy").click()
+        expect(dialog).to_have_count(0)
+        expect(teacher).to_have_url(grade_url)
+        expect(box).to_have_value("Bản mới chưa lưu.")
+    teacher.get_by_role("button", name="English", exact=True).first.click()  # the question stays closed
+    teacher.get_by_role("button", name="Tiếng Việt", exact=True).first.click()
+    box.press_sequentially("!")
+    expect(teacher.get_by_role("dialog")).to_have_count(0)
+    prompts: list[str] = []
+    teacher.once("dialog", lambda d: (prompts.append(d.type), d.accept()))
+    teacher.reload()
+    assert prompts == ["beforeunload"]
+    expect(card(teacher, 8).locator(".fb-text")).to_have_text("Đọc lại đoạn hai.")
+    card(teacher, 8).get_by_role("button", name="Sửa nhận xét câu 8").click()
+    box.fill("Bỏ bản này.")
+    leave.click()
+    dialog.get_by_role("button", name="Rời trang").click()
+    expect(teacher.get_by_role("link", name="Nhận xét bài này")).to_be_visible()
+
+    # Nothing unsaved: no question asked, even with the box open.
+    teacher.get_by_role("link", name="Nhận xét bài này").click()
+    card(teacher, 8).get_by_role("button", name="Sửa nhận xét câu 8").click()
+    leave.click()
+    expect(teacher.get_by_role("link", name="Nhận xét bài này")).to_be_visible()

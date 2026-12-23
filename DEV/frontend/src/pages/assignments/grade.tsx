@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useRef, useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router';
+import { useEffect, useRef, useState } from 'react';
+import { Link, useBlocker, useParams, useSearchParams } from 'react-router';
 import { ErrorAlert, Icon, Loading, PageHead, useConfirm, type ConfirmRequest } from '../../components/ui';
 import { examApi, pollExplanations, type ReviewItem, type TeacherReviewView } from '../../lib/exam-api';
 import { useI18n } from '../../lib/i18n';
@@ -9,19 +9,64 @@ import { useDateTime } from './list';
 
 const MAX_COMMENT = 2000;
 
+type Status = 'saving' | 'saved' | 'saveFailed' | 'deleting' | 'deleteFailed';
+
 /** A teacher reads one finished attempt and comments on its questions, released or not. */
 export function GradePage() {
   const { id = '', attemptId = '' } = useParams();
   const [params] = useSearchParams();
   const { t } = useI18n();
   const { ask, dialog } = useConfirm();
-  // Kept here, by question, so unsaved text survives a change of filter or page.
+  const client = useQueryClient();
+  // Kept here, by question, so unsaved text and the outcome of a save survive a change of filter or page.
   const [drafts, setDrafts] = useState<Record<number, string>>({});
+  const [statuses, setStatuses] = useState<Record<number, Status>>({});
+  const setDraft = (n: number, text: string | undefined) =>
+    setDrafts(({ [n]: _old, ...rest }) => (text === undefined ? rest : { ...rest, [n]: text }));
+  const setStatus = (n: number, status: Status | undefined) =>
+    setStatuses(({ [n]: _old, ...rest }) => (status === undefined ? rest : { ...rest, [n]: status }));
+  const show = async (n: number, comment: ReviewItem['comment']) => {
+    const queryKey = ['teacher-review', attemptId];
+    await client.cancelQueries({ queryKey }); // an older answer must not land on top of this one
+    client.setQueryData<TeacherReviewView>(queryKey, (old) =>
+      old && 'items' in old ? { ...old, items: old.items.map((i) => (i.number === n ? { ...i, comment } : i)) } : old);
+  };
+  const save = useMutation({
+    mutationFn: ({ n, text }: { n: number; text: string }) => examApi.saveComment(attemptId, n, text),
+    onMutate: ({ n }) => setStatus(n, 'saving'),
+    onSuccess: async (saved, { n }) => {
+      await show(n, { text: saved.comment, updatedAt: saved.updatedAt });
+      setDraft(n, undefined);
+      setStatus(n, 'saved');
+    },
+    onError: (_error, { n }) => setStatus(n, 'saveFailed'),
+  });
+  const remove = useMutation({
+    mutationFn: (n: number) => examApi.deleteComment(attemptId, n),
+    onMutate: (n) => setStatus(n, 'deleting'),
+    onSuccess: async (_done, n) => {
+      await show(n, null);
+      setStatus(n, undefined);
+    },
+    onError: (_error, n) => setStatus(n, 'deleteFailed'),
+  });
   const review = useQuery({
     queryKey: ['teacher-review', attemptId],
     queryFn: () => examApi.teacherReview(attemptId),
     refetchInterval: (q) => pollExplanations(q.state.data),
   });
+  const items = review.data && 'items' in review.data ? review.data.items : [];
+  const unsaved = items.some((i) => i.number in drafts && drafts[i.number] !== (i.comment?.text ?? ''));
+  const blocker = useBlocker(({ currentLocation, nextLocation }) => unsaved && currentLocation.pathname !== nextLocation.pathname);
+  useEffect(() => {
+    if (blocker.state === 'blocked') ask({ title: t.grade.leaveTitle, body: t.grade.leaveBody, action: t.grade.leaveYes, run: blocker.proceed, cancel: blocker.reset });
+  }, [blocker, ask, t]);
+  useEffect(() => {
+    if (!unsaved) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [unsaved]);
   const student = params.get('s');
   const back = (
     <Link className="back-link" to={`/assignments/${id}${student ? `?tab=students&s=${student}` : ''}`} viewTransition>
@@ -71,10 +116,13 @@ export function GradePage() {
         editor={(item) => (
           <CommentBox
             item={item}
-            attemptId={attemptId}
             student={name}
             draft={drafts[item.number]}
-            onDraft={(text) => setDrafts(({ [item.number]: _old, ...rest }) => (text === undefined ? rest : { ...rest, [item.number]: text }))}
+            onDraft={(text) => setDraft(item.number, text)}
+            status={statuses[item.number]}
+            onReset={() => setStatus(item.number, undefined)}
+            onSave={(text) => save.mutate({ n: item.number, text })}
+            onDelete={() => remove.mutate(item.number)}
             ask={ask}
           />
         )}
@@ -84,59 +132,43 @@ export function GradePage() {
   );
 }
 
-function CommentBox({ item, attemptId, student, draft, onDraft, ask }: {
+function CommentBox({ item, student, draft, onDraft, status, onReset, onSave, onDelete, ask }: {
   item: ReviewItem;
-  attemptId: string;
   student: string;
   /** The text being written; undefined while the box is closed. */
   draft: string | undefined;
   onDraft: (text: string | undefined) => void;
+  status: Status | undefined;
+  onReset: () => void;
+  onSave: (text: string) => void;
+  onDelete: () => void;
   ask: (request: ConfirmRequest) => void;
 }) {
   const { t, lang } = useI18n();
   const g = t.grade;
   const dateTime = useDateTime();
-  const client = useQueryClient();
-  const zone = useRef<HTMLDivElement>(null);
-  // Closing the box removes the focused button, so the button that replaces it takes the focus.
-  const [refocus, setRefocus] = useState(false);
   const n = item.number;
-
-  const show = async (comment: ReviewItem['comment']) => {
-    const queryKey = ['teacher-review', attemptId];
-    await client.cancelQueries({ queryKey }); // an older answer must not land on top of this one
-    client.setQueryData<TeacherReviewView>(queryKey, (old) =>
-      old && 'items' in old ? { ...old, items: old.items.map((i) => (i.number === n ? { ...i, comment } : i)) } : old);
-  };
-  const save = useMutation({
-    mutationFn: (text: string) => examApi.saveComment(attemptId, n, text),
-    onSuccess: async (saved) => {
-      await show({ text: saved.comment, updatedAt: saved.updatedAt });
-      const at = document.activeElement;
-      setRefocus(at === document.body || !!zone.current?.contains(at)); // not when writing elsewhere by now
-      onDraft(undefined);
-    },
-  });
-  const remove = useMutation({
-    mutationFn: () => examApi.deleteComment(attemptId, n),
-    onSuccess: async () => {
-      save.reset();
-      await show(null);
-      setRefocus(true);
-    },
-  });
+  const opener = useRef<HTMLButtonElement>(null);
+  // Saving, cancelling or deleting removes the focused button, so the one that replaces it takes the focus,
+  // unless the teacher is writing elsewhere by now.
+  const mode = draft === undefined ? (item.comment ? 'text' : 'empty') : 'open';
+  const before = useRef(mode);
+  useEffect(() => {
+    if (before.current !== mode && document.activeElement === document.body) opener.current?.focus();
+    before.current = mode;
+  }, [mode]);
   const open = () => {
-    save.reset();
-    remove.reset();
+    onReset();
     onDraft(item.comment?.text ?? '');
   };
 
   if (draft !== undefined) {
     const length = [...draft.trim()].length; // characters, as the server counts them
     const over = length - MAX_COMMENT;
+    const saving = status === 'saving';
     const number = (v: number) => v.toLocaleString(lang);
     return (
-      <div className="fb-zone" ref={zone}>
+      <div className="fb-zone">
         <div className="fb-part">
           <div className="fb-line">
             <h3>{item.comment ? g.editing : g.comment}</h3>
@@ -147,16 +179,16 @@ function CommentBox({ item, attemptId, student, draft, onDraft, ask }: {
             aria-label={g.field(n)}
             aria-invalid={over > 0 || undefined}
             autoFocus
-            disabled={save.isPending}
+            disabled={saving}
             value={draft}
             onChange={(e) => onDraft(e.target.value)}
           />
           {over > 0 && <p className="fb-bad" role="alert">{g.tooLong(number(over))}</p>}
-          {save.isError && <p className="alert" role="alert"><Icon name="close" /><span>{g.saveFailed}</span></p>}
+          {status === 'saveFailed' && <p className="alert" role="alert"><Icon name="close" /><span>{g.saveFailed}</span></p>}
           <div className="row-actions end">
-            <button type="button" className="secondary" disabled={save.isPending} onClick={() => { save.reset(); setRefocus(true); onDraft(undefined); }}>{t.common.cancel}</button>
-            <button type="button" className="kc-go" disabled={save.isPending || length === 0 || over > 0} onClick={() => save.mutate(draft)}>
-              {save.isPending ? g.saving : save.isError ? t.result.retry : g.save}
+            <button type="button" className="secondary" disabled={saving} onClick={() => { onReset(); onDraft(undefined); }}>{t.common.cancel}</button>
+            <button type="button" className="kc-go" disabled={saving || length === 0 || over > 0} onClick={() => onSave(draft)}>
+              {saving ? g.saving : status === 'saveFailed' ? t.result.retry : g.save}
             </button>
           </div>
         </div>
@@ -164,13 +196,13 @@ function CommentBox({ item, attemptId, student, draft, onDraft, ask }: {
     );
   }
   return (
-    <div className="fb-zone" ref={zone}>
+    <div className="fb-zone">
       <div className="fb-part">
         <div className="fb-line">
           <h3>{g.comment}</h3>
           {!item.comment ? (
-            <button type="button" className="secondary" aria-label={g.writeFor(n)} autoFocus={refocus} onClick={open}><Icon name="pen" />{g.write}</button>
-          ) : save.isSuccess ? (
+            <button type="button" className="secondary" aria-label={g.writeFor(n)} ref={opener} onClick={open}><Icon name="pen" />{g.write}</button>
+          ) : status === 'saved' ? (
             <span className="fb-ok" role="status"><Icon name="check" size={16} />{g.saved}</span>
           ) : (
             <span className="muted">{g.savedAt(dateTime(item.comment.updatedAt))}</span>
@@ -179,11 +211,11 @@ function CommentBox({ item, attemptId, student, draft, onDraft, ask }: {
         {item.comment && (
           <>
             <p className="fb-text">{item.comment.text}</p>
-            {remove.isError && <p className="alert" role="alert"><Icon name="close" /><span>{g.deleteFailed}</span></p>}
+            {status === 'deleteFailed' && <p className="alert" role="alert"><Icon name="close" /><span>{g.deleteFailed}</span></p>}
             <div className="row-actions">
-              <button type="button" className="secondary" aria-label={g.editFor(n)} autoFocus={refocus} disabled={remove.isPending} onClick={open}>{g.edit}</button>
-              <button type="button" className="danger" aria-label={g.deleteFor(n)} disabled={remove.isPending}
-                onClick={() => ask({ title: g.deleteTitle(n), body: g.deleteBody(student), action: g.deleteYes, run: () => remove.mutate() })}>
+              <button type="button" className="secondary" aria-label={g.editFor(n)} ref={opener} disabled={status === 'deleting'} onClick={open}>{g.edit}</button>
+              <button type="button" className="danger" aria-label={g.deleteFor(n)} disabled={status === 'deleting'}
+                onClick={() => ask({ title: g.deleteTitle(n), body: g.deleteBody(student), action: g.deleteYes, run: onDelete })}>
                 {g.delete}
               </button>
             </div>

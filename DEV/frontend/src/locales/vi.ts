@@ -1026,6 +1026,9 @@ export const vi = {
     deleteBody: (name: string) => `${name} sẽ không thấy nhận xét này nữa.`,
     deleteYes: 'Xóa nhận xét',
     deleteFailed: 'Chưa xóa được nhận xét. Thử lại sau.',
+    leaveTitle: 'Rời trang khi chưa lưu nhận xét?',
+    leaveBody: 'Phần bạn vừa viết mà chưa lưu sẽ mất.',
+    leaveYes: 'Rời trang',
   },
   settings: {
     eyebrow: 'Quyền của bạn',

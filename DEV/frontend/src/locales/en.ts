@@ -1025,6 +1025,9 @@ export const en: Copy = {
     deleteBody: (name: string) => `${name} will no longer see this comment.`,
     deleteYes: 'Delete comment',
     deleteFailed: 'The comment was not deleted. Try again later.',
+    leaveTitle: 'Leave without saving your comments?',
+    leaveBody: 'What you wrote and did not save will be lost.',
+    leaveYes: 'Leave page',
   },
   settings: {
     eyebrow: 'Your rights',
