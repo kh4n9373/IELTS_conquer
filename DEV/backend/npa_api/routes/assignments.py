@@ -341,6 +341,10 @@ def assignment_stats(id: UUID, ctx: CtxDep, identity: IdentityDep) -> Any:
                where attempt_id = any(%s)""",
             (ids,),
         ).fetchall()
+        causes = tx.execute(
+            "select attempt_id, question_number, cause from attempt_error_causes where attempt_id = any(%s)",
+            (ids,),
+        ).fetchall()
     questions = [
         stats.Question(
             number=q["number"],
@@ -374,6 +378,7 @@ def assignment_stats(id: UUID, ctx: CtxDep, identity: IdentityDep) -> Any:
                 for s in saves
                 if s["attempt_id"] == a["id"]
             },
+            causes={c["question_number"]: c["cause"] for c in causes if c["attempt_id"] == a["id"]},
         )
         for a in attempts
     ]

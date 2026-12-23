@@ -160,6 +160,7 @@ export function AssignmentDetailPage() {
             {stats && tab !== 'overview' && (
               <StatsPanel
                 stats={stats}
+                assigned={students.length}
                 tab={tab}
                 question={Number(params.get('q')) || 0}
                 student={params.get('s')}
@@ -175,7 +176,7 @@ export function AssignmentDetailPage() {
               <div className="stat"><strong>{count('in_progress')}</strong>{t.assignments.inProgress}</div>
               <div className="stat dark"><strong>{count('submitted')}</strong>{t.assignments.submitted}</div>
             </div>
-            {stats && <StatsPanel stats={stats} tab="overview" question={1} student={null} onQuestion={() => {}} onStudent={() => {}} />}
+            {stats && <StatsPanel stats={stats} assigned={students.length} tab="overview" question={1} student={null} onQuestion={() => {}} onStudent={() => {}} />}
             <div className="table-scroll">
               <table className="asg-table">
                 <thead>

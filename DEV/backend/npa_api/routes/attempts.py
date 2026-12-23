@@ -1,6 +1,6 @@
 import json
 from datetime import UTC, datetime, timedelta
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import APIRouter, Path
@@ -22,6 +22,7 @@ from ..core.http import (
 )
 from ..grading.release import build_result, build_review, facts_of, is_released, pending
 from ..grading.settle import GRACE_SECONDS, settle_attempt, settle_if_due
+from ..grading.stats import Cause
 from .test_files import URL_SECONDS, unavailable
 
 REQUEUE_AFTER = timedelta(hours=1)  # one safety-net job per test per hour, however often the page polls
@@ -40,7 +41,7 @@ class CommentBody(Body):
 
 
 class CauseBody(Body):
-    cause: Literal["vocabulary", "paraphrase", "trap", "grammar", "time", "spelling"]
+    cause: Cause
 
 
 class StartBody(Body):
