@@ -481,3 +481,92 @@ def test_signing_out_with_nothing_unsaved_asks_nothing(browser: Browser) -> None
             teacher.get_by_role("menuitem", name="Đăng xuất").click()
         teacher.unroute("**/api/auth/logout")
     expect(teacher).to_have_url(f"{WEB_URL}/login")
+
+
+def press_sign_out(page: Page) -> None:
+    page.locator(".top-user").click()
+    page.get_by_role("menuitem", name="Đăng xuất").click()
+
+
+def count_logouts(page: Page) -> list[str]:
+    sent: list[str] = []
+    page.on("request", lambda r: sent.append(r.url) if r.url.endswith("/auth/logout") else None)
+    return sent
+
+
+@pytest.mark.e2e
+def test_a_failed_sign_out_is_shown_and_never_sent_again_by_itself(browser: Browser) -> None:
+    teacher, a, _b = two_attempts(browser, "fail")
+    sent = count_logouts(teacher)
+    failed = teacher.get_by_role("alert").filter(has_text="Chưa đăng xuất được")
+    heading = teacher.get_by_role("heading", name="Lớp học", exact=True)
+    open_attempt(teacher, "7/10")
+
+    # The whole server fails, so checking who is signed in fails with it.
+    teacher.route("**/api/auth/logout", lambda r: r.fulfill(status=500, json={"error": "internal_error"}))
+    teacher.route("**/api/me", lambda r: r.fulfill(status=500, json={"error": "internal_error"}))
+    press_sign_out(teacher)
+    expect(failed).to_contain_text("bấm Đăng xuất lần nữa")
+    teacher.wait_for_timeout(500)
+    expect(failed).to_be_visible()
+    expect(heading).to_be_visible()
+    assert len(sent) == 1
+    teacher.unroute("**/api/me")
+    teacher.unroute("**/api/auth/logout")
+    shot(teacher, "sign-out-failed")
+
+    # Back, Forward, a reload and the home page: none signs out. The message goes away with the page.
+    teacher.evaluate("history.back()")
+    expect(teacher).to_have_url(re.compile(f"/attempts/{a}"))
+    expect(card(teacher, 8)).to_be_visible()
+    expect(failed).to_have_count(0)
+    teacher.evaluate("history.forward()")
+    expect(heading).to_be_visible()
+    teacher.reload()
+    expect(heading).to_be_visible()
+    teacher.goto(WEB_URL)
+    expect(heading).to_be_visible()
+    teacher.wait_for_timeout(500)
+    assert len(sent) == 1
+    assert teacher.request.get(f"{WEB_URL}/api/me").status == 200
+
+    # Pressing it again works, and one request is enough.
+    press_sign_out(teacher)
+    expect(teacher).to_have_url(f"{WEB_URL}/login")
+    assert len(sent) == 2
+    assert teacher.request.get(f"{WEB_URL}/api/me").status == 401
+
+
+@pytest.mark.e2e
+def test_an_offline_sign_out_fails_at_once_and_is_not_sent_on_reconnect(browser: Browser) -> None:
+    teacher, a, _b = two_attempts(browser, "offline")
+    sent = count_logouts(teacher)
+    failed = teacher.get_by_role("alert").filter(has_text="Chưa đăng xuất được")
+    open_attempt(teacher, "7/10")
+    teacher.context.set_offline(True)
+    press_sign_out(teacher)
+    expect(failed).to_contain_text("kiểm tra mạng")
+    before = len(sent)
+    assert before <= 1
+
+    teacher.evaluate("history.back()")
+    expect(teacher).to_have_url(re.compile(f"/attempts/{a}"))
+    box = type_draft(teacher, "Viết lúc mất mạng.")
+    teacher.context.set_offline(False)
+    teacher.wait_for_timeout(1000)
+    expect(box).to_have_value("Viết lúc mất mạng.")
+    assert len(sent) == before
+    assert teacher.request.get(f"{WEB_URL}/api/me").status == 200
+
+
+@pytest.mark.e2e
+def test_every_role_signs_out_with_one_request(browser: Browser) -> None:
+    teacher, _class = seed(browser, "roles-teacher@test.local", ["roles-student@test.local"])
+    admin = browser.new_context().new_page()
+    login(admin, "admin@test.local", "admin-password-123")
+    for page in (admin, teacher, student_page(browser, "roles-student@test.local")):
+        sent = count_logouts(page)
+        press_sign_out(page)
+        expect(page).to_have_url(f"{WEB_URL}/login")
+        assert len(sent) == 1
+        assert page.request.get(f"{WEB_URL}/api/me").status == 401

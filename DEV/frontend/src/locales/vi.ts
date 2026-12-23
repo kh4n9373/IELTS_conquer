@@ -35,6 +35,7 @@ export const vi = {
     settings: 'Cài đặt',
     profile: 'Hồ sơ',
     logout: 'Đăng xuất',
+    logoutFailed: 'Chưa đăng xuất được, bạn vẫn đang đăng nhập. Hãy kiểm tra mạng rồi bấm Đăng xuất lần nữa.',
   },
   roles: { admin: 'Quản trị', teacher: 'Giáo viên', student: 'Học viên' },
   errors: {
