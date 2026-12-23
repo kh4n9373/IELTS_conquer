@@ -25,6 +25,7 @@ from .storage import FileStore
 SESSION_COOKIE = "npa_session"
 
 Access = Literal["public"] | tuple[Role, ...]
+LimitPer = Literal["ip", "user"]
 F = TypeVar("F", bound=Callable[..., Any])
 
 
@@ -77,12 +78,13 @@ class Ctx:
     chat: Callable[[str, list[dict[str, str]]], str] | None = None
 
 
-def access(rule: Access, limit: int | None = None) -> Callable[[F], F]:
-    """Required on every endpoint. `limit` is requests per minute per client."""
+def access(rule: Access, limit: int | None = None, per: LimitPer = "ip") -> Callable[[F], F]:
+    """Required on every endpoint. `limit` is requests per minute, counted per IP or per signed-in user."""
 
     def mark(endpoint: F) -> F:
         endpoint.__npa_access__ = rule  # type: ignore[attr-defined]
         endpoint.__npa_limit__ = limit  # type: ignore[attr-defined]
+        endpoint.__npa_limit_per__ = per  # type: ignore[attr-defined]
         return endpoint
 
     return mark
@@ -119,18 +121,27 @@ class GuardedRoute(APIRoute):
             raise RuntimeError(f"Route {path} must declare @access")
         self.access_rule: Access = rule
         self.rate_limit: int | None = getattr(endpoint, "__npa_limit__", None)
+        self.limit_per: LimitPer = getattr(endpoint, "__npa_limit_per__", "ip")
+        if self.limit_per == "user" and rule == "public":
+            raise RuntimeError(f"Route {path} is public, so it cannot have a per-user limit")
         super().__init__(path, endpoint, **kwargs)
+
+    def _check_limit(self, request: Request, client: str) -> None:
+        ctx: Ctx = request.app.state.ctx
+        if ctx.limiter is None or self.rate_limit is None:
+            return
+        if not ctx.limiter.allow(client, self.path, self.rate_limit):
+            raise HttpError(429, "rate_limited")
 
     def get_route_handler(self) -> Callable[[Request], Any]:
         handler = super().get_route_handler()
 
         async def guarded(request: Request) -> Response:
-            ctx: Ctx = request.app.state.ctx
-            if ctx.limiter is not None and self.rate_limit is not None:
-                client = request.client.host if request.client else "unknown"
-                if not ctx.limiter.allow(client, self.path, self.rate_limit):
-                    raise HttpError(429, "rate_limited")
+            if self.limit_per == "ip":
+                self._check_limit(request, request.client.host if request.client else "unknown")
             await run_in_threadpool(_authorize, request, self.access_rule)
+            if self.limit_per == "user":
+                self._check_limit(request, f"user:{request.state.identity.user_id}")
             response: Response = await handler(request)
             return response
 

@@ -24,6 +24,8 @@ Chat = Callable[[str, list[dict[str, str]]], str]
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 # llama-3.3-70b-versatile is no longer served (404 model_not_found, 2026-12).
 GROQ_MODEL = "openai/gpt-oss-120b"
+# Seconds per provider. A chat request holds a server thread while it waits.
+CHAT_TIMEOUT = 20
 
 
 class LlmError(Exception):
@@ -112,7 +114,7 @@ def groq_chat(api_key: str, client: httpx.Client, model: str = GROQ_MODEL) -> Ch
             "temperature": 0.5,
             "messages": [{"role": "system", "content": system}, *messages],
         }
-        data = _post(client, GROQ_URL, {"Authorization": f"Bearer {api_key}"}, body, 60)
+        data = _post(client, GROQ_URL, {"Authorization": f"Bearer {api_key}"}, body, CHAT_TIMEOUT)
         try:
             return _text(data["choices"][0]["message"]["content"])
         except (KeyError, IndexError, TypeError):
@@ -132,7 +134,7 @@ def gemini_chat(api_key: str, client: httpx.Client, model: str = GEMINI_MODEL) -
             ],
             "generationConfig": {"temperature": 0.5},
         }
-        data = _post(client, GEMINI_URL.format(model=model), {"x-goog-api-key": api_key}, body, 60)
+        data = _post(client, GEMINI_URL.format(model=model), {"x-goog-api-key": api_key}, body, CHAT_TIMEOUT)
         try:
             return _text(data["candidates"][0]["content"]["parts"][0]["text"])
         except (KeyError, IndexError, TypeError):

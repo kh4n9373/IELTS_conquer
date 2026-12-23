@@ -161,3 +161,20 @@ def test_from_env_treats_empty_model_names_as_unset(monkeypatch: pytest.MonkeyPa
     assert from_env(client(handler))("p", SCHEMA) == {"a": 1}
     assert models[0] == llm.GROQ_MODEL
     assert llm.GEMINI_MODEL in models[1]
+
+
+def test_chat_waits_20_seconds_per_provider_and_explanations_keep_theirs() -> None:
+    seen: list[dict[str, float]] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        seen.append(req.extensions["timeout"])
+        return httpx.Response(500)
+
+    http = client(handler)
+    for chat in (llm.groq_chat("k", http), llm.gemini_chat("g", http)):
+        with pytest.raises(LlmError):
+            chat("sys", HISTORY)
+    for explain in (groq("k", http), llm.gemini("g", http)):
+        with pytest.raises(LlmError):
+            explain("p", SCHEMA)
+    assert [t["read"] for t in seen] == [20, 20, 60, 120]
