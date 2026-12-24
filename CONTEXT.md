@@ -27,14 +27,18 @@ _Avoid_: item
 Kiểu hỏi theo IELTS, ví dụ nối tiêu đề, điền từ, True/False/Not Given. Các dạng gần nhau gộp thành Nhóm dạng câu.
 
 **Bảng đáp án** (`AnswerKey`):
-Đáp án được chấp nhận cho mọi câu của một Đề. Có nhiều phiên bản; phiên bản đã duyệt thì không đổi nữa.
+Đáp án được chấp nhận cho mọi câu của một Đề. Có thể có nhiều phiên bản.
 _Avoid_: key, đáp án mẫu
 
-**Duyệt đáp án**:
-Giáo viên xác nhận Bảng đáp án là đúng. Chưa duyệt đủ thì không publish được Đề.
+**Duyệt câu**:
+Giáo viên xác nhận đáp án của từng câu là đúng. Đáp án câu đó đổi thì phải duyệt lại; chưa duyệt đủ mọi câu thì không publish được Đề.
+_Avoid_: duyệt đáp án (không rõ là duyệt câu hay phiên bản)
+
+**Phiên bản đã duyệt**:
+Phiên bản Bảng đáp án được khóa khi publish Đề hoặc khi Sửa đáp án. Dùng để Chấm và không đổi nữa.
 
 **Sửa đáp án**:
-Giáo viên thay đáp án của Đề đã publish. Sinh ra một phiên bản đã duyệt mới và kéo theo Chấm lại.
+Giáo viên thay đáp án của Đề đã publish. Sinh ra một Phiên bản đã duyệt mới và kéo theo Chấm lại.
 
 ## Giao và làm bài (delivery)
 
@@ -43,7 +47,7 @@ Một Đề giao cho học viên của một Lớp, có giờ mở, Hạn nộp,
 _Avoid_: bài tập, homework
 
 **Thi** (`exam`):
-Chế độ làm bài tính vào tiến độ, giữ kín đáp án tới khi Công bố. `exam` chỉ có nghĩa này, không dùng để gọi Đề, Bài giao hay Lượt làm.
+Chế độ làm bài giữ kín kết quả tới khi Công bố. Chỉ Lượt làm đầu tiên của học viên tính vào tiến độ. `exam` chỉ có nghĩa này, không dùng để gọi Đề, Bài giao hay Lượt làm.
 
 **Luyện tập** (`practice`):
 Chế độ làm bài xem được kết quả ngay khi bài đã chốt; không tính chung với Thi.
@@ -68,13 +72,13 @@ Kết thúc một Lượt làm và chấm điểm ngay, do học viên nộp ho�
 _Avoid_: settle, finalize, đóng bài
 
 **Công bố**:
-Thời điểm học viên được xem đáp án và đúng sai của một Lượt làm. Giáo viên chọn cách công bố theo từng Bài giao; Luyện tập thì công bố ngay khi chốt.
+Thời điểm học viên được xem kết quả của một Lượt làm: điểm, band, đáp án, đúng sai, Lời giải thích, Nhận xét và Nguyên nhân lỗi. Trước đó không thấy phần nào. Giáo viên chọn cách công bố theo từng Bài giao; Luyện tập thì công bố ngay khi chốt.
 _Avoid_: publish (dành cho Đề), trả bài
 
 ## Chấm (grading)
 
 **Chấm**:
-So câu trả lời với Bảng đáp án đã duyệt theo luật cố định. Cùng đầu vào luôn ra cùng kết quả; AI không tham gia.
+So câu trả lời với Phiên bản đã duyệt mới nhất theo luật cố định. Cùng đầu vào luôn ra cùng kết quả; AI không tham gia.
 
 **Kết quả chấm**:
 Số câu đúng, tỷ lệ và từng câu đúng hay sai của một lần Chấm, gắn với phiên bản đáp án đã dùng. Không bị sửa: chấm lại thì thêm kết quả mới.
