@@ -18,4 +18,4 @@ Màn học viên Analysis, Practice, tab Tự luyện và Revision của Exam, v
 
 Test e2e trên trình duyệt xanh ngày 2026-12-24 (chưa chạy trong CI).
 
-Refactor backend (`docs/plans/2026-12-24-backend-ddd-refactor.md`): Sprint 2 xong bước 1–5 (PR #110, #112, #114, #131, #134), Sprint 3 làm bước 6–11 (#119–#128). Trong thời gian này M5 và M6 lùi lại.
+Refactor backend (`docs/plans/2026-12-24-backend-ddd-refactor.md`) xong cả 11 bước: Sprint 2 làm bước 1–5 (PR #110, #112, #114, #131, #134), Sprint 3 làm bước 6–11 (#119–#128). Trong thời gian đó M5 và M6 lùi lại; Sprint 4 làm tiếp M5.

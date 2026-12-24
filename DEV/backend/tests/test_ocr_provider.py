@@ -9,9 +9,10 @@ from pathlib import Path
 import httpx
 import pytest
 
-from npa_api.ocr.paddle import API_URL, MAX_RESULT_BYTES, MODEL, PaddleOcrProvider
-from npa_api.ocr.provider import OcrError, OcrJobExpired, OcrStatus
-from npa_api.ocr.worker import quiet_http_logs
+from npa_api.authoring.application.ocr_ports import OcrJobExpired, OcrStatus
+from npa_api.authoring.domain.ocr import OcrError
+from npa_api.authoring.infrastructure.paddle import API_URL, MAX_RESULT_BYTES, MODEL, PaddleOcrProvider
+from npa_api.shared.infrastructure.logs import quiet_http_logs
 
 TOKEN = "unit-test-token-value"  # noqa: S105
 RESULT_URL = "https://results.example.test/r.jsonl?signature=sig-value"

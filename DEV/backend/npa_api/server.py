@@ -8,34 +8,18 @@ import uvicorn
 from fastapi import FastAPI
 
 from .app import build_app
-from .core.google import GoogleVerifier, TokenInfoVerifier
-from .core.mailer import ConsoleMailer
-from .core.storage import FileStore, S3FileStore
 from .delivery.infrastructure.sweep_thread import SweepThread
-from .explain.llm import chat_from_env
+from .identity.application.ports import GoogleVerifier
+from .identity.infrastructure.google import TokenInfoVerifier
+from .identity.infrastructure.mail import ConsoleMailer
 from .shared.infrastructure.db import open_pool
+from .shared.infrastructure.logs import quiet_http_logs
+from .shared.infrastructure.storage import create_store
+from .tutoring.infrastructure.llm import chat_from_env
 
 
 def is_production() -> bool:
     return os.environ.get("APP_ENV") == "production"
-
-
-S3_NAMES = ("S3_ENDPOINT", "S3_PUBLIC_ENDPOINT", "S3_BUCKET", "S3_ACCESS_KEY", "S3_SECRET_KEY")
-
-
-def create_store() -> FileStore | None:
-    """Storage is optional: without all five settings the API starts and uploads return 503."""
-    values = [os.environ.get(name, "") for name in S3_NAMES]
-    if not all(values):
-        return None
-    endpoint, public_endpoint, bucket, access_key, secret_key = values
-    return S3FileStore(
-        endpoint=endpoint,
-        public_endpoint=public_endpoint,
-        bucket=bucket,
-        access_key=access_key,
-        secret_key=secret_key,
-    )
 
 
 def create_google() -> GoogleVerifier | None:
@@ -49,6 +33,7 @@ def create_app() -> FastAPI:
     if not database_url:
         raise RuntimeError("DATABASE_URL is required (connect as npa_app)")
     logging.basicConfig(level=logging.INFO)
+    quiet_http_logs()
     pool = open_pool(database_url)
     # Optional: without GROQ_API_KEY and GEMINI_API_KEY the chat route returns 503.
     llm_client = httpx.Client(follow_redirects=False)

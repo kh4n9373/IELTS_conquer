@@ -12,8 +12,8 @@ from fastapi import Request
 from fastapi.responses import Response
 
 from npa_api.app import build_app
-from npa_api.core.mailer import Mail
-from npa_api.core.security import hash_password
+from npa_api.identity.application.ports import Mail
+from npa_api.identity.domain.passwords import hash_password
 from npa_api.testing import create_test_db
 
 sys.path.insert(0, str(Path(__file__).parents[1]))
@@ -98,13 +98,14 @@ try:
         asks for the real Gemini call (only when GEMINI_API_KEY is set for this test server)."""
         import httpx
 
-        from npa_api.exams.structure import StructureBody
-        from npa_api.ocr.gemini import GeminiParser
-        from npa_api.ocr.worker import run_once
+        from npa_api.authoring.application.structure import StructureBody
+        from npa_api.authoring.infrastructure.gemini import GeminiParser
+        from npa_api.worker import run_once
 
         body = await request.json()
 
-        from npa_api.ocr.provider import OcrPage, OcrStatus
+        from npa_api.authoring.application.ocr_ports import OcrStatus
+        from npa_api.authoring.domain.ocr import OcrPage
 
         with db.owner_pool.connection() as conn:
             row = conn.execute(

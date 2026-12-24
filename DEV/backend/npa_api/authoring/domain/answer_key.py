@@ -1,0 +1,111 @@
+"""The rules of an answer key (Bảng đáp án). Pure: no database, no HTTP."""
+
+import re
+from collections.abc import Collection, Mapping, Sequence
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Literal
+from uuid import UUID
+
+from ...shared.domain.errors import DomainError
+from ...shared.domain.text import storable
+
+Origin = Literal["manual", "text_layer", "scan"]
+MAX_ANSWER_LENGTH = 100
+MAX_ANSWERS = 20
+
+# "1. E", "1) E", "1: E", "1 - E", "1 E". Whitespace must follow, so "12" and "1.5 km" are not pairs.
+NUMBERED = r"([0-9]{1,3})(?:\s*[.):-]\s+|\s+)(?![.):\-–—])"
+LINE = re.compile(NUMBERED + r"(.+)")
+
+
+@dataclass(frozen=True)
+class AnswerKey:
+    """One version of a test's key."""
+
+    id: UUID
+    version: int
+    approved_at: datetime | None
+
+    def require_unapproved(self) -> None:
+        if self.approved_at is not None:
+            raise DomainError("test_locked")
+
+    def require_version(self, seen: int) -> None:
+        """A correction starts from the version the teacher saw."""
+        if self.version != seen:
+            raise DomainError("key_changed")
+
+
+@dataclass(frozen=True)
+class StoredAnswer:
+    """What the key holds for one question."""
+
+    answers: list[str]
+    origin: Origin | Literal["import"]
+    reviewed: bool
+
+
+def require_questions(numbers: Collection[int], questions: Collection[int]) -> None:
+    """An answer belongs to a question of the test."""
+    if not set(numbers) <= set(questions):
+        raise DomainError("invalid_input")
+
+
+def require_as_seen(stored: Mapping[int, StoredAnswer], seen: Mapping[int, list[str]]) -> None:
+    """A teacher reviews the answers they saw. One that differs, even in order or case, refuses them all."""
+    if not seen.keys() <= stored.keys():
+        raise DomainError("invalid_input")
+    if any(stored[number].answers != answers for number, answers in seen.items()):
+        raise DomainError("key_changed")
+
+
+def changed_answers(
+    stored: Mapping[int, StoredAnswer], sent: Mapping[int, list[str]]
+) -> dict[int, list[str]]:
+    """What a correction really changes. The same answers in another order are a change."""
+    changes = {n: answers for n, answers in sent.items() if n not in stored or stored[n].answers != answers}
+    if not changes:
+        raise DomainError("key_unchanged")
+    return changes
+
+
+def split_sent(sent: Mapping[int, list[str] | None]) -> tuple[dict[int, list[str]], list[int]]:
+    """Answers sent beside their questions: the ones to store and the numbers to clear.
+    None leaves the stored answer alone, an empty list clears it."""
+    typed = {n: answers for n, answers in sent.items() if answers}
+    return typed, [n for n, answers in sent.items() if answers is not None and not answers]
+
+
+def normalize_answers(answers: Sequence[str]) -> list[str]:
+    """Trims, drops case-insensitive duplicates (first spelling wins) and enforces the limits."""
+    out: list[str] = []
+    seen: set[str] = set()
+    for raw in answers:
+        answer = storable(raw).strip()
+        if not answer or len(answer) > MAX_ANSWER_LENGTH:
+            raise ValueError("invalid answer")
+        if answer.casefold() not in seen:
+            seen.add(answer.casefold())
+            out.append(answer)
+    if not out or len(out) > MAX_ANSWERS:
+        raise ValueError("invalid answer count")
+    return out
+
+
+def parse_pasted_key(text: str) -> dict[int, list[str]]:
+    """Parses lines like `23. three; platform three; 3`. Raises ValueError on anything else."""
+    parsed: dict[int, list[str]] = {}
+    for line in text.splitlines():
+        if not line.strip():
+            continue
+        match = LINE.fullmatch(line.strip())
+        if match is None:
+            raise ValueError("unreadable line")
+        number = int(match.group(1))
+        if number < 1 or number in parsed:
+            raise ValueError("invalid or repeated number")
+        parsed[number] = normalize_answers(match.group(2).split(";"))
+    if not parsed:
+        raise ValueError("empty key")
+    return parsed

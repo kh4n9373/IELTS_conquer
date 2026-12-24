@@ -12,8 +12,9 @@ from fakes import make_pdf
 from test_exam_keys import make
 
 from conftest import Harness
-from npa_api.exams.key_import import pdf_lines
-from npa_api.exams.regions import fraction_box
+from npa_api.authoring.domain.regions import fraction_box
+from npa_api.authoring.infrastructure.pdf_lines import pdf_lines
+from npa_api.bootstrap import file_use_cases
 
 
 @pytest.fixture(scope="module")
@@ -91,7 +92,8 @@ def test_key_source_url_without_storage(
 ) -> None:
     tid = make(h, t)
     put_key(h, t, tid, make_pdf(text="1. A"))
-    monkeypatch.setattr(h.app.state.ctx, "store", None)
+    no_store = file_use_cases(h.db.app_pool, lambda: h.now, None)
+    monkeypatch.setitem(h.app.state._state, "files", no_store)
     assert h.call(t["a"], "GET", f"/api/tests/{tid}/key-source-url").status == 503
 
 

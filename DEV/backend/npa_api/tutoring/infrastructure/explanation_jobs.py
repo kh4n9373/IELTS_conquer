@@ -1,4 +1,4 @@
-"""Asks for the explanations of a test, which `explain/worker.py` writes. A queued job is not duplicated."""
+"""Asks for the explanations of a test, which `npa-worker` writes. A queued job is not duplicated."""
 
 from uuid import UUID
 
@@ -12,6 +12,12 @@ def queue_explanations(tx: Conn, teacher_id: UUID, test_id: UUID) -> None:
         " on conflict (test_id) where state in ('queued', 'running') do nothing",
         (test_id, teacher_id),
     )
+
+
+def queue_rewritten_explanations(tx: Conn, teacher_id: UUID, test_id: UUID) -> None:
+    """After a key correction. A test that was never assigned has none to rewrite."""
+    if tx.execute("select 1 from assignments where test_id = %s limit 1", (test_id,)).fetchone():
+        queue_explanations(tx, teacher_id, test_id)
 
 
 def queue_explanations_as_system(conn: Conn, test_id: UUID) -> None:

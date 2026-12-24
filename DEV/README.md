@@ -14,28 +14,41 @@ DEV/
       lib/                  API client, messages, motion helpers
       pages/                one file or folder per screen
       styles/               global styles
-  backend/                  Python API
+  backend/                  Python API and worker
     npa_api/
-      app.py                builds the FastAPI app
-      server.py, cli.py     run the API, migrate, create an admin
-      bootstrap.py          connects use cases to the database and to each other
-      shared/               identity, errors, clock, database access
-      delivery/             assignments and attempts, in 4 layers: domain, application, infrastructure, api
-      review/               results, comments, causes and statistics, in the same 4 layers
-      tutoring/             AI explanations (being moved)
-      core/                 request guard, security, mail (being moved, see ../docs/adr/0001)
-      routes/               old API areas, one file each (being moved)
+      shared/               request guard, input types, identity, errors, clock, database and file storage
+      grading/              marking rules and band, no database or network
+      authoring/            tests, questions, files, JSON import, answer key and OCR
+      delivery/             assignments, attempts, settling and grading again
+      review/               results, comments, causes and statistics
+      tutoring/             AI explanations and chat
+      classroom/            classes, members and invites
+      identity/             sign-in, sessions, profile, consent and teacher admin
       migrations/           SQL schema changes, applied in order
+      app.py                builds the FastAPI app
+      bootstrap.py          connects use cases to the database and to each other
+      server.py, cli.py     run the API, migrate, create an admin
+      worker.py             runs OCR and explanation jobs in the background
       testing.py            throwaway test databases
+      pilot_check.py        readiness count of the pilot test, never an answer
     tests/                  API and database tests
     tests/e2e/              browser flow
   docs/                     architecture, design system (specs and plans: ../docs/)
   assets/                   brand files such as the logo
   exam/                     full exam and answer key, never committed
-  docker-compose.yml        local PostgreSQL
+  docker-compose.yml        local PostgreSQL, and MinIO for file storage
 ```
 
-To add a screen, create it in `frontend/src/pages/` and register it in `main.tsx`. To add an API area, follow `backend/npa_api/delivery/`: rules in `domain/`, use cases in `application/`, SQL in `infrastructure/`, endpoints in `api/`. Connect them in `bootstrap.py` and include the router in `app.py`.
+Each folder from `grading/` to `identity/` is one context, split into the layers it needs: `domain/` (rules), `application/` (use cases), `infrastructure/` (SQL and outside services) and `api/` (endpoints). `tests/test_architecture.py` fails when a file sits elsewhere or imports in the wrong direction.
+
+To add a screen, create it in `frontend/src/pages/` and register it in `main.tsx`.
+
+To add an API area:
+
+1. Pick the context it belongs to and follow the files of `backend/npa_api/delivery/`.
+2. Give every endpoint an `@access` rule; without one the app does not start. New error codes go in `DOMAIN_ERRORS` in `shared/api/http.py`.
+3. Connect the use cases in `bootstrap.py`. In `app.py`, put them on `app.state` and add the module to the router list.
+4. Add the endpoint to `tests/test_tenant_matrix.py` and `tests/test_guard_contract.py`.
 
 ## Run locally
 
@@ -54,6 +67,15 @@ psql "$DATABASE_OWNER_URL" -c "alter role npa_app password '$APP_DB_PASSWORD'"
 
 (cd backend && RELOAD=1 uv run npa-api)   # http://127.0.0.1:3000
 npm run dev:web                           # http://localhost:5173
+```
+
+The API works without the settings that are empty in `.env.example`: uploads and the chat then answer 503, and Google sign-in is hidden.
+
+To read uploaded files and write explanations, set the `S3_*`, `BAIDU_OCR_ACCESS_TOKEN` and `GEMINI_API_KEY` values, load `.env` again and start storage and the worker. **The worker sends queued files and test text to PaddleOCR, Gemini and Groq, which costs money.**
+
+```bash
+docker compose --env-file .env --profile storage up -d
+(cd backend && uv run npa-worker)
 ```
 
 In development, password and activation links are printed in the API log. Set `APP_ENV=production` to turn on secure cookies and trust forwarded headers from `FORWARDED_ALLOW_IPS`.

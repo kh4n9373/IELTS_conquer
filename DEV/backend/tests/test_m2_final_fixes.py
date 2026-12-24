@@ -13,10 +13,10 @@ from test_key_import import jobs, post, put_key, scan_page, scanned_test, stored
 from test_ocr_worker import Clock, FakeProvider
 
 from conftest import Harness
-from npa_api.exams.key_import import KeyLine, parse_key_lines
-from npa_api.ocr.paddle import parse_jsonl
-from npa_api.ocr.provider import OcrLine, OcrPage
-from npa_api.ocr.worker import run_once
+from npa_api.authoring.domain.key_import import KeyLine, parse_key_lines
+from npa_api.authoring.domain.ocr import OcrLine, OcrPage
+from npa_api.authoring.infrastructure.paddle import parse_jsonl
+from npa_api.worker import run_once
 
 LEAK = "tests/invented-storage-key.pdf"
 
@@ -352,14 +352,15 @@ def test_failed_signing_hides_the_storage_key(
 def test_failed_key_download_drops_the_cause(
     h: Harness, t: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from npa_api.core.http import HttpError
-    from npa_api.routes.test_keys import read_key_lines
+    from npa_api.authoring.application.answer_keys import read_key_lines
+    from npa_api.authoring.infrastructure.pdf_lines import pdf_lines
+    from npa_api.shared.domain.errors import DomainError
 
     class Ctx:
         store = type("S", (), {"get": staticmethod(boom)})()
 
-    with pytest.raises(HttpError) as caught:
-        read_key_lines(Ctx(), "any-key")  # type: ignore[arg-type]
+    with pytest.raises(DomainError) as caught:
+        read_key_lines(Ctx().store, pdf_lines, "any-key")
     assert caught.value.__cause__ is None
     assert caught.value.__suppress_context__ is True
 
@@ -406,7 +407,7 @@ def test_store_result_locks_the_test_row_first(h: Harness, t: dict[str, Any]) ->
 
     from contextlib import contextmanager
 
-    from npa_api.ocr import worker
+    from npa_api import worker
 
     real = worker.with_identity
 

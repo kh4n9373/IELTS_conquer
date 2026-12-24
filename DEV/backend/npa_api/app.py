@@ -9,31 +9,33 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from .bootstrap import assignment_use_cases, attempt_use_cases, review_use_cases
-from .core.google import GoogleVerifier
-from .core.http import DOMAIN_ERRORS, Access, Ctx, GuardedRoute, HttpError, RateLimiter
-from .core.mailer import Mailer
-from .core.storage import FileStore
+from .authoring.api import answer_keys, exam_import, files, tests
+from .bootstrap import (
+    answer_chat,
+    assignment_use_cases,
+    attempt_use_cases,
+    classroom_use_cases,
+    file_use_cases,
+    identity_use_cases,
+    import_questions,
+    key_use_cases,
+    review_use_cases,
+    session_lookup,
+    test_use_cases,
+)
+from .classroom.api import classes, invites
 from .delivery.api import assignments as delivery_assignments
 from .delivery.api import attempts as delivery_attempts
-from .explain.llm import Chat
+from .identity.api import admin, auth, consent, profile
+from .identity.application.ports import GoogleVerifier, Mailer
 from .review.api import review
-from .routes import (
-    admin,
-    auth,
-    chatbot,
-    classes,
-    consent,
-    invites,
-    profile,
-    test_files,
-    test_import,
-    test_keys,
-    tests,
-)
+from .shared.api.http import DOMAIN_ERRORS, Access, Guard, GuardedRoute, HttpError, RateLimiter
+from .shared.application.files import FileStore
 from .shared.domain.clock import Clock
 from .shared.domain.errors import DomainError
 from .shared.infrastructure.db import Pool
+from .tutoring.api import chat as tutoring_chat
+from .tutoring.application.ports import Chat
 
 log = logging.getLogger("npa.api")
 BODY_LIMIT = 64 * 1024
@@ -105,21 +107,22 @@ def build_app(
     # Docs routes are off: they would be endpoints without an access rule.
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     now = now or (lambda: datetime.now(UTC))
-    app.state.ctx = Ctx(
-        pool=pool,
-        mailer=mailer,
-        public_url=public_url,
-        secure_cookies=secure_cookies,
-        now=now,
-        limiter=RateLimiter() if rate_limit else None,
-        store=store,
-        google=google,
-        chat=chat,
-    )
+    app.state.guard = Guard(RateLimiter() if rate_limit else None, session_lookup(pool, now))
+    identity = identity_use_cases(pool, now, mailer, google, public_url, secure_cookies)
+    app.state.auth = identity.auth
+    app.state.profile = identity.profile
+    app.state.consent = identity.consent
+    app.state.teachers = identity.teachers
+    app.state.classes, app.state.invites = classroom_use_cases(pool, now)
+    app.state.tests = test_use_cases(pool, now)
+    app.state.files = file_use_cases(pool, now, store)
+    app.state.answer_keys = key_use_cases(pool, now, store)
+    app.state.import_questions = import_questions(pool)
     app.state.assignments = assignment_use_cases(pool, now)
     attempts = attempt_use_cases(pool, now, store)
     app.state.attempts = attempts
     app.state.review = review_use_cases(pool, now, attempts.settling)
+    app.state.chat = answer_chat(pool, now, chat)
     app.add_middleware(BodyLimit)
 
     @app.exception_handler(HttpError)
@@ -155,13 +158,13 @@ def build_app(
         invites,
         consent,
         tests,
-        test_import,
-        test_keys,
-        test_files,
+        exam_import,
+        answer_keys,
+        files,
         delivery_assignments,
         delivery_attempts,
         review,
-        chatbot,
+        tutoring_chat,
     ):
         app.router.routes.extend(module.router.routes)
 

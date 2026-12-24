@@ -1,0 +1,108 @@
+"""Explanation jobs as the worker sees them, in SQL. The attempt that claimed a job fences its result."""
+
+import json
+from datetime import datetime
+from uuid import UUID
+
+from ...authoring.infrastructure.answer_keys import approved_version
+from ...shared.infrastructure.db import Conn
+from ..application.ports import Claim
+from ..domain.explanations import Explanation, Item, Stored, content_hash
+from .explanation_jobs import queue_explanations
+
+
+def claim_job(conn: Conn, now: datetime, lease_until: datetime) -> Claim | None:
+    row = conn.execute("select * from app.explain_claim(%s, %s)", (now, lease_until)).fetchone()
+    return Claim(**row) if row else None
+
+
+def give_back_job(
+    conn: Conn, job: Claim, state: str, code: str, retry_at: datetime | None, now: datetime
+) -> None:
+    conn.execute(
+        "select app.explain_finish(%s, %s, %s, %s, %s, %s)",
+        (job.id, job.attempts, state, code, retry_at, now),
+    )
+
+
+class PostgresClaimedJob:
+    def __init__(self, tx: Conn, job: Claim) -> None:
+        self.tx = tx
+        self.job = job
+
+    def questions(self) -> list[Item]:
+        """Passage: the typed section body, else the OCR text of its passage pages."""
+        found = self.tx.execute(
+            f"""select q.id, q.number, q.question_type, q.prompt, q.options,
+                      coalesce(nullif(s.body, ''), (
+                        select string_agg(p.text, E'\n' order by p.page) from page_texts p
+                        join test_assets a on a.id = p.asset_id and a.kind = 'student_pdf'
+                        where a.test_id = q.test_id and p.page = any(s.passage_pages)), '') as passage,
+                      coalesce((select i.answers from keys.answer_key_items i
+                                where i.question_number = q.number
+                                  and i.version_id = {approved_version("q.test_id")}),
+                               '{{}}') as accepted
+               from questions q join sections s on s.id = q.section_id
+               where q.test_id = %s and btrim(q.prompt) <> ''
+               order by q.number""",  # noqa: S608  # a constant, no input
+            (self.job.test_id,),
+        ).fetchall()
+        return [
+            Item(
+                r["id"],
+                r["number"],
+                r["question_type"],
+                r["prompt"],
+                list(r["options"]),
+                list(r["accepted"]),
+                r["passage"],
+            )
+            for r in found
+            if r["accepted"]
+        ]
+
+    def stored(self, items: list[Item]) -> dict[UUID, Stored]:
+        found = self.tx.execute(
+            "select question_id, content_hash, source from keys.question_explanations"
+            " where question_id = any(%s)",
+            ([i.question_id for i in items],),
+        )
+        return {r["question_id"]: Stored(r["content_hash"], r["source"]) for r in found}
+
+    def hold_key(self) -> None:
+        self.tx.execute("select 1 from tests where id = %s for share", (self.job.test_id,))
+
+    def finish(self, now: datetime) -> bool:
+        updated = self.tx.execute(
+            """update explain_jobs set state = 'done', finished_at = %s, error_code = null, lease_until = null
+               where id = %s and state = 'running' and attempts = %s""",
+            (now, self.job.id, self.job.attempts),
+        ).rowcount
+        return updated == 1
+
+    def save(self, written: list[tuple[Item, Explanation]]) -> None:
+        with self.tx.cursor() as cursor:
+            cursor.executemany(
+                """insert into keys.question_explanations
+                     (question_id, test_id, teacher_id, content_hash, accepted, correct, options, source)
+                   values (%s, %s, %s, %s, %s, %s, %s, 'ai')
+                   on conflict (question_id) do update
+                     set content_hash = excluded.content_hash, accepted = excluded.accepted,
+                         correct = excluded.correct, options = excluded.options, created_at = now()
+                     where keys.question_explanations.source = 'ai'""",
+                [
+                    (
+                        item.question_id,
+                        self.job.test_id,
+                        self.job.teacher_id,
+                        content_hash(item),
+                        item.accepted,
+                        text.correct,
+                        json.dumps(text.options, ensure_ascii=False),
+                    )
+                    for item, text in written
+                ],
+            )
+
+    def queue_next(self) -> None:
+        queue_explanations(self.tx, self.job.teacher_id, self.job.test_id)

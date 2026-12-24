@@ -16,9 +16,9 @@ from test_explain_db import typed_test
 from test_explain_review import explain, review, states
 
 from conftest import Harness, Result
+from npa_api import bootstrap
+from npa_api.delivery.application import regrade
 from npa_api.delivery.application import settling as settle
-from npa_api.grading import regrade
-from npa_api.routes import test_keys as key_routes
 from npa_api.shared.domain.identity import Identity
 from npa_api.shared.infrastructure.db import with_identity
 
@@ -226,7 +226,7 @@ def test_every_finished_attempt_of_every_assignment_is_graded_again(h: Harness) 
     practiced, trial = w.do(practice, {1: "one"}, who=1), w.do(practice, {1: "one"}, who=2)
     auto = w.do(w.assign(), {1: "one"}, who=1, submit=False)
     with h.later(hours=5):
-        assert sweep_once(h.app.state.ctx) == 1
+        assert sweep_once(h) == 1
     res = w.correct({1: ["one"]})
     assert res.json == {"version": 2, "regraded": 5, "scoreChanged": 5}
     assert {a: [r["correct"] for r in w.runs(a)] for a in (first, second, practiced, trial, auto)} == {
@@ -328,7 +328,7 @@ def test_open_attempt_waits_and_is_graded_with_the_new_key(h: Harness) -> None:
 
 
 def settle_with(h: Harness, attempt: str) -> bool:
-    return settle_attempt(h.app.state.ctx, UUID(attempt), source="student")
+    return settle_attempt(h, UUID(attempt), source="student")
 
 
 def wait_for_lock(h: Harness) -> None:
@@ -384,7 +384,7 @@ def during_correction(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[Callable
             f()
         return real(*args)
 
-    monkeypatch.setattr(key_routes, "regrade_test", held)
+    monkeypatch.setattr(bootstrap, "regrade_test", held)
     yield work
 
 

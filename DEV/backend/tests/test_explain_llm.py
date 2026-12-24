@@ -5,8 +5,9 @@ from typing import Any
 import httpx
 import pytest
 
-from npa_api.explain import llm
-from npa_api.explain.llm import LlmError, from_env, groq, with_fallback
+from npa_api.tutoring.application.ports import LlmError
+from npa_api.tutoring.infrastructure import llm
+from npa_api.tutoring.infrastructure.llm import from_env, groq, with_fallback
 
 SCHEMA: dict[str, Any] = {"type": "object"}
 

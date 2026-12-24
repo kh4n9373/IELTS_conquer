@@ -33,47 +33,10 @@ ENTRY_POINTS = {
     "worker.py",
 }
 
-# Old modules, exempt until their issue moves them. This list only gets shorter.
-LEGACY = {
-    "core/google.py",
-    "core/http.py",
-    "core/mailer.py",
-    "core/security.py",
-    "core/storage.py",
-    "exams/image.py",
-    "exams/key_import.py",
-    "exams/keys.py",
-    "exams/pdf.py",
-    "exams/readiness.py",
-    "exams/regions.py",
-    "exams/schema_v1.py",
-    "exams/structure.py",
-    "explain/batch.py",
-    "explain/llm.py",
-    "explain/worker.py",
-    "grading/regrade.py",
-    "ocr/gemini.py",
-    "ocr/paddle.py",
-    "ocr/provider.py",
-    "ocr/worker.py",
-    "routes/admin.py",
-    "routes/auth.py",
-    "routes/chatbot.py",
-    "routes/classes.py",
-    "routes/consent.py",
-    "routes/invites.py",
-    "routes/profile.py",
-    "routes/test_files.py",
-    "routes/test_import.py",
-    "routes/test_keys.py",
-    "routes/tests.py",
-}
-# (new module, old module it still needs), both as paths, e.g. ("delivery/api/routes.py", "core/http.py").
-LEGACY_IMPORTS: set[tuple[str, str]] = {
-    ("delivery/api/assignments.py", "core/http.py"),
-    ("delivery/api/attempts.py", "core/http.py"),
-    ("review/api/review.py", "core/http.py"),
-}
+# Modules exempt from the rules, for a refactor in steps. Empty since #128: no old module is left.
+LEGACY: set[str] = set()
+# (new module, exempt module it still needs), both as paths, e.g. ("delivery/api/routes.py", "core/http.py").
+LEGACY_IMPORTS: set[tuple[str, str]] = set()
 
 
 def module_name(path: str) -> str:

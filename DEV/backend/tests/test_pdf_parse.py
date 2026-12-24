@@ -10,10 +10,10 @@ from fakes import make_pdf
 from test_ocr_worker import Clock, FakeProvider, page
 
 from conftest import Harness
-from npa_api.exams.structure import StructureBody
-from npa_api.ocr.gemini import GeminiParser
-from npa_api.ocr.provider import OcrError
-from npa_api.ocr.worker import run_once
+from npa_api.authoring.application.structure import StructureBody
+from npa_api.authoring.domain.ocr import OcrError
+from npa_api.authoring.infrastructure.gemini import GeminiParser
+from npa_api.worker import run_once
 
 PARSED = StructureBody.model_validate(
     {"sections": [{"title": "Passage 1", "passagePages": [1], "questionPages": [2], "questions": [

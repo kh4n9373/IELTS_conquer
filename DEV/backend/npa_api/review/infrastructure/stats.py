@@ -2,6 +2,7 @@
 
 from uuid import UUID
 
+from ...authoring.infrastructure.answer_keys import approved_version
 from ...shared.infrastructure.db import Conn
 from ..application.ports import ClassAttempts
 from ..domain.stats import Graded, Item, Question, Save
@@ -21,17 +22,15 @@ class PostgresStats:
         if head is None:
             return None
         qrows = tx.execute(
-            """select q.number, q.question_type, q.prompt, q.options, s.title,
+            f"""select q.number, q.question_type, q.prompt, q.options, s.title,
                       e.correct as explanation, e.source
                from questions q join sections s on s.id = q.section_id
                left join keys.answer_key_items k on k.question_number = q.number
-                 and k.version_id = (select v.id from keys.answer_key_versions v
-                                     where v.test_id = q.test_id and v.approved_at is not null
-                                     order by v.version desc limit 1)
+                 and k.version_id = {approved_version("q.test_id")}
                -- Only text written for the current key, as in app.attempt_review_row.
                left join keys.question_explanations e on e.question_id = q.id
                  and e.accepted @> k.answers and e.accepted <@ k.answers
-               where q.test_id = %s order by q.number""",
+               where q.test_id = %s order by q.number""",  # noqa: S608  # a constant, no input
             (head["test_id"],),
         ).fetchall()
         attempts = tx.execute(

@@ -4,7 +4,7 @@ from typing import Any
 import pytest
 
 from conftest import Harness
-from npa_api.exams.readiness import readiness
+from npa_api.authoring.domain.readiness import readiness
 from npa_api.shared.domain.question_types import QUESTION_GROUPS
 
 
