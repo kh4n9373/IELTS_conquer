@@ -1,36 +1,15 @@
 """Google sign-in: checks an ID token from Google Identity Services."""
 
 import logging
-from dataclasses import dataclass
-from typing import Protocol
 
 import httpx
+
+from ..application.ports import GoogleError, GoogleIdentity
 
 log = logging.getLogger("npa.google")
 
 TOKENINFO_URL = "https://oauth2.googleapis.com/tokeninfo"
 ISSUERS = ("accounts.google.com", "https://accounts.google.com")
-
-
-class GoogleError(Exception):
-    """`unavailable` means Google could not be reached; otherwise the token itself was refused."""
-
-    def __init__(self, unavailable: bool = False) -> None:
-        super().__init__("google_unavailable" if unavailable else "invalid_google_token")
-        self.unavailable = unavailable
-
-
-@dataclass(frozen=True)
-class GoogleIdentity:
-    email: str
-    name: str
-    picture: str | None = None
-
-
-class GoogleVerifier(Protocol):
-    client_id: str
-
-    def verify(self, credential: str) -> GoogleIdentity: ...
 
 
 class TokenInfoVerifier:

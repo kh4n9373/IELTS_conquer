@@ -18,8 +18,8 @@ from starlette.routing import Match
 
 from conftest import Harness
 from npa_api.app import build_app
+from npa_api.identity.api import auth
 from npa_api.ocr import worker
-from npa_api.routes import auth
 from npa_api.server import create_app
 from npa_api.shared.api.http import GuardedRoute, IdentityDep, RateLimiter, access
 from npa_api.shared.application import fields

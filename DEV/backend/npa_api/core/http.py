@@ -9,19 +9,13 @@ from fastapi import Depends, Request
 from ..shared.application.files import FileStore
 from ..shared.domain.clock import Clock
 from ..shared.infrastructure.db import Pool
-from .google import GoogleVerifier
-from .mailer import Mailer
 
 
 @dataclass
 class Ctx:
     pool: Pool
-    mailer: Mailer
-    public_url: str
-    secure_cookies: bool
     now: Clock
     store: FileStore | None = None
-    google: GoogleVerifier | None = None
     # explain.llm.Chat, spelled out: importing it here would be circular.
     chat: Callable[[str, list[dict[str, str]]], str] | None = None
 

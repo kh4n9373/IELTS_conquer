@@ -35,10 +35,7 @@ ENTRY_POINTS = {
 
 # Old modules, exempt until their issue moves them. This list only gets shorter.
 LEGACY = {
-    "core/google.py",
     "core/http.py",
-    "core/mailer.py",
-    "core/security.py",
     "exams/key_import.py",
     "exams/regions.py",
     "explain/batch.py",
@@ -49,13 +46,9 @@ LEGACY = {
     "ocr/paddle.py",
     "ocr/provider.py",
     "ocr/worker.py",
-    "routes/admin.py",
-    "routes/auth.py",
     "routes/chatbot.py",
     "routes/classes.py",
-    "routes/consent.py",
     "routes/invites.py",
-    "routes/profile.py",
     "routes/test_keys.py",
 }
 # (new module, old module it still needs), both as paths, e.g. ("delivery/api/routes.py", "core/http.py").

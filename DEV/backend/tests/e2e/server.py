@@ -12,8 +12,8 @@ from fastapi import Request
 from fastapi.responses import Response
 
 from npa_api.app import build_app
-from npa_api.core.mailer import Mail
-from npa_api.core.security import hash_password
+from npa_api.identity.application.ports import Mail
+from npa_api.identity.domain.passwords import hash_password
 from npa_api.testing import create_test_db
 
 sys.path.insert(0, str(Path(__file__).parents[1]))

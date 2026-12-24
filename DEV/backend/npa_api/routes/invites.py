@@ -5,14 +5,16 @@ from uuid import UUID
 from fastapi import APIRouter
 from pydantic import Field
 
+from ..classroom.domain.invite_code import new_invite_code
 from ..core.http import CtxDep
-from ..core.security import hash_password, new_invite_code
+from ..identity.api.consent import RegisterConsents
+from ..identity.domain.consent import TERMS_VERSION
+from ..identity.domain.passwords import hash_password
 from ..shared.api.http import GuardedRoute, HttpError, IdentityDep, access, not_found
 from ..shared.application.fields import Body, EmailField, InviteCode, NameField, PasswordField
 from ..shared.domain.identity import Role
 from ..shared.infrastructure.db import domain_errors, with_identity, write_audit
 from .classes import lock_active_class
-from .consent import TERMS_VERSION
 
 router = APIRouter(route_class=GuardedRoute)
 LIMIT = 20
@@ -21,11 +23,6 @@ TEACHER: tuple[Role, ...] = ("teacher",)
 
 class InviteBody(Body):
     expiresInDays: Annotated[int, Field(ge=1, le=90)]
-
-
-class RegisterConsents(Body):
-    core_learning: bool
-    ai_processing: bool
 
 
 class RegisterBody(Body):

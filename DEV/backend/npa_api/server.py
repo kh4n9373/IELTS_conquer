@@ -8,10 +8,11 @@ import uvicorn
 from fastapi import FastAPI
 
 from .app import build_app
-from .core.google import GoogleVerifier, TokenInfoVerifier
-from .core.mailer import ConsoleMailer
 from .delivery.infrastructure.sweep_thread import SweepThread
 from .explain.llm import chat_from_env
+from .identity.application.ports import GoogleVerifier
+from .identity.infrastructure.google import TokenInfoVerifier
+from .identity.infrastructure.mail import ConsoleMailer
 from .shared.infrastructure.db import open_pool
 from .shared.infrastructure.storage import create_store
 

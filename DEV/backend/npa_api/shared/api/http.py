@@ -179,4 +179,16 @@ DOMAIN_ERRORS: dict[str, tuple[int, str]] = {
     "import_invalid": (400, "import_invalid"),
     "not_manual": (409, "not_manual"),
     "too_many_questions": (409, "too_many_questions"),
+    "invalid_credentials": (401, "invalid_credentials"),
+    "invalid_google_token": (401, "invalid_google_token"),
+    "google_unavailable": (503, "google_unavailable"),
+    "teacher_pending": (403, "teacher_pending"),
+    "invalid_token": (400, "invalid_token"),
+    "invite_required": (400, "invite_required"),
+    "age_restricted": (403, "age_restricted"),
+    "consent_required": (400, "consent_required"),
+    # A bad invite code while onboarding, where the form points at that field. Elsewhere: `invite_invalid`.
+    "signup_invite_invalid": (404, "invite_invalid"),
+    "setup_incomplete": (400, "setup_incomplete"),
+    "not_pending": (409, "not_pending"),
 }

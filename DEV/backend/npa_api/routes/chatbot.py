@@ -7,11 +7,11 @@ from fastapi import APIRouter
 from ..core.http import CtxDep
 from ..delivery.domain.attempt import grace_cutoff
 from ..explain.llm import LlmError
+from ..identity.infrastructure.consents import has_consent
 from ..shared.api.http import GuardedRoute, HttpError, IdentityDep, access
 from ..shared.application.fields import Body
 from ..shared.domain.text import storable
 from ..shared.infrastructure.db import with_identity
-from .consent import has_consent
 
 router = APIRouter(route_class=GuardedRoute)
 
