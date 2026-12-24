@@ -52,6 +52,8 @@ def raise_in_python(code: str) -> None:
         ("assignment_started", 409, "assignment_started"),
         ("stale_device", 409, "stale_device"),
         ("storage_unavailable", 503, "storage_unavailable"),
+        ("attempt_not_final", 409, "attempt_not_final"),
+        ("question_correct", 409, "question_correct"),
         # Internal faults: never named to the client.
         ("not_allowed", 500, "internal_error"),
         ("already_final", 500, "internal_error"),

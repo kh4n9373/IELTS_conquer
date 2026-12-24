@@ -237,4 +237,6 @@ DOMAIN_ERRORS: dict[str, tuple[int, str]] = {
     "assignment_started": (409, "assignment_started"),
     "stale_device": (409, "stale_device"),
     "storage_unavailable": (503, "storage_unavailable"),
+    "attempt_not_final": (409, "attempt_not_final"),
+    "question_correct": (409, "question_correct"),
 }

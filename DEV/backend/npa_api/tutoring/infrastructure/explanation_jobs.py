@@ -1,3 +1,5 @@
+"""Asks for the explanations of a test, which `explain/worker.py` writes. A queued job is not duplicated."""
+
 from uuid import UUID
 
 from ...shared.infrastructure.db import Conn
@@ -10,3 +12,8 @@ def queue_explanations(tx: Conn, teacher_id: UUID, test_id: UUID) -> None:
         " on conflict (test_id) where state in ('queued', 'running') do nothing",
         (test_id, teacher_id),
     )
+
+
+def queue_explanations_as_system(conn: Conn, test_id: UUID) -> None:
+    """The same without an identity: a student who reads a review may not write jobs."""
+    conn.execute("select app.explain_enqueue(%s)", (test_id,))

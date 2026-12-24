@@ -5,10 +5,10 @@ from typing import Any
 from uuid import UUID
 
 from ..delivery.domain.attempt import grace_cutoff
+from ..delivery.domain.release import facts_of, is_released
 from ..delivery.infrastructure.settling import run_json, sheet_of
 from ..shared.infrastructure.db import Conn
 from .domain.run import grade_attempt
-from .release import facts_of, is_released
 
 
 def regrade_test(tx: Conn, plain: Conn, test_id: UUID, version_id: UUID, now: datetime) -> tuple[int, int]:
