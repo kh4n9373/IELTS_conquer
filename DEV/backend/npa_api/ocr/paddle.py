@@ -11,7 +11,7 @@ from typing import Any, NoReturn, cast
 
 import httpx
 
-from ..exams.regions import BBox, fraction_box
+from ..authoring.domain.regions import BBox, fraction_box
 from .provider import ErrorCode, OcrError, OcrJobExpired, OcrLine, OcrPage, OcrState, OcrStatus
 
 API_URL = "https://paddleocr.aistudio-app.com/api/v2/ocr/jobs"

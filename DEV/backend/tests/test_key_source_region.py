@@ -12,9 +12,9 @@ from fakes import make_pdf
 from test_exam_keys import make
 
 from conftest import Harness
+from npa_api.authoring.domain.regions import fraction_box
+from npa_api.authoring.infrastructure.pdf_lines import pdf_lines
 from npa_api.bootstrap import file_use_cases
-from npa_api.exams.key_import import pdf_lines
-from npa_api.exams.regions import fraction_box
 
 
 @pytest.fixture(scope="module")

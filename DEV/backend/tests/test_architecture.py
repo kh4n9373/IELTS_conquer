@@ -36,8 +36,6 @@ ENTRY_POINTS = {
 # Old modules, exempt until their issue moves them. This list only gets shorter.
 LEGACY = {
     "core/http.py",
-    "exams/key_import.py",
-    "exams/regions.py",
     "explain/batch.py",
     "explain/llm.py",
     "explain/worker.py",

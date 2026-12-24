@@ -6,7 +6,6 @@ from typing import Annotated
 
 from fastapi import Depends, Request
 
-from ..shared.application.files import FileStore
 from ..shared.domain.clock import Clock
 from ..shared.infrastructure.db import Pool
 
@@ -15,7 +14,6 @@ from ..shared.infrastructure.db import Pool
 class Ctx:
     pool: Pool
     now: Clock
-    store: FileStore | None = None
     # explain.llm.Chat, spelled out: importing it here would be circular.
     chat: Callable[[str, list[dict[str, str]]], str] | None = None
 

@@ -11,8 +11,9 @@ from uuid import UUID
 from ...shared.application.audit import Audit
 from ...shared.domain.errors import DomainError
 from ...shared.domain.identity import Identity
-from ..domain.answer_key import AnswerKey, Origin
+from ..domain.answer_key import AnswerKey, Origin, StoredAnswer
 from ..domain.asset import Asset, AssetKind, OcrJob
+from ..domain.key_import import KeyDraft, KeyLine
 from ..domain.structure import Shape
 from ..domain.test import Authoring, SourceType, Test, TestType
 from .structure import StructureBody
@@ -73,8 +74,22 @@ class KeyStore(Protocol):
         row keeps two requests from both creating it."""
         ...
 
+    def answers(self, version_id: UUID) -> dict[int, StoredAnswer]: ...
+
     def upsert(self, version_id: UUID, items: Mapping[int, Sequence[str]], origin: Origin) -> None:
         """A changed answer loses its review; an unchanged one keeps it."""
+        ...
+
+    def flag(self, version_id: UUID, number: int) -> None:
+        """The teacher must look at this answer again. Nothing else about it changes."""
+        ...
+
+    def mark_source(self, version_id: UUID, draft: KeyDraft, *, flagged: bool) -> None:
+        """Where the file shows this answer. The stored answer stays."""
+        ...
+
+    def review(self, version_id: UUID, numbers: Collection[int], by: UUID, at: datetime) -> None:
+        """Also takes their flags away."""
         ...
 
     def review_typed(self, version_id: UUID, teacher_id: UUID, numbers: Collection[int]) -> None: ...
@@ -118,6 +133,7 @@ class PdfRejected(DomainError):
 
 ReplaceWithPdf = Callable[[Path, str], None]  # an image and its media type; the file is overwritten
 InspectPdf = Callable[[Path], PdfInfo]
+ReadPdfLines = Callable[[Path], list[KeyLine]]
 
 
 class AssetStore(Protocol):
@@ -142,6 +158,12 @@ class OcrQueue(Protocol):
         ...
 
     def delete(self, job_id: UUID) -> None: ...
+
+    def delete_all(self, asset_id: UUID) -> None: ...
+
+    def scanning_key(self, test_id: UUID) -> bool:
+        """Only an approved file's job can run. Stray rows on an unapproved file block nothing."""
+        ...
 
     def add(self, asset_id: UUID, teacher_id: UUID) -> None:
         """The worker runs it only when the file is approved for OCR."""
@@ -176,6 +198,25 @@ class TestRows(Protocol):
     def for_readiness(self, test_id: UUID) -> ReadinessRows | None: ...
 
 
+class KeyRows(Protocol):
+    """Plain rows for the answer key screen, named as in the response."""
+
+    def hold(self, test_id: UUID) -> bool:
+        """Until the transaction ends no file swap or key change can happen, so the rows below describe the
+        same file. False: there is no such test."""
+        ...
+
+    def items(self, version_id: UUID) -> list[Row]: ...
+
+    def scan(self, test_id: UUID) -> Row | None:
+        """State and fixed error code only: never OCR text, provider ids or lease data."""
+        ...
+
+    def source(self, test_id: UUID) -> Row | None:
+        """What the page needs about the file. `revision` is the asset id; the storage key stays here."""
+        ...
+
+
 @dataclass(frozen=True)
 class Work:
     """One transaction under the teacher's identity: everything is written, or nothing."""
@@ -185,6 +226,7 @@ class Work:
     assets: AssetStore
     ocr_jobs: OcrQueue
     rows: TestRows
+    key_rows: KeyRows
     audit: Audit
 
 

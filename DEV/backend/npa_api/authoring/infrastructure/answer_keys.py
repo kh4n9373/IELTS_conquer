@@ -1,12 +1,22 @@
 """Answer keys in PostgreSQL. An approved version is frozen by a trigger."""
 
+import math
 from collections.abc import Collection, Mapping, Sequence
 from datetime import datetime
 from uuid import UUID
 
+from psycopg.types.json import Jsonb
+
 from ...shared.infrastructure.db import Conn
 from ..application.ports import Row
-from ..domain.answer_key import AnswerKey, Origin
+from ..domain.answer_key import AnswerKey, Origin, StoredAnswer
+from ..domain.key_import import KeyDraft
+from ..domain.regions import BBox
+
+
+def finite_bbox(bbox: BBox | None) -> BBox | None:
+    """JSON cannot hold NaN or infinity."""
+    return bbox if bbox is not None and all(math.isfinite(v) for v in bbox) else None
 
 
 class PostgresAnswerKeys:
@@ -27,6 +37,14 @@ class PostgresAnswerKeys:
             ).fetchone()
         return AnswerKey(**row) if row else None
 
+    def answers(self, version_id: UUID) -> dict[int, StoredAnswer]:
+        rows = self.tx.execute(
+            """select question_number, answers, origin, reviewed_at is not null as reviewed
+               from keys.answer_key_items where version_id = %s""",
+            (version_id,),
+        )
+        return {r["question_number"]: StoredAnswer(r["answers"], r["origin"], r["reviewed"]) for r in rows}
+
     def upsert(self, version_id: UUID, items: Mapping[int, Sequence[str]], origin: Origin) -> None:
         for number, answers in items.items():
             self.tx.execute(
@@ -46,6 +64,30 @@ class PostgresAnswerKeys:
                                         then keys.answer_key_items.source_bbox end""",
                 (number, list(answers), origin, version_id),
             )
+
+    def flag(self, version_id: UUID, number: int) -> None:
+        self.tx.execute(
+            """update keys.answer_key_items set flagged = true
+               where version_id = %s and question_number = %s""",
+            (version_id, number),
+        )
+
+    def mark_source(self, version_id: UUID, draft: KeyDraft, *, flagged: bool) -> None:
+        bbox = finite_bbox(draft.bbox)
+        self.tx.execute(
+            """update keys.answer_key_items
+               set flagged = %s, source_page = %s, source_bbox = %s
+               where version_id = %s and question_number = %s""",
+            (flagged, draft.page, None if bbox is None else Jsonb(list(bbox)), version_id, draft.number),
+        )
+
+    def review(self, version_id: UUID, numbers: Collection[int], by: UUID, at: datetime) -> None:
+        self.tx.execute(
+            """update keys.answer_key_items
+               set reviewed_at = %s, reviewed_by = %s, flagged = false
+               where version_id = %s and question_number = any(%s)""",
+            (at, by, version_id, list(numbers)),
+        )
 
     def review_typed(self, version_id: UUID, teacher_id: UUID, numbers: Collection[int]) -> None:
         self.tx.execute(

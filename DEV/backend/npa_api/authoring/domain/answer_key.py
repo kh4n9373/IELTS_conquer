@@ -1,7 +1,7 @@
 """The rules of an answer key (Bảng đáp án). Pure: no database, no HTTP."""
 
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
@@ -30,6 +30,29 @@ class AnswerKey:
     def require_unapproved(self) -> None:
         if self.approved_at is not None:
             raise DomainError("test_locked")
+
+
+@dataclass(frozen=True)
+class StoredAnswer:
+    """What the key holds for one question."""
+
+    answers: list[str]
+    origin: Origin | Literal["import"]
+    reviewed: bool
+
+
+def require_questions(numbers: Collection[int], questions: Collection[int]) -> None:
+    """An answer belongs to a question of the test."""
+    if not set(numbers) <= set(questions):
+        raise DomainError("invalid_input")
+
+
+def require_as_seen(stored: Mapping[int, StoredAnswer], seen: Mapping[int, list[str]]) -> None:
+    """A teacher reviews the answers they saw. One that differs, even in order or case, refuses them all."""
+    if not seen.keys() <= stored.keys():
+        raise DomainError("invalid_input")
+    if any(stored[number].answers != answers for number, answers in seen.items()):
+        raise DomainError("key_changed")
 
 
 def split_sent(sent: Mapping[int, list[str] | None]) -> tuple[dict[int, list[str]], list[int]]:

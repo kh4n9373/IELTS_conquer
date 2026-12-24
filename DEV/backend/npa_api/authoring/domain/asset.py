@@ -34,11 +34,21 @@ class Asset:
     id: UUID
     storage_key: str
     ocr_approved_at: datetime | None
+    has_text_layer: bool | None = None  # None: not known, so it is neither imported nor scanned
 
     def require_revision(self, revision: UUID | None) -> None:
         """The caller read the key of one file, so its boxes must never be drawn on another."""
         if revision is not None and self.id != revision:
             raise DomainError("key_source_changed")
+
+    def require_text_layer(self) -> None:
+        if self.has_text_layer is not True:
+            raise DomainError("key_no_text_layer")
+
+    def require_no_text_layer(self) -> None:
+        """A file with text is read here and never sent to OCR."""
+        if self.has_text_layer is not False:
+            raise DomainError("key_has_text_layer")
 
     def require_ocr_approved(self) -> None:
         """A retry never creates an unapproved job."""

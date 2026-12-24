@@ -6,7 +6,8 @@ from pathlib import Path
 import pypdfium2 as pdfium
 import pytest
 
-from npa_api.exams.key_import import parse_key_lines, pdf_lines
+from npa_api.authoring.domain.key_import import parse_key_lines
+from npa_api.authoring.infrastructure.pdf_lines import pdf_lines
 
 ROOT = Path(__file__).resolve().parents[3]
 EXAM = ROOT / "DEV" / "exam"

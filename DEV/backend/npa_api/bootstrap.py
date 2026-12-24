@@ -5,8 +5,10 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import partial
 
+from .authoring.api.answer_keys import KeyUseCases
 from .authoring.api.files import FileUseCases
 from .authoring.api.tests import TestUseCases
+from .authoring.application.answer_keys import ImportKey, KeyQueries, ReviewAnswers, ScanKey, TypeAnswers
 from .authoring.application.files import FileUrl, RetryOcr, UploadFile
 from .authoring.application.import_questions import ImportQuestions
 from .authoring.application.ports import Begin as BeginAuthoring
@@ -16,7 +18,9 @@ from .authoring.application.tests import ArchiveTest, CreateTest, PublishTest, S
 from .authoring.infrastructure.answer_keys import PostgresAnswerKeys
 from .authoring.infrastructure.assets import PostgresAssets, PostgresOcrJobs
 from .authoring.infrastructure.image import replace_with_pdf
+from .authoring.infrastructure.key_rows import PostgresKeyRows
 from .authoring.infrastructure.pdf import inspect_pdf
+from .authoring.infrastructure.pdf_lines import pdf_lines
 from .authoring.infrastructure.test_rows import PostgresTestRows
 from .authoring.infrastructure.tests import PostgresTests
 from .classroom.api.classes import ClassUseCases
@@ -202,6 +206,7 @@ def authoring_begin(pool: Pool) -> BeginAuthoring:
                 assets=PostgresAssets(tx),
                 ocr_jobs=PostgresOcrJobs(tx),
                 rows=PostgresTestRows(tx),
+                key_rows=PostgresKeyRows(tx),
                 audit=partial(write_audit, tx),
             )
 
@@ -226,6 +231,17 @@ def file_use_cases(pool: Pool, now: Clock, store: FileStore | None) -> FileUseCa
         upload=UploadFile(begin, now, store, replace_with_pdf, inspect_pdf),
         url=FileUrl(begin, store),
         retry_ocr=RetryOcr(begin),
+    )
+
+
+def key_use_cases(pool: Pool, now: Clock, store: FileStore | None) -> KeyUseCases:
+    begin = authoring_begin(pool)
+    return KeyUseCases(
+        type_answers=TypeAnswers(begin),
+        review=ReviewAnswers(begin, now),
+        import_file=ImportKey(begin, store, pdf_lines),
+        scan=ScanKey(begin, now),
+        queries=KeyQueries(begin),
     )
 
 

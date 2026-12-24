@@ -9,7 +9,7 @@ from test_ocr_worker import Clock, FakeProvider
 
 from conftest import Harness
 from npa_api.authoring.domain.answer_key import parse_pasted_key
-from npa_api.exams.key_import import KeyDraft, KeyLine, fits_question, parse_key_lines
+from npa_api.authoring.domain.key_import import KeyDraft, KeyLine, fits_question, parse_key_lines
 from npa_api.ocr.provider import OcrLine, OcrPage
 from npa_api.ocr.worker import run_once
 

@@ -10,7 +10,7 @@ from fakes import make_pdf
 
 from npa_api.authoring.application.ports import PdfRejected
 from npa_api.authoring.infrastructure.pdf import inspect_pdf
-from npa_api.exams.key_import import pdf_lines
+from npa_api.authoring.infrastructure.pdf_lines import pdf_lines
 
 THREADS = 6
 ROUNDS = 15
