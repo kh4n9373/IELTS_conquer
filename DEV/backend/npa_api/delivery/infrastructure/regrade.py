@@ -6,7 +6,8 @@ from uuid import UUID
 
 from ...grading.domain.run import AnswerSheet, GradingRun
 from ...shared.infrastructure.db import Conn
-from ..domain.release import ReleaseFacts, facts_of
+from ..domain.release import ReleaseFacts
+from .release import facts_of
 from .settling import run_json, sheet_of
 
 

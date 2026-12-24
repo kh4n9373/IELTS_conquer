@@ -7,6 +7,7 @@ from datetime import datetime
 from typing import Any, Protocol
 from uuid import UUID
 
+from ...delivery.domain.release import ReleaseFacts
 from ...shared.domain.identity import Identity
 from ..domain.feedback import Cause
 from ..domain.stats import Graded, Question
@@ -18,7 +19,7 @@ SettleIfDue = Callable[[UUID], None]  # in transactions of its own; never fails 
 class ResultRows(Protocol):
     """Shows the answer key to anyone who asks: the use case checks ownership and release first."""
 
-    def result(self, attempt_id: UUID, cutoff: datetime) -> Row | None: ...
+    def result(self, attempt_id: UUID, cutoff: datetime) -> tuple[Row, ReleaseFacts] | None: ...
 
     def review(self, attempt_id: UUID) -> Row: ...
 

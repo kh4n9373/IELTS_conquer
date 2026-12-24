@@ -2,7 +2,6 @@
 
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any
 
 
 @dataclass(frozen=True)
@@ -31,24 +30,6 @@ def is_released(f: ReleaseFacts, now: datetime) -> bool:
         return f.release_at is not None and now >= f.release_at and f.open_attempts == 0
     group_done = f.active_recipients > 0 and f.recipients_done >= f.active_recipients
     return group_done or (now >= f.due_at and f.open_attempts == 0)
-
-
-def facts_of(row: dict[str, Any]) -> ReleaseFacts:
-    """`row` has the shape of app.attempt_result_row."""
-    g, k = row["assignment"], row["facts"]
-    release_at = g["releaseAt"]
-    return ReleaseFacts(
-        mode=row["mode"],
-        policy=g["releasePolicy"],
-        release_at=datetime.fromisoformat(release_at) if release_at else None,
-        due_at=datetime.fromisoformat(g["dueAt"]),
-        max_attempts=g["maxAttempts"],
-        this_attempt_final=row["status"] != "in_progress",
-        own_final_count=k["ownFinal"],
-        active_recipients=k["activeRecipients"],
-        recipients_done=k["recipientsDone"],
-        open_attempts=k["openAttempts"],
-    )
 
 
 def expected_at(f: ReleaseFacts) -> datetime:
