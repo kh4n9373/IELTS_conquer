@@ -55,7 +55,7 @@ from .delivery.application.regrade import regrade_test
 from .delivery.application.settling import SettleAttempts
 from .delivery.infrastructure.assignment_rows import PostgresAssignmentRows
 from .delivery.infrastructure.assignments import PostgresAssignments
-from .delivery.infrastructure.attempts import PostgresAttempts
+from .delivery.infrastructure.attempts import PostgresAttempts, has_open_attempt
 from .delivery.infrastructure.regrade import PostgresRegrade
 from .delivery.infrastructure.settling import PostgresSettling
 from .identity.api.admin import TeacherUseCases
@@ -77,7 +77,7 @@ from .identity.application.sign_in import (
 from .identity.application.sign_up import SignUpStudent, SignUpTeacher
 from .identity.application.teachers import ApproveTeacher, CreateTeacher, SetTeacherStatus, TeacherQueries
 from .identity.infrastructure.accounts import PostgresAccounts
-from .identity.infrastructure.consents import PostgresConsents
+from .identity.infrastructure.consents import PostgresConsents, has_consent
 from .identity.infrastructure.profiles import PostgresProfiles
 from .identity.infrastructure.sessions import session_identity
 from .identity.infrastructure.teachers import PostgresTeachers
@@ -93,6 +93,8 @@ from .shared.application.files import FileStore
 from .shared.domain.clock import Clock
 from .shared.domain.identity import Identity
 from .shared.infrastructure.db import Pool, domain_errors, with_identity, write_audit
+from .tutoring.application.chat import AnswerChat
+from .tutoring.application.ports import Chat, ChatWork
 from .tutoring.infrastructure.explanation_jobs import (
     queue_explanations,
     queue_explanations_as_system,
@@ -342,3 +344,15 @@ def review_use_cases(pool: Pool, now: Clock, settling: SettleAttempts) -> Review
         delete_cause=DeleteCause(begin, settle_if_due),
         stats=AssignmentStats(begin_stats),
     )
+
+
+def answer_chat(pool: Pool, now: Clock, chat: Chat | None) -> AnswerChat:
+    @contextmanager
+    def begin(identity: Identity) -> Iterator[ChatWork]:
+        with with_identity(pool, identity) as tx:
+            yield ChatWork(
+                allows_ai=partial(has_consent, tx, "ai_processing"),
+                has_open_attempt=partial(has_open_attempt, tx),
+            )
+
+    return AnswerChat(begin, now, chat)

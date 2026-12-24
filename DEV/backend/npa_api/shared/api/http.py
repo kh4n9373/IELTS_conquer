@@ -197,4 +197,13 @@ DOMAIN_ERRORS: dict[str, tuple[int, str]] = {
     "signup_invite_invalid": (404, "invite_invalid"),
     "setup_incomplete": (400, "setup_incomplete"),
     "not_pending": (409, "not_pending"),
+    "invalid_chat": (422, "invalid_chat"),
+    "ai_consent_required": (403, "ai_consent_required"),
+    "exam_in_progress": (409, "exam_in_progress"),
+    "chat_unavailable": (503, "chat_unavailable"),
+    # Why the AI provider did not answer the chat.
+    "rate_limited": (429, "rate_limited"),
+    "quota_exceeded": (429, "quota_exceeded"),
+    "provider_error": (502, "provider_error"),
+    "bad_reply": (502, "bad_reply"),
 }

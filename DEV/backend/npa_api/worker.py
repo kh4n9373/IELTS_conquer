@@ -25,8 +25,6 @@ from .authoring.infrastructure.ocr_jobs import PostgresClaimedJob, claim_job, se
 from .authoring.infrastructure.paddle import PaddleOcrProvider
 from .authoring.infrastructure.pdf_lines import pdf_lines
 from .authoring.infrastructure.tests import PostgresTests
-from .explain import llm
-from .explain import worker as explain
 from .shared.application.files import FileStore
 from .shared.domain.clock import Clock
 from .shared.domain.jobs import IDLE_SECONDS, after_failure
@@ -34,8 +32,14 @@ from .shared.infrastructure.db import Pool, open_pool, with_identity
 from .shared.infrastructure.gemini import DEFAULT_MODEL
 from .shared.infrastructure.logs import quiet_http_logs
 from .shared.infrastructure.storage import S3_NAMES, create_store
+from .tutoring.application.explanations import LEASE as EXPLAIN_LEASE
+from .tutoring.application.explanations import WriteExplanations
+from .tutoring.application.ports import Claim as ExplainClaim
+from .tutoring.application.ports import Llm
+from .tutoring.infrastructure import explanations, llm
 
 log = logging.getLogger("npa.ocr")
+explain_log = logging.getLogger("npa.explain")
 
 REQUIRED = ("DATABASE_URL", *S3_NAMES, "BAIDU_OCR_ACCESS_TOKEN", "GEMINI_API_KEY")
 
@@ -109,6 +113,41 @@ def run_loop(
             stop.wait(IDLE_SECONDS)
 
 
+def explain_once(pool: Pool, llm: Llm, now: Clock) -> bool:
+    """Handles at most one explanation job. Returns False when nothing was claimable."""
+
+    @contextmanager
+    def begin(job: ExplainClaim) -> Iterator[explanations.PostgresClaimedJob]:
+        with with_identity(pool, job.identity) as tx:
+            yield explanations.PostgresClaimedJob(tx, job)
+
+    def give_back(
+        job: ExplainClaim, state: str, code: str, retry_at: datetime | None, failed_at: datetime
+    ) -> None:
+        with pool.connection() as conn:
+            explanations.give_back_job(conn, job, state, code, retry_at, failed_at)
+
+    started = now()
+    with pool.connection() as conn:
+        job = explanations.claim_job(conn, started, started + EXPLAIN_LEASE)
+    if job is None:
+        return False
+    WriteExplanations(begin, give_back, llm, now)(job)
+    return True
+
+
+def explain_loop(pool: Pool, llm: Llm, stop: threading.Event, now: Clock) -> None:
+    """Runs explanation jobs until `stop` is set."""
+    while not stop.is_set():
+        try:
+            worked = explain_once(pool, llm, now)
+        except Exception as err:
+            explain_log.error("explain worker loop error: %s", type(err).__name__)
+            worked = False
+        if not worked:
+            stop.wait(IDLE_SECONDS)
+
+
 def main() -> None:
     values = {name: os.environ.get(name, "") for name in REQUIRED}
     missing = [name for name, value in values.items() if not value]
@@ -130,7 +169,7 @@ def main() -> None:
             model = os.environ.get("GEMINI_MODEL") or DEFAULT_MODEL
             parser = GeminiParser(values["GEMINI_API_KEY"], client, model)
             explainer = threading.Thread(
-                target=explain.run_loop, args=(pool, llm.from_env(client), stop, clock), daemon=True
+                target=explain_loop, args=(pool, llm.from_env(client), stop, clock), daemon=True
             )
             explainer.start()
             run_loop(pool, store, provider, stop, clock, parser=parser)

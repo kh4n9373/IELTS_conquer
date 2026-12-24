@@ -11,6 +11,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from .authoring.api import answer_keys, exam_import, files, tests
 from .bootstrap import (
+    answer_chat,
     assignment_use_cases,
     attempt_use_cases,
     classroom_use_cases,
@@ -26,16 +27,16 @@ from .classroom.api import classes, invites
 from .core.http import Ctx
 from .delivery.api import assignments as delivery_assignments
 from .delivery.api import attempts as delivery_attempts
-from .explain.llm import Chat
 from .identity.api import admin, auth, consent, profile
 from .identity.application.ports import GoogleVerifier, Mailer
 from .review.api import review
-from .routes import chatbot
 from .shared.api.http import DOMAIN_ERRORS, Access, Guard, GuardedRoute, HttpError, RateLimiter
 from .shared.application.files import FileStore
 from .shared.domain.clock import Clock
 from .shared.domain.errors import DomainError
 from .shared.infrastructure.db import Pool
+from .tutoring.api import chat as tutoring_chat
+from .tutoring.application.ports import Chat
 
 log = logging.getLogger("npa.api")
 BODY_LIMIT = 64 * 1024
@@ -107,7 +108,7 @@ def build_app(
     # Docs routes are off: they would be endpoints without an access rule.
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     now = now or (lambda: datetime.now(UTC))
-    app.state.ctx = Ctx(pool=pool, now=now, chat=chat)
+    app.state.ctx = Ctx(pool=pool, now=now)
     app.state.guard = Guard(RateLimiter() if rate_limit else None, session_lookup(pool, now))
     identity = identity_use_cases(pool, now, mailer, google, public_url, secure_cookies)
     app.state.auth = identity.auth
@@ -123,6 +124,7 @@ def build_app(
     attempts = attempt_use_cases(pool, now, store)
     app.state.attempts = attempts
     app.state.review = review_use_cases(pool, now, attempts.settling)
+    app.state.chat = answer_chat(pool, now, chat)
     app.add_middleware(BodyLimit)
 
     @app.exception_handler(HttpError)
@@ -164,7 +166,7 @@ def build_app(
         delivery_assignments,
         delivery_attempts,
         review,
-        chatbot,
+        tutoring_chat,
     ):
         app.router.routes.extend(module.router.routes)
 

@@ -36,10 +36,6 @@ ENTRY_POINTS = {
 # Old modules, exempt until their issue moves them. This list only gets shorter.
 LEGACY = {
     "core/http.py",
-    "explain/batch.py",
-    "explain/llm.py",
-    "explain/worker.py",
-    "routes/chatbot.py",
 }
 # (new module, old module it still needs), both as paths, e.g. ("delivery/api/routes.py", "core/http.py").
 LEGACY_IMPORTS: set[tuple[str, str]] = set()

@@ -12,6 +12,16 @@ from ..application.ports import Answer, Row
 from ..domain.attempt import GRACE_SECONDS
 
 
+def has_open_attempt(tx: Conn, cutoff: datetime) -> bool:
+    """Whether the caller has an attempt in progress with a deadline at `cutoff` or later."""
+    found = tx.execute(
+        """select 1 from attempts where student_id = app.user_id()
+           and status = 'in_progress' and deadline_at >= %s limit 1""",
+        (cutoff,),
+    ).fetchone()
+    return found is not None
+
+
 class PostgresAttempts:
     def __init__(self, tx: Conn) -> None:
         self.tx = tx

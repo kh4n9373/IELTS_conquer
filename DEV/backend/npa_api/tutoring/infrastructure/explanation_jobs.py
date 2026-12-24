@@ -1,4 +1,4 @@
-"""Asks for the explanations of a test, which `explain/worker.py` writes. A queued job is not duplicated."""
+"""Asks for the explanations of a test, which `npa-worker` writes. A queued job is not duplicated."""
 
 from uuid import UUID
 
