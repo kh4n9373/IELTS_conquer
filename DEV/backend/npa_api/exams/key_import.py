@@ -15,6 +15,7 @@ from psycopg.types.json import Jsonb
 from ..authoring.application.ports import PdfRejected
 from ..authoring.domain.answer_key import NUMBERED, Origin, normalize_answers
 from ..authoring.infrastructure.answer_keys import PostgresAnswerKeys
+from ..authoring.infrastructure.pdf import PDFIUM_LOCK
 from ..shared.infrastructure.db import Conn
 from .regions import BBox, fraction_box
 
@@ -221,8 +222,7 @@ def pdf_lines(path: Path) -> list[KeyLine]:
     """Reads the text layer locally. Lines carry a page and, when it can be placed, a box."""
     out: list[KeyLine] = []
     try:
-        document = pdfium.PdfDocument(str(path))
-        try:
+        with PDFIUM_LOCK, pdfium.PdfDocument(str(path)) as document:
             for index in range(len(document)):
                 page = document[index]
                 try:
@@ -233,8 +233,6 @@ def pdf_lines(path: Path) -> list[KeyLine]:
                         textpage.close()
                 finally:
                     page.close()
-        finally:
-            document.close()
     except pdfium.PdfiumError as err:
         raise PdfRejected("corrupt_pdf") from err
     return out
