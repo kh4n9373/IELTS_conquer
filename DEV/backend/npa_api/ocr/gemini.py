@@ -11,7 +11,7 @@ from typing import Any
 import httpx
 from pydantic import ValidationError
 
-from ..exams.structure import StructureBody
+from ..authoring.application.structure import StructureBody
 from ..shared.domain.question_types import QUESTION_TYPES
 from .provider import OcrError
 

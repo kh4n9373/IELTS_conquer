@@ -4,6 +4,13 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from functools import partial
 
+from .authoring.api.tests import TestUseCases
+from .authoring.application.ports import Work as AuthoringWork
+from .authoring.application.test_queries import TestQueries
+from .authoring.application.tests import ArchiveTest, CreateTest, PublishTest, SaveStructure, UpdateTest
+from .authoring.infrastructure.answer_keys import PostgresAnswerKeys
+from .authoring.infrastructure.test_rows import PostgresTestRows
+from .authoring.infrastructure.tests import PostgresTests
 from .delivery.api.assignments import AssignmentUseCases
 from .delivery.api.attempts import AttemptUseCases
 from .delivery.application.assignment_queries import AssignmentQueries
@@ -44,6 +51,27 @@ def session_lookup(pool: Pool, now: Clock) -> Callable[[str], Identity | None]:
             return session_identity(conn, token, now())
 
     return identity_of
+
+
+def test_use_cases(pool: Pool, now: Clock) -> TestUseCases:
+    @contextmanager
+    def begin(identity: Identity) -> Iterator[AuthoringWork]:
+        with with_identity(pool, identity) as tx:
+            yield AuthoringWork(
+                tests=PostgresTests(tx),
+                keys=PostgresAnswerKeys(tx),
+                rows=PostgresTestRows(tx),
+                audit=partial(write_audit, tx),
+            )
+
+    return TestUseCases(
+        create=CreateTest(begin),
+        update=UpdateTest(begin),
+        save_structure=SaveStructure(begin),
+        publish=PublishTest(begin, now),
+        archive=ArchiveTest(begin),
+        queries=TestQueries(begin),
+    )
 
 
 def assignment_use_cases(pool: Pool, now: Clock) -> AssignmentUseCases:

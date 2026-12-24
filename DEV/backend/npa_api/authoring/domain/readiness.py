@@ -3,7 +3,7 @@
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from ..shared.domain.question_types import QUESTION_GROUPS
+from ...shared.domain.question_types import QUESTION_GROUPS
 
 Row = Mapping[str, Any]
 

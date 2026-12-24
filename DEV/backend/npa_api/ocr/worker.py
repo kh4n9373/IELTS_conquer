@@ -16,9 +16,12 @@ from uuid import UUID
 
 import httpx
 
+from ..authoring.application.structure import StructureBody
+from ..authoring.application.write_structure import write_structure
+from ..authoring.infrastructure.answer_keys import PostgresAnswerKeys
+from ..authoring.infrastructure.tests import PostgresTests
 from ..exams.key_import import KeyLine, apply_drafts, parse_key_lines, pdf_lines
 from ..exams.pdf import PdfRejected
-from ..exams.structure import StructureBody, write_structure
 from ..shared.application.files import FileStore
 from ..shared.domain.clock import Clock
 from ..shared.domain.identity import Identity
@@ -130,7 +133,9 @@ def store_result(
             tx.execute("select 1 from questions where test_id = %s limit 1", (test_id,)).fetchone() is None
         )
         if structure is not None and test["status"] == "draft" and empty:
-            write_structure(tx, test_id, job.teacher_id, structure)
+            write_structure(
+                PostgresTests(tx), PostgresAnswerKeys(tx), test_id, job.teacher_id, structure
+            )
 
 
 def saved_rows(pool: Pool, job: Claim, page_count: int) -> list[tuple[int, str]] | None:

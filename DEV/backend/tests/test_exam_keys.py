@@ -5,7 +5,7 @@ import psycopg
 import pytest
 
 from conftest import Harness
-from npa_api.exams.keys import parse_pasted_key
+from npa_api.authoring.domain.answer_key import parse_pasted_key
 from npa_api.shared.domain.identity import Identity
 from npa_api.shared.infrastructure.db import with_identity
 

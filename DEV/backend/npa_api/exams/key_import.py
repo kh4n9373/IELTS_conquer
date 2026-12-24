@@ -12,8 +12,9 @@ import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_c
 from psycopg.types.json import Jsonb
 
+from ..authoring.domain.answer_key import NUMBERED, Origin, normalize_answers
+from ..authoring.infrastructure.answer_keys import PostgresAnswerKeys
 from ..shared.infrastructure.db import Conn
-from .keys import NUMBERED, Origin, draft_version, normalize_answers, upsert_items
 from .pdf import PdfRejected
 from .regions import BBox, fraction_box
 
@@ -265,13 +266,14 @@ def apply_drafts(
             "select number, question_type, word_limit from questions where test_id = %s", (test_id,)
         ).fetchall()
     }
-    version = draft_version(tx, test_id, create=False)
+    keys = PostgresAnswerKeys(tx)
+    version = keys.latest_version(test_id)
     existing: dict[int, dict[str, Any]] = {}
     if version is not None:
         rows = tx.execute(
             """select question_number, origin, reviewed_at, answers
                from keys.answer_key_items where version_id = %s""",
-            (version["id"],),
+            (version.id,),
         ).fetchall()
         existing = {r["question_number"]: r for r in rows}
     counts = {"filled": 0, "flagged": 0, "kept": 0, "unmatched": 0}
@@ -290,14 +292,14 @@ def apply_drafts(
                 tx.execute(
                     """update keys.answer_key_items set flagged = true
                        where version_id = %s and question_number = %s""",
-                    (version["id"], draft.number),
+                    (version.id, draft.number),
                 )
             continue
         if not draft.answers:
             counts["flagged"] += 1
             if current is not None and version is not None:
                 # The new source shows no answer, so the old draft must not look clean.
-                mark_source(tx, version["id"], draft, flagged=True)
+                mark_source(tx, version.id, draft, flagged=True)
             continue
         # A number that is no question here was probably part of an answer, which is now cut short.
         flagged = (
@@ -305,10 +307,10 @@ def apply_drafts(
             or bool(draft.line_numbers - questions.keys())
             or not fits_question(draft.answers, question["question_type"], question["word_limit"])
         )
-        version = version or draft_version(tx, test_id, create=True)
+        version = version or keys.latest_version(test_id, create=True)
         assert version is not None  # noqa: S101
-        upsert_items(tx, version["id"], {draft.number: draft.answers}, origin)
-        mark_source(tx, version["id"], draft, flagged=flagged)
+        keys.upsert(version.id, {draft.number: draft.answers}, origin)
+        mark_source(tx, version.id, draft, flagged=flagged)
         counts["filled"] += 1
         counts["flagged"] += int(flagged)
     return counts, conflicts

@@ -12,6 +12,8 @@ from fastapi import APIRouter, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 
+from ..authoring.application.tests import lock_draft, lock_test
+from ..authoring.infrastructure.tests import PostgresTests
 from ..core.http import CtxDep
 from ..exams.image import IMAGE_FORMATS, replace_with_pdf
 from ..exams.pdf import PdfInfo, PdfRejected, inspect_pdf
@@ -19,7 +21,6 @@ from ..shared.api.http import GuardedRoute, HttpError, IdentityDep, access, not_
 from ..shared.application.files import FileStore
 from ..shared.domain.identity import Role
 from ..shared.infrastructure.db import with_identity, write_audit
-from .tests import lock_test
 
 log = logging.getLogger("npa.files")
 router = APIRouter(route_class=GuardedRoute)
@@ -51,7 +52,7 @@ async def receive_body(request: Request, path: Path) -> int:
 
 def check_draft(ctx: CtxDep, identity: IdentityDep, test_id: UUID) -> None:
     with with_identity(ctx.pool, identity) as tx:
-        lock_test(tx, test_id, draft=True)
+        lock_draft(PostgresTests(tx), test_id)
 
 
 def commit_asset(
@@ -66,7 +67,7 @@ def commit_asset(
 ) -> str | None:
     """Swaps the asset row of this kind in one transaction. Returns the old storage key."""
     with with_identity(ctx.pool, identity) as tx:
-        test = lock_test(tx, test_id, draft=True)
+        test = lock_draft(PostgresTests(tx), test_id)
         old = tx.execute(
             "delete from test_assets where test_id = %s and kind = %s returning storage_key", (test_id, kind)
         ).fetchone()
@@ -74,7 +75,7 @@ def commit_asset(
             """insert into test_assets
                  (test_id, teacher_id, kind, storage_key, sha256, byte_size, page_count, has_text_layer)
                values (%s, %s, %s, %s, %s, %s, %s, %s) returning id""",
-            (test_id, test["teacher_id"], kind, key, info.sha256, size, info.page_count, info.has_text_layer),
+            (test_id, test.teacher_id, kind, key, info.sha256, size, info.page_count, info.has_text_layer),
         ).fetchone()
         assert asset is not None  # noqa: S101
         # Only an upload sent with `process` queues work: the new row has no approval, whatever the
@@ -90,7 +91,7 @@ def commit_asset(
                 )
                 tx.execute(
                     "insert into ocr_jobs (asset_id, teacher_id) values (%s, %s)",
-                    (asset["id"], test["teacher_id"]),
+                    (asset["id"], test.teacher_id),
                 )
                 after["ocrApproved"] = True
         else:
@@ -219,8 +220,8 @@ def key_source_url(id: UUID, ctx: CtxDep, identity: IdentityDep, revision: UUID 
 @access(TEACHER)
 def retry_ocr(id: UUID, ctx: CtxDep, identity: IdentityDep) -> Any:
     with with_identity(ctx.pool, identity) as tx:
-        test = lock_test(tx, id)
-        if test["status"] == "archived":
+        test = lock_test(PostgresTests(tx), id)
+        if test.status == "archived":
             raise HttpError(409, "test_locked")
         asset = tx.execute(
             "select id, ocr_approved_at from test_assets where test_id = %s and kind = 'student_pdf'", (id,)
@@ -238,7 +239,7 @@ def retry_ocr(id: UUID, ctx: CtxDep, identity: IdentityDep) -> Any:
         # A new row, not a reset: a stale worker's fence on the old id can then never match.
         tx.execute("delete from ocr_jobs where id = %s", (job["id"],))
         tx.execute(
-            "insert into ocr_jobs (asset_id, teacher_id) values (%s, %s)", (asset["id"], test["teacher_id"])
+            "insert into ocr_jobs (asset_id, teacher_id) values (%s, %s)", (asset["id"], test.teacher_id)
         )
         write_audit(tx, action="test.ocr_retry", entity="test", entity_id=id)
     return {"state": "queued", "errorCode": None}

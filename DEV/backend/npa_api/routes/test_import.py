@@ -8,13 +8,17 @@ from fastapi import APIRouter
 from fastapi.responses import PlainTextResponse
 from pydantic import Field
 
+from ..authoring.api.tests import TEACHER
+from ..authoring.application.test_queries import detail
+from ..authoring.application.tests import lock_draft
+from ..authoring.infrastructure.answer_keys import PostgresAnswerKeys
+from ..authoring.infrastructure.test_rows import PostgresTestRows
+from ..authoring.infrastructure.tests import PostgresTests
 from ..core.http import CtxDep
 from ..exams import schema_v1
-from ..exams.keys import draft_version
 from ..shared.api.http import GuardedRoute, HttpError, IdentityDep, access
 from ..shared.application.fields import Body
 from ..shared.infrastructure.db import Conn, with_identity, write_audit
-from .tests import TEACHER, detail, lock_test
 
 router = APIRouter(route_class=GuardedRoute)
 GUIDE = Path(__file__).parents[1] / "exams" / "panxg-exam-v1-ai-guide.md"
@@ -45,12 +49,12 @@ def append_doc(tx: Conn, test_id: UUID, teacher_id: UUID, doc: schema_v1.ExamDoc
     assert last is not None  # noqa: S101
     if last["number"] + schema_v1.summary(doc)["questions"] > schema_v1.MAX_QUESTIONS:
         raise HttpError(409, "too_many_questions")
-    version = draft_version(tx, test_id, create=True)
+    version = PostgresAnswerKeys(tx).latest_version(test_id, create=True)
     assert version is not None  # noqa: S101
     # Answers left behind by deleted questions must not land on the new numbers.
     tx.execute(
         "delete from keys.answer_key_items where version_id = %s and question_number > %s",
-        (version["id"], last["number"]),
+        (version.id, last["number"]),
     )
     for position, s in enumerate(schema_v1.to_manual(doc, last["number"]), start=last["position"] + 1):
         src = s["section"]
@@ -74,7 +78,7 @@ def append_doc(tx: Conn, test_id: UUID, teacher_id: UUID, doc: schema_v1.ExamDoc
                 """insert into keys.answer_key_items
                      (version_id, teacher_id, question_number, answers, origin, flagged, note)
                    values (%s, %s, %s, %s, 'import', %s, %s)""",
-                (version["id"], teacher_id, q["number"], q["answers"], q["uncertain"], q["note"]),
+                (version.id, teacher_id, q["number"], q["answers"], q["uncertain"], q["note"]),
             )
 
 
@@ -109,12 +113,12 @@ def import_into(id: UUID, body: ImportBody, ctx: CtxDep, identity: IdentityDep) 
     if doc is None:
         raise HttpError(400, "import_invalid")
     with with_identity(ctx.pool, identity) as tx:
-        test = lock_test(tx, id, draft=True)
-        if test["authoring"] != "manual":
+        test = lock_draft(PostgresTests(tx), id)
+        if test.authoring != "manual":
             raise HttpError(409, "not_manual")
-        version = draft_version(tx, id, create=False)
-        if version is not None and version["approvedAt"] is not None:
+        version = PostgresAnswerKeys(tx).latest_version(id)
+        if version is not None and version.approved_at is not None:
             raise HttpError(409, "test_locked")
-        append_doc(tx, id, test["teacher_id"], doc)
+        append_doc(tx, id, test.teacher_id, doc)
         write_audit(tx, action="test.import", entity="test", entity_id=id, after=audit_after(doc))
-        return detail(tx, lock_test(tx, id))
+        return detail(PostgresTestRows(tx), id)
