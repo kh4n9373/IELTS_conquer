@@ -300,7 +300,7 @@ def test_other_routes_keep_64kb_limit(h: Harness, t: dict[str, str]) -> None:
 
 
 def test_s3_store_signs_with_the_public_endpoint() -> None:
-    from npa_api.core.storage import S3FileStore
+    from npa_api.shared.infrastructure.storage import S3FileStore
 
     store = S3FileStore(
         endpoint="http://minio-internal:9000",

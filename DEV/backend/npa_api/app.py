@@ -9,11 +9,10 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from .bootstrap import assignment_use_cases, attempt_use_cases, review_use_cases
+from .bootstrap import assignment_use_cases, attempt_use_cases, review_use_cases, session_lookup
 from .core.google import GoogleVerifier
-from .core.http import DOMAIN_ERRORS, Access, Ctx, GuardedRoute, HttpError, RateLimiter
+from .core.http import Ctx
 from .core.mailer import Mailer
-from .core.storage import FileStore
 from .delivery.api import assignments as delivery_assignments
 from .delivery.api import attempts as delivery_attempts
 from .explain.llm import Chat
@@ -31,6 +30,8 @@ from .routes import (
     test_keys,
     tests,
 )
+from .shared.api.http import DOMAIN_ERRORS, Access, Guard, GuardedRoute, HttpError, RateLimiter
+from .shared.application.files import FileStore
 from .shared.domain.clock import Clock
 from .shared.domain.errors import DomainError
 from .shared.infrastructure.db import Pool
@@ -111,11 +112,11 @@ def build_app(
         public_url=public_url,
         secure_cookies=secure_cookies,
         now=now,
-        limiter=RateLimiter() if rate_limit else None,
         store=store,
         google=google,
         chat=chat,
     )
+    app.state.guard = Guard(RateLimiter() if rate_limit else None, session_lookup(pool, now))
     app.state.assignments = assignment_use_cases(pool, now)
     attempts = attempt_use_cases(pool, now, store)
     app.state.attempts = attempts

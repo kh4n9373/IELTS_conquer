@@ -352,8 +352,8 @@ def test_failed_signing_hides_the_storage_key(
 def test_failed_key_download_drops_the_cause(
     h: Harness, t: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from npa_api.core.http import HttpError
     from npa_api.routes.test_keys import read_key_lines
+    from npa_api.shared.api.http import HttpError
 
     class Ctx:
         store = type("S", (), {"get": staticmethod(boom)})()

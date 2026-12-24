@@ -6,7 +6,7 @@ from uuid import UUID
 
 from pydantic import Field, field_validator, model_validator
 
-from ..core.http import Body, NameField, OptionField, PassageField, PromptField
+from ..shared.application.fields import Body, NameField, OptionField, PassageField, PromptField
 from ..shared.domain.question_types import QUESTION_GROUPS, QuestionType
 from ..shared.infrastructure.db import Conn
 from .keys import draft_version, normalize_answers, upsert_items

@@ -8,9 +8,11 @@ from fastapi import APIRouter
 from fastapi.responses import PlainTextResponse
 from pydantic import Field
 
-from ..core.http import Body, CtxDep, GuardedRoute, HttpError, IdentityDep, access
+from ..core.http import CtxDep
 from ..exams import schema_v1
 from ..exams.keys import draft_version
+from ..shared.api.http import GuardedRoute, HttpError, IdentityDep, access
+from ..shared.application.fields import Body
 from ..shared.infrastructure.db import Conn, with_identity, write_audit
 from .tests import TEACHER, detail, lock_test
 

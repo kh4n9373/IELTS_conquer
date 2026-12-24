@@ -8,8 +8,8 @@ from fastapi.testclient import TestClient
 
 from conftest import Harness
 from npa_api.app import assert_all_guarded
-from npa_api.core.http import GuardedRoute, RateLimiter, access
 from npa_api.core.security import hash_password, verify_password
+from npa_api.shared.api.http import GuardedRoute, RateLimiter, access
 
 
 def test_endpoint_without_access_rule_cannot_register() -> None:
@@ -107,7 +107,7 @@ def test_rate_limiter_blocks_then_recovers() -> None:
 def test_other_limits_count_per_ip_before_auth(
     h: Harness, monkeypatch: pytest.MonkeyPatch, url: str, body: object, limit: int, status: int
 ) -> None:
-    monkeypatch.setattr(h.app.state.ctx, "limiter", RateLimiter(clock=lambda: 0.0))
+    monkeypatch.setattr(h.app.state.guard, "limiter", RateLimiter(clock=lambda: 0.0))
     statuses = [h.call(None, "POST", url, body).status for _ in range(limit + 1)]
     assert statuses == [status] * limit + [429]
     other_ip = TestClient(h.app, client=("10.0.0.2", 5000))

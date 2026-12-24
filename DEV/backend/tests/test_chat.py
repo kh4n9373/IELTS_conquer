@@ -7,8 +7,8 @@ from m3_helpers import StudentRef, make_class_with_students, publish_test
 from test_attempts import DUE, OPEN, enter, submit_with
 
 from conftest import Harness
-from npa_api.core.http import RateLimiter
 from npa_api.explain.llm import LlmError
+from npa_api.shared.api.http import RateLimiter
 
 HELLO = {"messages": [{"role": "user", "text": "Hi, what is IELTS?"}]}
 
@@ -210,9 +210,9 @@ def test_earlier_errors_win_over_the_lock(h: Harness, exam: Exam) -> None:
 @pytest.fixture
 def clock(h: Harness) -> Iterator[list[float]]:
     seconds = [0.0]
-    h.app.state.ctx.limiter = RateLimiter(clock=lambda: seconds[0])
+    h.app.state.guard.limiter = RateLimiter(clock=lambda: seconds[0])
     yield seconds
-    h.app.state.ctx.limiter = None
+    h.app.state.guard.limiter = None
 
 
 def chat_statuses(h: Harness, cookie: str | None, times: int) -> list[int]:

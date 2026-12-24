@@ -4,19 +4,10 @@ from uuid import UUID
 
 from fastapi import APIRouter
 
-from ..core.http import (
-    Body,
-    Ctx,
-    CtxDep,
-    EmailField,
-    GuardedRoute,
-    HttpError,
-    IdentityDep,
-    NameField,
-    access,
-    not_found,
-)
+from ..core.http import Ctx, CtxDep
 from ..core.security import hash_password
+from ..shared.api.http import GuardedRoute, HttpError, IdentityDep, access, not_found
+from ..shared.application.fields import Body, EmailField, NameField
 from ..shared.domain.identity import Identity, Role
 from ..shared.infrastructure.db import domain_errors, with_identity, write_audit
 from .auth import ACTIVATION_TTL, send_password_link

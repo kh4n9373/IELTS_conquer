@@ -2,7 +2,9 @@ from typing import Any, Literal
 
 from fastapi import APIRouter
 
-from ..core.http import Body, CtxDep, GuardedRoute, IdentityDep, access
+from ..core.http import CtxDep
+from ..shared.api.http import GuardedRoute, IdentityDep, access
+from ..shared.application.fields import Body
 from ..shared.domain.identity import Role
 from ..shared.infrastructure.db import Conn, with_identity
 

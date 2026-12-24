@@ -8,12 +8,13 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
 from pydantic import AfterValidator, Field
 
-from ...core.http import GuardedRoute, IdentityDep, access, storable
+from ...shared.api.http import GuardedRoute, IdentityDep, access
+from ...shared.application.fields import CamelBody
 from ...shared.domain.identity import Role
+from ...shared.domain.text import storable
 from ..application.attempts import AttemptQueries, ClaimAttempt, SaveAnswers, StartAttempt, SubmitAttempt
 from ..application.ports import Answer
 from ..application.settling import SettleAttempts
-from .assignments import CamelBody
 
 router = APIRouter(route_class=GuardedRoute)
 STUDENT: tuple[Role, ...] = ("student",)

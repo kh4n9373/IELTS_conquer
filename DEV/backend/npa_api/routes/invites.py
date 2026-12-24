@@ -5,20 +5,10 @@ from uuid import UUID
 from fastapi import APIRouter
 from pydantic import Field
 
-from ..core.http import (
-    Body,
-    CtxDep,
-    EmailField,
-    GuardedRoute,
-    HttpError,
-    IdentityDep,
-    InviteCode,
-    NameField,
-    PasswordField,
-    access,
-    not_found,
-)
+from ..core.http import CtxDep
 from ..core.security import hash_password, new_invite_code
+from ..shared.api.http import GuardedRoute, HttpError, IdentityDep, access, not_found
+from ..shared.application.fields import Body, EmailField, InviteCode, NameField, PasswordField
 from ..shared.domain.identity import Role
 from ..shared.infrastructure.db import domain_errors, with_identity, write_audit
 from .classes import lock_active_class

@@ -1,17 +1,15 @@
-"""Private object storage. Objects are never public; browsers get short-lived signed URLs."""
+"""The S3-compatible file store and its settings."""
 
+import os
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any
+
+from ..application.files import FileStore
 
 if TYPE_CHECKING:
     from mypy_boto3_s3.client import S3Client
 
-
-class FileStore(Protocol):
-    def put(self, key: str, path: Path) -> None: ...
-    def get(self, key: str, path: Path) -> None: ...
-    def delete(self, key: str) -> None: ...
-    def signed_url(self, key: str, seconds: int) -> str: ...
+S3_NAMES = ("S3_ENDPOINT", "S3_PUBLIC_ENDPOINT", "S3_BUCKET", "S3_ACCESS_KEY", "S3_SECRET_KEY")
 
 
 class S3FileStore:
@@ -58,3 +56,18 @@ class S3FileStore:
             "ResponseContentDisposition": "inline",
         }
         return self._signer.generate_presigned_url("get_object", Params=params, ExpiresIn=seconds)
+
+
+def create_store() -> FileStore | None:
+    """Storage is optional: without all five settings the API starts and uploads return 503."""
+    values = [os.environ.get(name, "") for name in S3_NAMES]
+    if not all(values):
+        return None
+    endpoint, public_endpoint, bucket, access_key, secret_key = values
+    return S3FileStore(
+        endpoint=endpoint,
+        public_endpoint=public_endpoint,
+        bucket=bucket,
+        access_key=access_key,
+        secret_key=secret_key,
+    )

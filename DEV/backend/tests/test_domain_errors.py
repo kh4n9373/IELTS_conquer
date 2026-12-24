@@ -5,7 +5,8 @@ from fastapi import APIRouter
 from fastapi.testclient import TestClient
 
 from conftest import Harness
-from npa_api.core.http import CtxDep, GuardedRoute, access
+from npa_api.core.http import CtxDep
+from npa_api.shared.api.http import GuardedRoute, access
 from npa_api.shared.domain.errors import DomainError
 from npa_api.shared.infrastructure.db import domain_errors
 

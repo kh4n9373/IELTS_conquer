@@ -39,7 +39,6 @@ LEGACY = {
     "core/http.py",
     "core/mailer.py",
     "core/security.py",
-    "core/storage.py",
     "exams/image.py",
     "exams/key_import.py",
     "exams/keys.py",
@@ -69,11 +68,7 @@ LEGACY = {
     "routes/tests.py",
 }
 # (new module, old module it still needs), both as paths, e.g. ("delivery/api/routes.py", "core/http.py").
-LEGACY_IMPORTS: set[tuple[str, str]] = {
-    ("delivery/api/assignments.py", "core/http.py"),
-    ("delivery/api/attempts.py", "core/http.py"),
-    ("review/api/review.py", "core/http.py"),
-}
+LEGACY_IMPORTS: set[tuple[str, str]] = set()
 
 
 def module_name(path: str) -> str:
