@@ -27,8 +27,8 @@ from test_files_contract import (  # noqa: F401  # `storage` watches every test 
 from test_ocr_worker import Clock, FakeProvider
 
 from conftest import Harness, Result
-from npa_api.ocr.provider import OcrLine, OcrPage
-from npa_api.ocr.worker import run_once
+from npa_api.authoring.domain.ocr import OcrLine, OcrPage
+from npa_api.worker import run_once
 
 WORDS: Json = {"questionType": "short_answer", "wordLimit": 2, "prompt": "Name it"}
 # No question 11: a file may name one that does not exist.

@@ -19,8 +19,9 @@ DEV/
       app.py                builds the FastAPI app
       server.py, cli.py     run the API, migrate, create an admin
       bootstrap.py          connects use cases to the database and to each other
+      worker.py             `npa-worker`: runs OCR and explanation jobs in the background
       shared/               request guard, input types, identity, errors, clock, database and file storage
-      authoring/            tests, questions, files, JSON import and answer key, in 4 layers (OCR being moved)
+      authoring/            tests, questions, files, JSON import, answer key and OCR, in 4 layers
       delivery/             assignments and attempts, in 4 layers: domain, application, infrastructure, api
       review/               results, comments, causes and statistics, in the same 4 layers
       tutoring/             AI explanations (being moved)

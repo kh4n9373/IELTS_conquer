@@ -39,10 +39,6 @@ LEGACY = {
     "explain/batch.py",
     "explain/llm.py",
     "explain/worker.py",
-    "ocr/gemini.py",
-    "ocr/paddle.py",
-    "ocr/provider.py",
-    "ocr/worker.py",
     "routes/chatbot.py",
 }
 # (new module, old module it still needs), both as paths, e.g. ("delivery/api/routes.py", "core/http.py").

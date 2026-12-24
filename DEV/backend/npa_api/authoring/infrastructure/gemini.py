@@ -5,24 +5,19 @@ pass the same `StructureBody` validation as a teacher's own save. Answers are ne
 """
 
 import json
-from collections.abc import Callable
 from typing import Any
 
 import httpx
 from pydantic import ValidationError
 
-from ..authoring.application.structure import StructureBody
-from ..shared.domain.question_types import QUESTION_TYPES
-from .provider import OcrError
+from ...shared.domain.question_types import QUESTION_TYPES
+from ...shared.infrastructure.gemini import DEFAULT_MODEL, URL
+from ..application.structure import StructureBody
+from ..domain.ocr import OcrError, Rows
 
-DEFAULT_MODEL = "gemini-2.5-flash"
-URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 MAX_INPUT_CHARS = 400_000
 MAX_REPLY_BYTES = 2_000_000
 TIMEOUT_SECONDS = 240
-
-Rows = list[tuple[int, str]]
-Parser = Callable[[Rows], StructureBody]
 
 _TEXT = {"type": "string"}
 _PAGES = {"type": "array", "items": {"type": "integer"}}

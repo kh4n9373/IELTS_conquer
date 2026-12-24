@@ -10,9 +10,9 @@ import pytest
 from test_ocr_provider import Handler, done, pdf, provider, served
 from test_pdf_parse import gemini_reply
 
-from npa_api.ocr import paddle
-from npa_api.ocr.gemini import MAX_INPUT_CHARS, MAX_REPLY_BYTES, GeminiParser
-from npa_api.ocr.provider import OcrError
+from npa_api.authoring.domain.ocr import OcrError
+from npa_api.authoring.infrastructure import paddle
+from npa_api.authoring.infrastructure.gemini import MAX_INPUT_CHARS, MAX_REPLY_BYTES, GeminiParser
 
 
 def refused(error: Exception) -> Handler:

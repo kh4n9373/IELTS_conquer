@@ -14,9 +14,9 @@ from test_ocr_worker import Clock, FakeProvider
 
 from conftest import Harness
 from npa_api.authoring.domain.key_import import KeyLine, parse_key_lines
-from npa_api.ocr.paddle import parse_jsonl
-from npa_api.ocr.provider import OcrLine, OcrPage
-from npa_api.ocr.worker import run_once
+from npa_api.authoring.domain.ocr import OcrLine, OcrPage
+from npa_api.authoring.infrastructure.paddle import parse_jsonl
+from npa_api.worker import run_once
 
 LEAK = "tests/invented-storage-key.pdf"
 
@@ -407,7 +407,7 @@ def test_store_result_locks_the_test_row_first(h: Harness, t: dict[str, Any]) ->
 
     from contextlib import contextmanager
 
-    from npa_api.ocr import worker
+    from npa_api import worker
 
     real = worker.with_identity
 

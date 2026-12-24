@@ -17,7 +17,8 @@ from test_ocr_worker import Clock, FakeProvider
 from test_schema_import import example
 
 from conftest import Harness, Result
-from npa_api.ocr.worker import StructureBody, run_once
+from npa_api.authoring.application.structure import StructureBody
+from npa_api.worker import run_once
 
 Json = dict[str, Any]
 SENT = "select action, before, after from audit_log where entity_id = %s order by created_at, id"

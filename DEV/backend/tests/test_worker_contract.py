@@ -27,12 +27,13 @@ from test_explain_db import call, typed_test
 from test_ocr_worker import Clock
 
 from conftest import Harness
+from npa_api import worker
+from npa_api.authoring.application.ocr_ports import OcrJobExpired, OcrStatus
 from npa_api.authoring.application.structure import StructureBody
 from npa_api.authoring.domain.key_import import KeyLine
+from npa_api.authoring.domain.ocr import OcrError, OcrLine, OcrPage
 from npa_api.explain import worker as explain
 from npa_api.explain.llm import LlmError
-from npa_api.ocr import worker
-from npa_api.ocr.provider import OcrError, OcrJobExpired, OcrLine, OcrPage, OcrStatus
 from npa_api.testing import url_for
 
 SECRET = "https://result.example.test/x?signature=sig-value invented-text"

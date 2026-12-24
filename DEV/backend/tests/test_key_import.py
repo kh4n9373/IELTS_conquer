@@ -10,8 +10,8 @@ from test_ocr_worker import Clock, FakeProvider
 from conftest import Harness
 from npa_api.authoring.domain.answer_key import parse_pasted_key
 from npa_api.authoring.domain.key_import import KeyDraft, KeyLine, fits_question, parse_key_lines
-from npa_api.ocr.provider import OcrLine, OcrPage
-from npa_api.ocr.worker import run_once
+from npa_api.authoring.domain.ocr import OcrLine, OcrPage
+from npa_api.worker import run_once
 
 BBOX = (1.0, 2.0, 3.0, 4.0)
 
