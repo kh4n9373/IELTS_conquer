@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Link, useBlocker, useParams, useSearchParams } from 'react-router';
 import { ErrorAlert, Icon, Loading, PageHead, useConfirm, type ConfirmRequest } from '../../components/ui';
+import { ApiError } from '../../lib/api';
 import { CAUSES, examApi, pollExplanations, type Cause, type ReviewItem, type TeacherReviewView } from '../../lib/exam-api';
 import { useI18n } from '../../lib/i18n';
 import { ReviewList } from '../exam/review-list';
@@ -11,7 +12,12 @@ const MAX_COMMENT = 2000;
 
 type Status = 'saving' | 'saved' | 'saveFailed' | 'deleting' | 'deleteFailed';
 /** A cause just picked, or null to clear it, and how its save went. Gone once a new cause is saved. */
-type CausePick = { cause: Cause | null; state: 'saving' | 'cleared' | 'failed' };
+type CausePick = {
+  cause: Cause | null;
+  state: 'saving' | 'cleared' | 'failed';
+  /** When the server's answer was lost: whether it saved is unknown until a later read. */
+  lostAt?: number;
+};
 
 const put = <T,>(n: number, value: T | undefined) => ({ [n]: _old, ...rest }: Record<number, T>): Record<number, T> =>
   value === undefined ? rest : { ...rest, [n]: value };
@@ -41,7 +47,8 @@ function Grade({ attemptId }: { attemptId: string }) {
     const loading = client.isFetching({ queryKey }) > 0;
     await client.cancelQueries({ queryKey }); // an older answer must not land on top of this one
     client.setQueryData<TeacherReviewView>(queryKey, (old) =>
-      old && 'items' in old ? { ...old, items: old.items.map((i) => (i.number === n ? { ...i, ...change } : i)) } : old);
+      old && 'items' in old ? { ...old, items: old.items.map((i) => (i.number === n ? { ...i, ...change } : i)) } : old,
+      { updatedAt: client.getQueryState(queryKey)?.dataUpdatedAt }); // stays the time of the last real read
     if (loading) reload(); // another question may be waiting for the answer just dropped
   };
   // The change may have reached the server even when its answer did not: show what the student really sees.
@@ -78,8 +85,9 @@ function Grade({ attemptId }: { attemptId: string }) {
       await show(n, { cause });
       setPick(n, cause ? undefined : { cause, state: 'cleared' });
     },
-    onError: (_error, { n, cause }) => {
-      setPick(n, { cause, state: 'failed' });
+    onError: (error, { n, cause }) => {
+      const refused = error instanceof ApiError && error.status < 500; // a gateway can fail after the server saved
+      setPick(n, { cause, state: 'failed', ...(refused ? {} : { lostAt: Date.now() }) });
       reload();
     },
   });
@@ -92,12 +100,14 @@ function Grade({ attemptId }: { attemptId: string }) {
   const unsaved = items.some((i) => i.number in drafts && drafts[i.number] !== (i.comment?.text ?? ''));
   const commenting = Object.values(statuses).some((s) => s === 'saving' || s === 'deleting');
   const busy = commenting || Object.values(picks).some((p) => p.state === 'saving');
-  const failed = items.some((i) => (i.comment && statuses[i.number] === 'deleteFailed') || pickFailed(i, picks[i.number]));
+  const failures = items.map((i) => pickFailure(i, picks[i.number], review.dataUpdatedAt));
+  const failed = failures.includes('failed') || items.some((i) => i.comment && statuses[i.number] === 'deleteFailed');
   const atRisk = unsaved || busy;
   // Read again while the question is open: a save can end, well or badly, before the teacher answers.
   const [leaveTitle, leaveBody]: [string, string] = unsaved || commenting ? [t.grade.leaveTitle, busy ? t.grade.leaveBusy : t.grade.leaveBody]
     : busy ? [t.grade.leaveBusyTitle, t.grade.leaveBusy]
       : failed ? [t.grade.leaveFailedTitle, t.grade.leaveFailed]
+        : failures.includes('unsure') ? [t.grade.leaveUnsureTitle, t.grade.leaveUnsure]
         : [t.grade.leaveSavedTitle, t.grade.leaveSaved];
   const blocker = useBlocker(({ currentLocation, nextLocation }) => atRisk && currentLocation.pathname !== nextLocation.pathname);
   useEffect(() => {
@@ -158,7 +168,7 @@ function Grade({ attemptId }: { attemptId: string }) {
         editor={(item) => (
           <div className="fb-zone">
             {!item.correct && (
-              <CausePicker item={item} pick={picks[item.number]} onPick={(cause) => tag.mutate({ n: item.number, cause })} />
+              <CausePicker item={item} pick={picks[item.number]} readAt={review.dataUpdatedAt} onPick={(cause) => tag.mutate({ n: item.number, cause })} />
             )}
             <CommentBox
               item={item}
@@ -180,14 +190,18 @@ function Grade({ attemptId }: { attemptId: string }) {
 }
 
 /** An error whose change is there after all was only a lost answer. */
-const pickFailed = (item: ReviewItem, pick: CausePick | undefined) => pick?.state === 'failed' && pick.cause !== item.cause;
+const pickFailure = (item: ReviewItem, pick: CausePick | undefined, readAt: number) => {
+  if (pick?.state !== 'failed' || pick.cause === item.cause) return undefined;
+  return pick.lostAt !== undefined && readAt <= pick.lostAt ? 'unsure' : 'failed';
+};
 
-function CausePicker({ item, pick, onPick }: { item: ReviewItem; pick: CausePick | undefined; onPick: (cause: Cause | null) => void }) {
+function CausePicker({ item, pick, readAt, onPick }: { item: ReviewItem; pick: CausePick | undefined; readAt: number; onPick: (cause: Cause | null) => void }) {
   const { t } = useI18n();
   const g = t.grade;
   const n = item.number;
   const group = useRef<HTMLDivElement>(null);
   const saving = pick?.state === 'saving';
+  const failure = pickFailure(item, pick, readAt);
   const cause = saving ? pick.cause : item.cause;
   const [focused, setFocused] = useState<Cause>();
   const stop = focused ?? cause ?? CAUSES[0]; // one Tab stop; the arrows move inside the group without saving
@@ -209,8 +223,8 @@ function CausePicker({ item, pick, onPick }: { item: ReviewItem; pick: CausePick
           ) : pick?.state === 'cleared' ? <span className="fb-ok" role="status"><Icon name="check" size={16} />{g.causeCleared}</span>
             : <span className="muted">{g.causeHint}</span>}
       </div>
-      {pickFailed(item, pick) && (
-        <p className="alert" role="alert"><Icon name="close" /><span>{item.cause ? g.causeFailed(t.causes[item.cause]) : g.causeFailedNone}</span></p>
+      {failure && (
+        <p className="alert" role="alert"><Icon name="close" /><span>{failure === 'unsure' ? g.causeUnsure : item.cause ? g.causeFailed(t.causes[item.cause]) : g.causeFailedNone}</span></p>
       )}
       <div className="fb-causes" role="radiogroup" aria-labelledby={`cause-${n}`} ref={group} onBlur={() => setFocused(undefined)}>
         {CAUSES.map((c, i) => (
