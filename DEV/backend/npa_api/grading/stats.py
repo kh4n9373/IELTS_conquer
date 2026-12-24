@@ -9,8 +9,8 @@ from datetime import datetime
 from statistics import median
 from typing import Any, Literal, get_args
 
-from ..exams.types import QUESTION_GROUPS
-from ..explain.batch import canon, choices, key_values, lettered
+from ..shared.domain.answers import canon, choices, key_values, lettered
+from ..shared.domain.question_types import QUESTION_GROUPS
 
 TRAP_MIN = 2  # a wrong pick shared by at least this many students
 TRAP_SHARE = 0.2  # and by at least this share of the graded students

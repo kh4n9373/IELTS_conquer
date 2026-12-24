@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
-from ..explain.batch import chosen_reason, marked_choices
+from ..shared.domain.answers import chosen_reason, marked_choices
 
 
 @dataclass(frozen=True)

@@ -6,7 +6,7 @@ from m3_helpers import make_class_with_students
 from test_attempts import enter, item, save, submit_with
 
 from conftest import Harness
-from npa_api.grading.rules import GradableQuestion, grade
+from npa_api.grading.domain.rules import GradableQuestion, grade
 
 QUESTIONS: list[dict[str, Any]] = [
     {

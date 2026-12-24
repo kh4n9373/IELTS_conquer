@@ -5,7 +5,7 @@ import pytest
 
 from conftest import Harness
 from npa_api.exams.readiness import readiness
-from npa_api.exams.types import QUESTION_GROUPS
+from npa_api.shared.domain.question_types import QUESTION_GROUPS
 
 
 @pytest.fixture(scope="module")

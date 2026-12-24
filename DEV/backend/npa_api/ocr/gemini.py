@@ -12,7 +12,7 @@ import httpx
 from pydantic import ValidationError
 
 from ..exams.structure import StructureBody
-from ..exams.types import QUESTION_TYPES
+from ..shared.domain.question_types import QUESTION_TYPES
 from .provider import OcrError
 
 DEFAULT_MODEL = "gemini-2.5-flash"

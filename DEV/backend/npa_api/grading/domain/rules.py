@@ -1,18 +1,12 @@
-import re
-import unicodedata
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
-RuleSet = Literal["standard-1", "pilot-1"]
+from ...shared.domain.answers import RuleSet, canonical, normalize
+
 Reason = Literal["correct", "wrong", "blank", "over_word_limit"]
 
-_TRAILING = ".,;:!?"
 _ARTICLES = ("the ", "a ", "an ")
-_FORMS = {
-    "tfng": {"t": "true", "f": "false"},
-    "ynng": {"y": "yes", "n": "no"},
-}
 
 
 @dataclass(frozen=True)
@@ -32,24 +26,8 @@ class Mark:
     reason: Reason
 
 
-def normalize(text: str) -> str:
-    s = " ".join(unicodedata.normalize("NFC", text).split())
-    return s.rstrip(_TRAILING + " ").casefold()
-
-
-def canonical(q: GradableQuestion, text: str, rules: RuleSet) -> str:
-    s = normalize(text)
-    if q.question_type == "multiple_choice_multi":
-        # "C, A" and "a,c" are the same pick: an unordered set of option letters.
-        return ",".join(sorted(set(re.findall(r"[a-z]", s))))
-    forms = dict(_FORMS.get(q.question_type, {}))
-    if rules == "pilot-1" and q.question_type in _FORMS:
-        forms["ng"] = "not given"
-    return forms.get(s, s)
-
-
 def _accepted(q: GradableQuestion, rules: RuleSet) -> set[str]:
-    return {canonical(q, a, rules) for a in q.accepted}
+    return {canonical(q.question_type, a, rules) for a in q.accepted}
 
 
 def _strip_article(s: str) -> str:
@@ -65,7 +43,7 @@ def _given(answers: Mapping[int, str], number: int) -> str | None:
 
 
 def _grade_single(q: GradableQuestion, given: str, rules: RuleSet) -> Mark:
-    s = canonical(q, given, rules)
+    s = canonical(q.question_type, given, rules)
     if q.word_limit is not None and len(s.split()) > q.word_limit:
         return Mark(q.number, given, False, "over_word_limit")
     accepted = _accepted(q, rules)
@@ -74,7 +52,7 @@ def _grade_single(q: GradableQuestion, given: str, rules: RuleSet) -> Mark:
 
 
 def _over_limit(q: GradableQuestion, given: str, rules: RuleSet) -> bool:
-    return q.word_limit is not None and len(canonical(q, given, rules).split()) > q.word_limit
+    return q.word_limit is not None and len(canonical(q.question_type, given, rules).split()) > q.word_limit
 
 
 def _grade_group(
@@ -85,7 +63,7 @@ def _grade_group(
     for q in sorted(group, key=lambda x: x.number):
         g = _given(answers, q.number)
         if g is not None and not _over_limit(q, g, rules):
-            owners.setdefault(canonical(q, g, rules), q.number)
+            owners.setdefault(canonical(q.question_type, g, rules), q.number)
     slots = {q.number: _accepted(q, rules) for q in group}
     taken: dict[int, str] = {}  # slot -> input
 
@@ -109,7 +87,8 @@ def _grade_group(
         elif _over_limit(q, g, rules):
             marks[q.number] = Mark(q.number, g, False, "over_word_limit")
         else:
-            ok = owners[canonical(q, g, rules)] == q.number and canonical(q, g, rules) in scored
+            pick = canonical(q.question_type, g, rules)
+            ok = owners[pick] == q.number and pick in scored
             marks[q.number] = Mark(q.number, g, ok, "correct" if ok else "wrong")
     return marks
 

@@ -8,38 +8,31 @@ from typing import Any, Literal
 from uuid import UUID
 
 from ..core.http import Ctx
-from .band import BAND_TABLE_VERSION, band_for
-from .rules import GradableQuestion, grade
+from .domain.rules import GradableQuestion
+from .domain.run import AnswerSheet, GradingRun, grade_attempt
 
 log = logging.getLogger("npa.grading")
 GRACE_SECONDS = 30
 SWEEP_SECONDS = 5
 
 
-def grade_attempt(data: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    """The run and its items for one attempt. `data` has the shape of app.attempt_lock_for_grading."""
-    if data["keyVersionId"] is None:
-        raise RuntimeError("no approved key")
-    questions = [
-        GradableQuestion(q["number"], q["type"], q["wordLimit"], q["group"], tuple(q["accepted"]))
-        for q in data["questions"]
-    ]
-    given = {a["number"]: a["value"] for a in data["answers"] if a["value"] is not None}
-    marks = grade(questions, given, data["rules"])
-    accepted = {q.number: list(q.accepted) for q in questions}
-    correct = sum(m.correct for m in marks)
-    total = len(marks)
-    band = band_for(correct, total, data["testType"])
-    run = {
-        "keyVersionId": data["keyVersionId"],
-        "rulesVersion": data["rules"],
-        "testType": data["testType"],
-        "correct": correct,
-        "total": total,
-        "percent": round(correct * 100 / total, 2) if total else 0,
-        "band": band,
-        "bandTableVersion": BAND_TABLE_VERSION if band else None,
-    }
+def sheet_of(data: dict[str, Any]) -> AnswerSheet:
+    """`data` has the shape of app.attempt_lock_for_grading."""
+    return AnswerSheet(
+        key_version_id=data["keyVersionId"],
+        rules=data["rules"],
+        test_type=data["testType"],
+        questions=[
+            GradableQuestion(q["number"], q["type"], q["wordLimit"], q["group"], tuple(q["accepted"]))
+            for q in data["questions"]
+        ],
+        answers={a["number"]: a["value"] for a in data["answers"] if a["value"] is not None},
+    )
+
+
+def run_json(sheet: AnswerSheet, run: GradingRun) -> tuple[str, str]:
+    """The run and its items as the JSON that app.attempt_store_grade and _regrade take."""
+    accepted = {q.number: q.accepted for q in sheet.questions}
     items = [
         {
             "number": m.number,
@@ -48,9 +41,19 @@ def grade_attempt(data: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, 
             "reason": m.reason,
             "accepted": accepted[m.number],
         }
-        for m in marks
+        for m in run.marks
     ]
-    return run, items
+    head = {
+        "keyVersionId": run.key_version_id,
+        "rulesVersion": run.rules,
+        "testType": run.test_type,
+        "correct": run.correct,
+        "total": run.total,
+        "percent": run.percent,
+        "band": run.band,
+        "bandTableVersion": run.band_table_version,
+    }
+    return json.dumps(head), json.dumps(items)
 
 
 def settle_attempt(ctx: Ctx, attempt_id: UUID, *, source: Literal["student", "auto"]) -> bool:
@@ -69,15 +72,16 @@ def settle_attempt(ctx: Ctx, attempt_id: UUID, *, source: Literal["student", "au
             deadline = datetime.fromisoformat(data["deadlineAt"])
             if now <= deadline + timedelta(seconds=GRACE_SECONDS):
                 return False
-        run, items = grade_attempt(data)
+        sheet = sheet_of(data)
+        run, items = run_json(sheet, grade_attempt(sheet))
         conn.execute(
             "select app.attempt_store_grade(%s, %s, %s, %s::jsonb, %s::jsonb)",
             (
                 attempt_id,
                 "submitted" if source == "student" else "auto_submitted",
                 now,
-                json.dumps(run),
-                json.dumps(items),
+                run,
+                items,
             ),
         )
     return True

@@ -5,7 +5,8 @@ import re
 import pytest
 from test_pilot_key import TABLE, VARIANT_QUESTION, cells
 
-from npa_api.grading.rules import GradableQuestion, grade, normalize
+from npa_api.grading.domain.rules import GradableQuestion, grade
+from npa_api.shared.domain.answers import normalize
 
 TFNG_LABEL = "True/False/Not Given"
 LIMITS = {"Tối đa 2 từ": 2, "1 từ": 1}

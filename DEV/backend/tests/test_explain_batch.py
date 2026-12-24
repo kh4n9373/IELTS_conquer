@@ -6,11 +6,10 @@ from npa_api.explain.batch import (
     Item,
     batches,
     build_prompt,
-    chosen_reason,
     content_hash,
-    marked_choices,
     parse_reply,
 )
+from npa_api.shared.domain.answers import chosen_reason, marked_choices
 
 
 def item(number: int, passage: str = "P", **kw: object) -> Item:
