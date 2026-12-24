@@ -39,13 +39,11 @@ LEGACY = {
     "explain/batch.py",
     "explain/llm.py",
     "explain/worker.py",
-    "grading/regrade.py",
     "ocr/gemini.py",
     "ocr/paddle.py",
     "ocr/provider.py",
     "ocr/worker.py",
     "routes/chatbot.py",
-    "routes/test_keys.py",
 }
 # (new module, old module it still needs), both as paths, e.g. ("delivery/api/routes.py", "core/http.py").
 LEGACY_IMPORTS: set[tuple[str, str]] = set()

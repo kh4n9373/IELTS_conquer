@@ -8,8 +8,9 @@ from fastapi import APIRouter, Depends, Request
 from pydantic import Field, model_validator
 
 from ...shared.api.http import GuardedRoute, HttpError, IdentityDep, access
-from ...shared.application.fields import Body
+from ...shared.application.fields import Body, CamelBody
 from ..application.answer_keys import ImportKey, KeyQueries, ReviewAnswers, ScanKey, TypeAnswers
+from ..application.key_corrections import CorrectAnswerKey, CorrectionHistory
 from ..domain.answer_key import normalize_answers, parse_pasted_key
 from .tests import TEACHER
 
@@ -24,6 +25,8 @@ class KeyUseCases:
     import_file: ImportKey
     scan: ScanKey
     queries: KeyQueries
+    correct: CorrectAnswerKey
+    history: CorrectionHistory
 
 
 def get_use_cases(request: Request) -> KeyUseCases:
@@ -56,6 +59,11 @@ class TypedBody(Body):
 class ReviewBody(Body):
     """Each number comes with the answers the teacher saw, so a changed row is never approved."""
 
+    items: KeyItems
+
+
+class CorrectionBody(CamelBody):
+    base_version: Annotated[int, Field(ge=1)]
     items: KeyItems
 
 
@@ -104,3 +112,15 @@ def import_key(id: UUID, use: UseCases, identity: IdentityDep) -> Any:
 @access(TEACHER)
 def scan_key(id: UUID, use: UseCases, identity: IdentityDep) -> Any:
     return use.scan(identity, id)
+
+
+@router.post("/api/tests/{id}/key/corrections")
+@access(TEACHER)
+def correct_key(id: UUID, body: CorrectionBody, use: UseCases, identity: IdentityDep) -> Any:
+    return use.correct(identity, id, body.base_version, typed_answers(body.items))
+
+
+@router.get("/api/tests/{id}/key/history")
+@access(TEACHER)
+def get_key_history(id: UUID, use: UseCases, identity: IdentityDep) -> Any:
+    return use.history(identity, id)

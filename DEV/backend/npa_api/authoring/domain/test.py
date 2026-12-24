@@ -31,6 +31,11 @@ class Test:
         if self.authoring != "manual":
             raise DomainError("not_manual")
 
+    def require_correctable(self) -> None:
+        """A draft's key is typed, not corrected. An archived test can still be corrected."""
+        if self.status == "draft":
+            raise DomainError("test_not_published")
+
     def require_published(self) -> None:
         if self.status != "published":
             raise DomainError("test_not_published")

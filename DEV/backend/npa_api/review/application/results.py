@@ -6,7 +6,7 @@ from typing import Any
 from uuid import UUID
 
 from ...delivery.domain.attempt import grace_cutoff
-from ...delivery.domain.release import expected_at, facts_of, is_released
+from ...delivery.domain.release import ReleaseFacts, expected_at, is_released
 from ...shared.domain.answers import chosen_reason, marked_choices
 from ...shared.domain.clock import Clock
 from ...shared.domain.errors import DomainError
@@ -31,16 +31,16 @@ class ResultQueries:
     settle_if_due: SettleIfDue
 
     def result(self, identity: Identity, attempt_id: UUID) -> Row:
-        row, released, visible = self._open(identity, attempt_id)
+        row, facts, released, visible = self._open(identity, attempt_id)
         if not visible:
-            return _pending(row, identity)
+            return _pending(row, facts, identity)
         return _result(row, released=released, feedback=self._feedback(attempt_id))
 
     def review(self, identity: Identity, attempt_id: UUID) -> Row:
         """Questions with explanations, comments and causes."""
-        row, released, visible = self._open(identity, attempt_id)
+        row, facts, released, visible = self._open(identity, attempt_id)
         if not visible:
-            return _pending(row, identity)
+            return _pending(row, facts, identity)
         with self.begin() as work:
             data = work.rows.review(attempt_id)
             last = data["lastJobAt"]
@@ -64,23 +64,24 @@ class ResultQueries:
         }
         return out if name is None else out | {"student": {"name": name}}
 
-    def _open(self, identity: Identity, attempt_id: UUID) -> tuple[Row, bool, bool]:
-        """The attempt, whether it is released, and whether the caller may see its marks."""
+    def _open(self, identity: Identity, attempt_id: UUID) -> tuple[Row, ReleaseFacts, bool, bool]:
+        """The attempt, its release facts, whether it is released and whether the caller may see its marks."""
         self._own(identity, attempt_id)  # ownership first: settling must not reveal anything to strangers
         self.settle_if_due(attempt_id)
-        row = self._own(identity, attempt_id)
-        released = is_released(facts_of(row), self.now())
-        return row, released, may_see(identity.role, graded=row["run"] is not None, released=released)
+        row, facts = self._own(identity, attempt_id)
+        released = is_released(facts, self.now())
+        return row, facts, released, may_see(identity.role, graded=row["run"] is not None, released=released)
 
-    def _own(self, identity: Identity, attempt_id: UUID) -> Row:
+    def _own(self, identity: Identity, attempt_id: UUID) -> tuple[Row, ReleaseFacts]:
         with self.begin() as work:
-            row = work.rows.result(attempt_id, grace_cutoff(self.now()))
-        if row is None:
+            found = work.rows.result(attempt_id, grace_cutoff(self.now()))
+        if found is None:
             raise DomainError("not_found")
+        row, facts = found
         owner = row["studentId"] if identity.role == "student" else row["teacherId"]
         if owner != str(identity.user_id):
             raise DomainError("not_found")
-        return row
+        return row, facts
 
     def _feedback(self, attempt_id: UUID) -> list[Row]:
         with self.begin() as work:
@@ -90,11 +91,11 @@ class ResultQueries:
 # Allowlists: a field that is not named here never reaches the client.
 
 
-def _pending(row: Row, identity: Identity) -> Row:
+def _pending(row: Row, facts: ReleaseFacts, identity: Identity) -> Row:
     return {
         "released": False,
         "status": shown_status(identity.role, row["status"]),
-        "expectedAt": expected_at(facts_of(row)).astimezone(UTC).isoformat(),
+        "expectedAt": expected_at(facts).astimezone(UTC).isoformat(),
         "testTitle": row["testTitle"],
         "submittedAt": _utc(row["finalizedAt"]) if row["finalizedAt"] else None,
     }

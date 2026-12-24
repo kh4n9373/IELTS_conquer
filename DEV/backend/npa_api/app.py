@@ -30,7 +30,7 @@ from .explain.llm import Chat
 from .identity.api import admin, auth, consent, profile
 from .identity.application.ports import GoogleVerifier, Mailer
 from .review.api import review
-from .routes import chatbot, test_keys
+from .routes import chatbot
 from .shared.api.http import DOMAIN_ERRORS, Access, Guard, GuardedRoute, HttpError, RateLimiter
 from .shared.application.files import FileStore
 from .shared.domain.clock import Clock
@@ -160,7 +160,6 @@ def build_app(
         tests,
         exam_import,
         answer_keys,
-        test_keys,
         files,
         delivery_assignments,
         delivery_attempts,

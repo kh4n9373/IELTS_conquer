@@ -12,6 +12,7 @@ from ...shared.application.audit import Audit
 from ...shared.domain.identity import Identity
 from ..domain.assignment import Assignment, Settings
 from ..domain.attempt import FinishedBy, OpenAttempt
+from ..domain.release import ReleaseFacts
 
 Row = dict[str, Any]
 
@@ -118,3 +119,18 @@ class SettlingWork(Protocol):
 
 
 BeginSettling = Callable[[], AbstractContextManager[SettlingWork]]
+
+
+class RegradeStore(Protocol):
+    """Inside the transaction that corrects the key of the test."""
+
+    def finished(self, test_id: UUID, version_id: UUID) -> list[tuple[UUID, AnswerSheet]]:
+        """The finished attempts of the test, to be graded with this key version."""
+        ...
+
+    def release_facts(self, attempt_ids: Sequence[UUID], cutoff: datetime) -> dict[UUID, ReleaseFacts]: ...
+
+    def store(self, attempt_id: UUID, sheet: AnswerSheet, run: GradingRun, *, released: bool) -> bool:
+        """Adds a run and keeps the old ones. Returns whether the score changed. `released`: the student
+        could already see the old score."""
+        ...
