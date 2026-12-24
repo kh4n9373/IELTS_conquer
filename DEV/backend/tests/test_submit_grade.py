@@ -10,6 +10,7 @@ from test_attempts import enter, item, save, submit_with
 
 from conftest import Harness
 from npa_api.grading import settle
+from npa_api.grading.domain import run as grading_run
 from npa_api.grading.settle import SweepThread, settle_attempt, sweep_once
 
 KEY = {1: ["alpha"], 2: ["beta"], 3: ["gamma"]}
@@ -199,16 +200,16 @@ def test_removed_student_saved_answers_still_graded(h: Harness, room: Room) -> N
 
 def test_failure_rolls_back_whole_settle(h: Harness, room: Room, monkeypatch: pytest.MonkeyPatch) -> None:
     _, attempt, _ = open_attempt(h, room, (1, "alpha"))
-    real = settle.grade
+    real = grading_run.grade
 
     def boom(*_: Any) -> Any:
         raise ValueError("boom")
 
-    monkeypatch.setattr(settle, "grade", boom)
+    monkeypatch.setattr(grading_run, "grade", boom)
     with h.later(days=2):
         assert sweep_once(ctx(h)) == 0
         assert status(h, attempt) == "in_progress" and runs(h, attempt) == []
-        monkeypatch.setattr(settle, "grade", real)  # "restart": a later sweep grades it
+        monkeypatch.setattr(grading_run, "grade", real)  # "restart": a later sweep grades it
         assert sweep_once(ctx(h)) == 1
     assert len(runs(h, attempt)) == 1
 
@@ -218,7 +219,7 @@ def test_one_failing_attempt_does_not_stop_sweep(
 ) -> None:
     _, a1, _ = open_attempt(h, room, (1, "alpha"))
     _, a2, _ = open_attempt(h, room, (1, "alpha"))
-    real, calls = settle.grade, []
+    real, calls = grading_run.grade, []
 
     def flaky(*args: Any) -> Any:
         calls.append(1)
@@ -226,7 +227,7 @@ def test_one_failing_attempt_does_not_stop_sweep(
             raise ValueError("boom")
         return real(*args)
 
-    monkeypatch.setattr(settle, "grade", flaky)
+    monkeypatch.setattr(grading_run, "grade", flaky)
     with h.later(days=2):
         assert sweep_once(ctx(h)) == 1
     assert sorted([status(h, a1), status(h, a2)]) == ["auto_submitted", "in_progress"]
@@ -265,7 +266,7 @@ def test_grading_failure_log_has_no_answer_values(
     def boom(*_: Any) -> Any:
         raise ValueError("secret-typed-value")
 
-    monkeypatch.setattr(settle, "grade", boom)
+    monkeypatch.setattr(grading_run, "grade", boom)
     with h.later(days=2), caplog.at_level("DEBUG"):
         sweep_once(ctx(h))
     assert attempt in caplog.text

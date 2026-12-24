@@ -20,6 +20,8 @@ LAYERS = {
 }
 # An AI failure must never reach an exam or a score.
 NO_TUTORING = {"grading", "authoring", "delivery", "review"}
+# Old exam and grading code, exempt from the layer rules but not from this one.
+OLD_NO_TUTORING = ("grading/", "exams/", "routes/assignments.py", "routes/attempts.py")
 # Wire everything together, so they import anything and no layer imports them.
 ENTRY_POINTS = {
     "app.py",
@@ -46,14 +48,11 @@ LEGACY = {
     "exams/regions.py",
     "exams/schema_v1.py",
     "exams/structure.py",
-    "exams/types.py",
     "explain/batch.py",
     "explain/llm.py",
     "explain/worker.py",
-    "grading/band.py",
     "grading/regrade.py",
     "grading/release.py",
-    "grading/rules.py",
     "grading/settle.py",
     "grading/stats.py",
     "ocr/gemini.py",
@@ -110,6 +109,10 @@ def violations(
     unused = set(legacy_imports)
     graph: dict[str, set[str]] = {}
     for path, source in sources.items():
+        if path in legacy and path.startswith(OLD_NO_TUTORING):
+            for name in sorted(set(imported(path, source))):
+                if f"{name}.".startswith(("npa_api.explain.", "npa_api.tutoring.")):
+                    found.append(f"{path}: imports the AI part ({name})")
         if path in legacy | ENTRY_POINTS or (path.endswith("__init__.py") and not source.strip()):
             continue
         here = place(module_name(path))
@@ -223,6 +226,19 @@ def test_exam_contexts_may_not_import_tutoring(context: str, source: str) -> Non
     assert violations({path: source}, set(), set()) == [
         f"{path}: {context} imports tutoring (npa_api.tutoring.domain.prompt)"
     ]
+
+
+@pytest.mark.parametrize("path", ["grading/stats.py", "exams/keys.py", "routes/attempts.py"])
+@pytest.mark.parametrize(
+    ("source", "name"),
+    [
+        ("from ..explain.batch import canon", "npa_api.explain.batch.canon"),
+        ("def late() -> None:\n    from .. import explain", "npa_api.explain"),
+        ("import npa_api.tutoring.domain.prompt", "npa_api.tutoring.domain.prompt"),
+    ],
+)
+def test_old_exam_code_may_not_import_the_ai_part(path: str, source: str, name: str) -> None:
+    assert violations({path: source}, {path}, set()) == [f"{path}: imports the AI part ({name})"]
 
 
 @pytest.mark.parametrize(

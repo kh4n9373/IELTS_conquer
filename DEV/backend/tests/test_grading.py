@@ -2,8 +2,9 @@ from collections.abc import Mapping, Sequence
 
 import pytest
 
-from npa_api.grading.band import band_for
-from npa_api.grading.rules import GradableQuestion, RuleSet, grade, normalize
+from npa_api.grading.domain.band import band_for
+from npa_api.grading.domain.rules import GradableQuestion, grade
+from npa_api.shared.domain.answers import RuleSet, normalize
 
 
 def mark(qtype, accepted, given, limit=None, rules: RuleSet = "standard-1"):

@@ -6,11 +6,13 @@ from typing import Any
 import pytest
 
 from npa_api.grading import settle
+from npa_api.grading.domain.run import grade_attempt
 
 
 def graded(data: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    run, items = settle.grade_attempt(data)
-    return json.loads(json.dumps(run)), json.loads(json.dumps(items))
+    sheet = settle.sheet_of(data)
+    run, items = settle.run_json(sheet, grade_attempt(sheet))
+    return json.loads(run), json.loads(items)
 
 
 def question(

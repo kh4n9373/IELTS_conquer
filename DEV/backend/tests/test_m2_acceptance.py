@@ -6,7 +6,7 @@ from typing import Any
 from fakes import make_pdf
 
 from conftest import Harness
-from npa_api.exams.types import QUESTION_GROUPS
+from npa_api.shared.domain.question_types import QUESTION_GROUPS
 
 # (passage pages, question pages, [(first, last, type, word limit)])
 PILOT: list[tuple[list[int], int, list[tuple[int, int, str, int | None]]]] = [

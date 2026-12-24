@@ -1,13 +1,13 @@
 """Grades finished attempts again after a key correction, and reads back what each correction changed."""
 
-import json
 from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID
 
 from ..shared.infrastructure.db import Conn
+from .domain.run import grade_attempt
 from .release import facts_of, is_released
-from .settle import GRACE_SECONDS, grade_attempt
+from .settle import GRACE_SECONDS, run_json, sheet_of
 
 
 def regrade_test(tx: Conn, plain: Conn, test_id: UUID, version_id: UUID, now: datetime) -> tuple[int, int]:
@@ -42,7 +42,7 @@ def regrade_test(tx: Conn, plain: Conn, test_id: UUID, version_id: UUID, now: da
     released = {f["row"]["attemptId"]: is_released(facts_of(f["row"]), now) for f in facts}
     changed = 0
     for a in attempts:
-        run, items = grade_attempt(
+        sheet = sheet_of(
             {
                 "keyVersionId": str(version_id),
                 "rules": test["grading_rules"],
@@ -51,9 +51,10 @@ def regrade_test(tx: Conn, plain: Conn, test_id: UUID, version_id: UUID, now: da
                 "answers": a["answers"],
             }
         )
+        run, items = run_json(sheet, grade_attempt(sheet))
         stored = tx.execute(
             "select app.attempt_store_regrade(%s, %s, %s::jsonb, %s::jsonb) as changed",
-            (a["id"], released[str(a["id"])], json.dumps(run), json.dumps(items)),
+            (a["id"], released[str(a["id"])], run, items),
         ).fetchone()
         assert stored is not None  # noqa: S101
         changed += stored["changed"]
