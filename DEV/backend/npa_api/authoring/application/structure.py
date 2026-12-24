@@ -1,0 +1,87 @@
+"""The one question schema. Teachers send it, the PDF parser returns it, and both write through here."""
+
+from typing import Annotated
+
+from pydantic import Field, field_validator, model_validator
+
+from ...shared.application.fields import Body, NameField, OptionField, PassageField, PromptField
+from ...shared.domain.question_types import QUESTION_GROUPS, QuestionType
+from ..domain.answer_key import normalize_answers
+
+MAX_SECTIONS = 10
+MAX_QUESTIONS = 200
+Minutes = Annotated[int, Field(ge=1, le=300)]
+Pages = Annotated[list[Annotated[int, Field(ge=1, le=5000)]], Field(max_length=50)]
+Units = Annotated[list[NameField], Field(max_length=50)]
+Number = Annotated[int, Field(ge=1, le=MAX_QUESTIONS)]
+
+
+class RangeBody(Body):
+    """PDF tests mapped by hand: a run of numbers sharing one type."""
+
+    from_: Annotated[int, Field(ge=1, le=MAX_QUESTIONS, alias="from")]
+    to: Number
+    questionType: QuestionType  # noqa: N815
+    wordLimit: Annotated[int, Field(ge=1, le=20)] | None = None  # noqa: N815
+    answerGroup: Number | None = None  # noqa: N815
+
+    @model_validator(mode="after")
+    def check(self) -> "RangeBody":
+        if self.from_ > self.to:
+            raise ValueError("invalid range")
+        if self.wordLimit is not None and QUESTION_GROUPS[self.questionType] != "completion":
+            raise ValueError("word limit applies to completion types only")
+        return self
+
+
+class QuestionBody(Body):
+    """One question. `answers` None leaves the key alone; [] clears this question's answer."""
+
+    number: Number
+    questionType: QuestionType  # noqa: N815
+    wordLimit: Annotated[int, Field(ge=1, le=20)] | None = None  # noqa: N815
+    prompt: PromptField = ""
+    options: Annotated[list[OptionField], Field(max_length=26)] = []
+    answerGroup: Number | None = None  # noqa: N815  # "choose two": graded together, either order
+    answers: Annotated[list[str], Field(max_length=20)] | None = None
+
+    @field_validator("answers")
+    @classmethod
+    def clean(cls, value: list[str] | None) -> list[str] | None:
+        return normalize_answers(value) if value else value
+
+
+class SectionBody(Body):
+    title: NameField
+    body: PassageField = ""
+    questions: Annotated[list[QuestionBody], Field(max_length=MAX_QUESTIONS)] = []
+    suggestedMinutes: Minutes | None = None  # noqa: N815
+    passagePages: Pages = []  # noqa: N815
+    questionPages: Pages = []  # noqa: N815
+    unitsPrimary: Units = []  # noqa: N815
+    unitsSecondary: Units = []  # noqa: N815
+    ranges: Annotated[list[RangeBody], Field(max_length=50)] = []
+
+
+class StructureBody(Body):
+    sections: Annotated[list[SectionBody], Field(max_length=MAX_SECTIONS)]
+
+    @model_validator(mode="after")
+    def unique_numbers(self) -> "StructureBody":
+        numbers = [n for _, n, *_ in self.rows()]
+        if len(numbers) != len(set(numbers)) or len(numbers) > MAX_QUESTIONS:
+            raise ValueError("repeated question number")
+        return self
+
+    def rows(self) -> list[tuple[int, int, str, int | None, int | None, str, list[str]]]:
+        """Every question as (section index, number, type, word limit, answer group, prompt, options)."""
+        return [
+            (i, n, r.questionType, r.wordLimit, r.answerGroup, "", [])
+            for i, s in enumerate(self.sections)
+            for r in s.ranges
+            for n in range(r.from_, r.to + 1)
+        ] + [
+            (i, q.number, q.questionType, q.wordLimit, q.answerGroup, q.prompt, q.options)
+            for i, s in enumerate(self.sections)
+            for q in s.questions
+        ]

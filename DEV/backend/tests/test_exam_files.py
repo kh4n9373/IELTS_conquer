@@ -15,8 +15,8 @@ from fakes import make_pdf
 from PIL import Image
 
 from conftest import Harness
+from npa_api.authoring.domain.readiness import readiness
 from npa_api.exams.pdf import PdfRejected, inspect_pdf
-from npa_api.exams.readiness import readiness
 from npa_api.routes import test_files
 
 MB = 1024 * 1024

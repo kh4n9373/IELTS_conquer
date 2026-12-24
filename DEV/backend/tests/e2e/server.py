@@ -98,7 +98,7 @@ try:
         asks for the real Gemini call (only when GEMINI_API_KEY is set for this test server)."""
         import httpx
 
-        from npa_api.exams.structure import StructureBody
+        from npa_api.authoring.application.structure import StructureBody
         from npa_api.ocr.gemini import GeminiParser
         from npa_api.ocr.worker import run_once
 

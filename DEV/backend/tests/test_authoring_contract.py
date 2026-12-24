@@ -56,6 +56,7 @@ def me(h: Harness) -> Teacher:
     noise = [{**CHOICE, "options": ["x", "y", "z"], "answers": ["C"]}, {**WORDS, "answers": ["noise"]}]
     noise.append({"number": 3, "questionType": "tfng", "prompt": "Third", "answers": ["TRUE"]})
     assert save(h, cookie, other, noise).status == 200
+    asset(h, other)
     return Teacher(teacher, cookie, h.login("au-b@test.local"), other)
 
 
@@ -551,6 +552,14 @@ def test_saving_the_structure_touches_the_latest_key_of_this_test_only(h: Harnes
     assert (items(h, tid, 1), items(h, me.other_test)) == (old, neighbour)
     assert {n: i["answers"] for n, i in items(h, tid, 2).items()} == {2: ["fern"]}
     assert len(get(h, me, me.other_test)["sections"][0]["questions"]) == 3
+
+
+def test_questions_are_compared_with_those_of_the_same_test(h: Harness, me: Teacher) -> None:
+    tid = ready(h, me)
+    newer = make(h, me.cookie)
+    assert save(h, me.cookie, newer, [CHOICE | {"options": ["x"]}, WORDS | {"wordLimit": 5}]).status == 200
+    assert save(h, me.cookie, tid, [CHOICE, WORDS]).status == 200
+    assert [i["reviewed"] for i in key(h, me, tid).values()] == [True, True]
 
 
 def test_a_typed_answer_counts_as_reviewed(h: Harness, me: Teacher) -> None:

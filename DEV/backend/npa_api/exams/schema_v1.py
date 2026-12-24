@@ -11,9 +11,9 @@ from typing import Annotated, Any, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError
 
+from ..authoring.domain.answer_key import MAX_ANSWER_LENGTH, MAX_ANSWERS
 from ..shared.domain.question_types import QUESTION_GROUPS
 from ..shared.domain.text import storable
-from .keys import MAX_ANSWER_LENGTH, MAX_ANSWERS
 
 SCHEMA_ID = "panxg-exam/v1"
 MAX_JSON_BYTES = 1_000_000

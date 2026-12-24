@@ -41,12 +41,9 @@ LEGACY = {
     "core/security.py",
     "exams/image.py",
     "exams/key_import.py",
-    "exams/keys.py",
     "exams/pdf.py",
-    "exams/readiness.py",
     "exams/regions.py",
     "exams/schema_v1.py",
-    "exams/structure.py",
     "explain/batch.py",
     "explain/llm.py",
     "explain/worker.py",
@@ -65,7 +62,6 @@ LEGACY = {
     "routes/test_files.py",
     "routes/test_import.py",
     "routes/test_keys.py",
-    "routes/tests.py",
 }
 # (new module, old module it still needs), both as paths, e.g. ("delivery/api/routes.py", "core/http.py").
 LEGACY_IMPORTS: set[tuple[str, str]] = set()

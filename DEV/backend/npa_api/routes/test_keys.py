@@ -4,18 +4,21 @@ from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import APIRouter
-from fastapi.responses import JSONResponse
 from pydantic import Field, model_validator
 
+from ..authoring.api.tests import TEACHER
+from ..authoring.application.tests import lock_draft, lock_test
+from ..authoring.domain.answer_key import normalize_answers, parse_pasted_key
+from ..authoring.infrastructure.answer_keys import PostgresAnswerKeys
+from ..authoring.infrastructure.test_rows import VISIBLE_JOB
+from ..authoring.infrastructure.tests import PostgresTests
 from ..core.http import CtxDep
 from ..exams.key_import import KeyLine, apply_drafts, parse_key_lines, pdf_lines
-from ..exams.keys import draft_version, normalize_answers, parse_pasted_key, upsert_items
 from ..exams.pdf import PdfRejected
 from ..grading.regrade import key_history, regrade_test
 from ..shared.api.http import GuardedRoute, HttpError, IdentityDep, access, not_found
 from ..shared.application.fields import Body
 from ..shared.infrastructure.db import Conn, with_identity, write_audit
-from .tests import TEACHER, TEST_COLUMNS, VISIBLE_JOB, blockers_of, lock_test, public
 
 router = APIRouter(route_class=GuardedRoute)
 
@@ -70,7 +73,7 @@ def question_numbers(tx: Conn, test_id: UUID) -> set[int]:
 
 
 def load_key(tx: Conn, test_id: UUID) -> dict[str, Any]:
-    version = draft_version(tx, test_id, create=False)
+    version = PostgresAnswerKeys(tx).latest_version(test_id)
     if version is None:
         return {"version": None, "approvedAt": None, "items": []}
     items = tx.execute(
@@ -78,9 +81,9 @@ def load_key(tx: Conn, test_id: UUID) -> dict[str, Any]:
                   reviewed_at is not null as reviewed, reviewed_at as "reviewedAt",
                   source_page as "sourcePage", source_bbox as "sourceBbox"
            from keys.answer_key_items where version_id = %s order by question_number""",
-        (version["id"],),
+        (version.id,),
     ).fetchall()
-    return {"version": version["version"], "approvedAt": version["approvedAt"], "items": items}
+    return {"version": version.version, "approvedAt": version.approved_at, "items": items}
 
 
 def key_scan_status(tx: Conn, test_id: UUID) -> dict[str, Any] | None:
@@ -133,12 +136,12 @@ def get_key(id: UUID, ctx: CtxDep, identity: IdentityDep) -> Any:
 def put_key_items(id: UUID, body: KeyItemsBody, ctx: CtxDep, identity: IdentityDep) -> Any:
     items = parse_items(body)
     with with_identity(ctx.pool, identity) as tx:
-        lock_test(tx, id, draft=True)
+        lock_draft(PostgresTests(tx), id)
         if not set(items) <= question_numbers(tx, id):
             raise INVALID
-        version = draft_version(tx, id, create=True)
+        version = PostgresAnswerKeys(tx).latest_version(id, create=True)
         assert version is not None  # noqa: S101
-        upsert_items(tx, version["id"], items, "manual")
+        PostgresAnswerKeys(tx).upsert(version.id, items, "manual")
         # Numbers and counts only: admins can read the audit log but must not see answers.
         write_audit(
             tx,
@@ -158,8 +161,8 @@ def review_key(id: UUID, body: ReviewBody, ctx: CtxDep, identity: IdentityDep) -
         raise INVALID
     numbers = sorted(seen)
     with with_identity(ctx.pool, identity) as tx:
-        lock_test(tx, id, draft=True)
-        version = draft_version(tx, id, create=False)
+        lock_draft(PostgresTests(tx), id)
+        version = PostgresAnswerKeys(tx).latest_version(id)
         if version is None:
             raise INVALID
         if scan_active(tx, id):
@@ -167,7 +170,7 @@ def review_key(id: UUID, body: ReviewBody, ctx: CtxDep, identity: IdentityDep) -
         rows = tx.execute(
             """select question_number, answers from keys.answer_key_items
                where version_id = %s and question_number = any(%s)""",
-            (version["id"], numbers),
+            (version.id, numbers),
         ).fetchall()
         stored = {r["question_number"]: r["answers"] for r in rows}
         if stored.keys() != seen.keys():
@@ -178,7 +181,7 @@ def review_key(id: UUID, body: ReviewBody, ctx: CtxDep, identity: IdentityDep) -
             """update keys.answer_key_items
                set reviewed_at = %s, reviewed_by = %s, flagged = false
                where version_id = %s and question_number = any(%s)""",
-            (ctx.now(), identity.user_id, version["id"], numbers),
+            (ctx.now(), identity.user_id, version.id, numbers),
         )
         write_audit(
             tx,
@@ -220,14 +223,14 @@ def read_key_lines(ctx: CtxDep, storage_key: str) -> list[KeyLine]:
 @access(TEACHER)
 def import_key(id: UUID, ctx: CtxDep, identity: IdentityDep) -> Any:
     with with_identity(ctx.pool, identity) as tx:
-        lock_test(tx, id, draft=True)
+        lock_draft(PostgresTests(tx), id)
         asset = key_source(tx, id)
         if asset["has_text_layer"] is not True:
             raise HttpError(409, "key_no_text_layer")
     # The file is read outside the transaction so a slow download never holds the test lock.
     drafts = parse_key_lines(read_key_lines(ctx, asset["storage_key"]))
     with with_identity(ctx.pool, identity) as tx:
-        lock_test(tx, id, draft=True)
+        lock_draft(PostgresTests(tx), id)
         if key_source(tx, id)["id"] != asset["id"]:
             raise HttpError(409, "key_source_changed")
         counts, conflicts = apply_drafts(tx, id, drafts, "text_layer")
@@ -240,7 +243,7 @@ def import_key(id: UUID, ctx: CtxDep, identity: IdentityDep) -> Any:
 @access(TEACHER)
 def scan_key(id: UUID, ctx: CtxDep, identity: IdentityDep) -> Any:
     with with_identity(ctx.pool, identity) as tx:
-        test = lock_test(tx, id, draft=True)
+        test = lock_draft(PostgresTests(tx), id)
         asset = key_source(tx, id)
         if asset["has_text_layer"] is not False:
             raise HttpError(409, "key_has_text_layer")
@@ -254,56 +257,10 @@ def scan_key(id: UUID, ctx: CtxDep, identity: IdentityDep) -> Any:
             (ctx.now(), identity.user_id, asset["id"]),
         )
         tx.execute(
-            "insert into ocr_jobs (asset_id, teacher_id) values (%s, %s)", (asset["id"], test["teacher_id"])
+            "insert into ocr_jobs (asset_id, teacher_id) values (%s, %s)", (asset["id"], test.teacher_id)
         )
         write_audit(tx, action="key.scan", entity="test", entity_id=id, after={"ocrApproved": True})
     return {"state": "queued", "errorCode": None}
-
-
-@router.post("/api/tests/{id}/publish")
-@access(TEACHER)
-def publish_test(id: UUID, ctx: CtxDep, identity: IdentityDep) -> Any:
-    with with_identity(ctx.pool, identity) as tx:
-        lock_test(tx, id, draft=True)
-        blockers = blockers_of(tx, id)
-        if blockers:
-            return JSONResponse({"error": "not_ready", "blockers": blockers}, status_code=409)
-        version = draft_version(tx, id, create=False)
-        assert version is not None  # noqa: S101  # a ready test has a full key
-        tx.execute(
-            "update keys.answer_key_versions set approved_at = %s, approved_by = %s where id = %s",
-            (ctx.now(), identity.user_id, version["id"]),
-        )
-        row = tx.execute(
-            f"update tests set status = 'published', published_at = %s where id = %s returning {TEST_COLUMNS}",  # noqa: E501, S608
-            (ctx.now(), id),
-        ).fetchone()
-        count = tx.execute("select count(*) as n from questions where test_id = %s", (id,)).fetchone()
-        write_audit(
-            tx,
-            action="test.publish",
-            entity="test",
-            entity_id=id,
-            after={"keyVersion": version["version"], "questions": count["n"] if count else 0},
-        )
-        return row
-
-
-@router.post("/api/tests/{id}/archive")
-@access(TEACHER)
-def archive_test(id: UUID, ctx: CtxDep, identity: IdentityDep) -> Any:
-    with with_identity(ctx.pool, identity) as tx:
-        test = lock_test(tx, id)
-        if test["status"] == "archived":
-            return public(test)
-        if test["status"] != "published":
-            raise HttpError(409, "test_not_published")
-        row = tx.execute(
-            f"update tests set status = 'archived' where id = %s returning {TEST_COLUMNS}",  # noqa: S608
-            (id,),
-        ).fetchone()
-        write_audit(tx, action="test.archive", entity="test", entity_id=id, before={"status": "published"})
-        return row
 
 
 @router.post("/api/tests/{id}/key/corrections")
@@ -314,14 +271,14 @@ def correct_key(id: UUID, body: CorrectionBody, ctx: CtxDep, identity: IdentityD
     # The second connection is taken before any lock: submits waiting for the test row hold connections,
     # so asking the pool for one later could wait forever.
     with ctx.pool.connection() as plain, with_identity(ctx.pool, identity) as tx:
-        test = lock_test(tx, id)
-        if test["status"] == "draft":
+        test = lock_test(PostgresTests(tx), id)
+        if test.status == "draft":
             raise HttpError(409, "test_not_published")
         if not set(items) <= question_numbers(tx, id):
             raise INVALID
-        current = draft_version(tx, id, create=False)
+        current = PostgresAnswerKeys(tx).latest_version(id)
         assert current is not None  # noqa: S101  # a published test has an approved key
-        if current["version"] != body.baseVersion:
+        if current.version != body.baseVersion:
             raise HttpError(409, "key_changed")
         stored = {i["number"]: i["answers"] for i in load_key(tx, id)["items"]}
         changes = {n: answers for n, answers in items.items() if stored.get(n) != answers}
@@ -331,7 +288,7 @@ def correct_key(id: UUID, body: CorrectionBody, ctx: CtxDep, identity: IdentityD
         version = tx.execute(
             """insert into keys.answer_key_versions (test_id, teacher_id, version)
                values (%s, %s, %s) returning id, version""",
-            (id, test["teacher_id"], current["version"] + 1),
+            (id, test.teacher_id, current.version + 1),
         ).fetchone()
         assert version is not None  # noqa: S101
         tx.execute(
@@ -340,9 +297,9 @@ def correct_key(id: UUID, body: CorrectionBody, ctx: CtxDep, identity: IdentityD
                select %s, teacher_id, question_number, answers, origin,
                  flagged, note, source_page, source_bbox, reviewed_at, reviewed_by
                from keys.answer_key_items where version_id = %s""",
-            (version["id"], current["id"]),
+            (version["id"], current.id),
         )
-        upsert_items(tx, version["id"], changes, "manual")
+        PostgresAnswerKeys(tx).upsert(version["id"], changes, "manual")
         tx.execute(
             """update keys.answer_key_items set reviewed_at = %s, reviewed_by = %s, flagged = false
                where version_id = %s and question_number = any(%s)""",
@@ -370,7 +327,7 @@ def correct_key(id: UUID, body: CorrectionBody, ctx: CtxDep, identity: IdentityD
             after={
                 "questions": numbers,
                 "count": len(numbers),
-                "fromVersion": current["version"],
+                "fromVersion": current.version,
                 "toVersion": version["version"],
                 "regraded": regraded,
                 "scoreChanged": changed,

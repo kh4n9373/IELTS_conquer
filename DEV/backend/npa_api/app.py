@@ -9,7 +9,14 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from .bootstrap import assignment_use_cases, attempt_use_cases, review_use_cases, session_lookup
+from .authoring.api import tests
+from .bootstrap import (
+    assignment_use_cases,
+    attempt_use_cases,
+    review_use_cases,
+    session_lookup,
+    test_use_cases,
+)
 from .core.google import GoogleVerifier
 from .core.http import Ctx
 from .core.mailer import Mailer
@@ -28,7 +35,6 @@ from .routes import (
     test_files,
     test_import,
     test_keys,
-    tests,
 )
 from .shared.api.http import DOMAIN_ERRORS, Access, Guard, GuardedRoute, HttpError, RateLimiter
 from .shared.application.files import FileStore
@@ -117,6 +123,7 @@ def build_app(
         chat=chat,
     )
     app.state.guard = Guard(RateLimiter() if rate_limit else None, session_lookup(pool, now))
+    app.state.tests = test_use_cases(pool, now)
     app.state.assignments = assignment_use_cases(pool, now)
     attempts = attempt_use_cases(pool, now, store)
     app.state.attempts = attempts

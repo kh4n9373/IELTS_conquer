@@ -166,4 +166,5 @@ DOMAIN_ERRORS: dict[str, tuple[int, str]] = {
     "storage_unavailable": (503, "storage_unavailable"),
     "attempt_not_final": (409, "attempt_not_final"),
     "question_correct": (409, "question_correct"),
+    "test_locked": (409, "test_locked"),
 }

@@ -1,0 +1,79 @@
+"""Answer keys in PostgreSQL. An approved version is frozen by a trigger."""
+
+from collections.abc import Collection, Mapping, Sequence
+from datetime import datetime
+from uuid import UUID
+
+from ...shared.infrastructure.db import Conn
+from ..domain.answer_key import AnswerKey, Origin
+
+
+class PostgresAnswerKeys:
+    def __init__(self, tx: Conn) -> None:
+        self.tx = tx
+
+    def latest_version(self, test_id: UUID, *, create: bool = False) -> AnswerKey | None:
+        row = self.tx.execute(
+            """select id, version, approved_at from keys.answer_key_versions
+               where test_id = %s order by version desc limit 1""",
+            (test_id,),
+        ).fetchone()
+        if row is None and create:
+            row = self.tx.execute(
+                """insert into keys.answer_key_versions (test_id, teacher_id, version)
+                   select id, teacher_id, 1 from tests where id = %s returning id, version, approved_at""",
+                (test_id,),
+            ).fetchone()
+        return AnswerKey(**row) if row else None
+
+    def upsert(self, version_id: UUID, items: Mapping[int, Sequence[str]], origin: Origin) -> None:
+        for number, answers in items.items():
+            self.tx.execute(
+                """insert into keys.answer_key_items
+                     (version_id, teacher_id, question_number, answers, origin)
+                   select id, teacher_id, %s, %s, %s from keys.answer_key_versions where id = %s
+                   on conflict (version_id, question_number) do update set
+                     answers = excluded.answers,
+                     origin = excluded.origin,
+                     reviewed_at = case when keys.answer_key_items.answers = excluded.answers
+                                        then keys.answer_key_items.reviewed_at end,
+                     reviewed_by = case when keys.answer_key_items.answers = excluded.answers
+                                        then keys.answer_key_items.reviewed_by end,
+                     source_page = case when keys.answer_key_items.answers = excluded.answers
+                                        then keys.answer_key_items.source_page end,
+                     source_bbox = case when keys.answer_key_items.answers = excluded.answers
+                                        then keys.answer_key_items.source_bbox end""",
+                (number, list(answers), origin, version_id),
+            )
+
+    def review_typed(self, version_id: UUID, teacher_id: UUID, numbers: Collection[int]) -> None:
+        self.tx.execute(
+            """update keys.answer_key_items set reviewed_at = now(), reviewed_by = %s, flagged = false
+               where version_id = %s and question_number = any(%s)""",
+            (teacher_id, version_id, list(numbers)),
+        )
+
+    def clear_reviews(self, version_id: UUID, numbers: Collection[int]) -> int:
+        return self.tx.execute(
+            """update keys.answer_key_items set reviewed_at = null, reviewed_by = null
+               where version_id = %s and question_number = any(%s) and reviewed_at is not null""",
+            (version_id, list(numbers)),
+        ).rowcount
+
+    def delete(self, version_id: UUID, numbers: Collection[int]) -> None:
+        self.tx.execute(
+            "delete from keys.answer_key_items where version_id = %s and question_number = any(%s)",
+            (version_id, list(numbers)),
+        )
+
+    def delete_others(self, version_id: UUID, numbers: Collection[int]) -> int:
+        return self.tx.execute(
+            "delete from keys.answer_key_items where version_id = %s and not (question_number = any(%s))",
+            (version_id, list(numbers)),
+        ).rowcount
+
+    def approve(self, version_id: UUID, by: UUID, at: datetime) -> None:
+        self.tx.execute(
+            "update keys.answer_key_versions set approved_at = %s, approved_by = %s where id = %s",
+            (at, by, version_id),
+        )
