@@ -9,7 +9,7 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from .bootstrap import assignment_use_cases, attempt_use_cases
+from .bootstrap import assignment_use_cases, attempt_use_cases, review_use_cases
 from .core.google import GoogleVerifier
 from .core.http import DOMAIN_ERRORS, Access, Ctx, GuardedRoute, HttpError, RateLimiter
 from .core.mailer import Mailer
@@ -17,10 +17,9 @@ from .core.storage import FileStore
 from .delivery.api import assignments as delivery_assignments
 from .delivery.api import attempts as delivery_attempts
 from .explain.llm import Chat
+from .review.api import review
 from .routes import (
     admin,
-    assignments,
-    attempts,
     auth,
     chatbot,
     classes,
@@ -118,7 +117,9 @@ def build_app(
         chat=chat,
     )
     app.state.assignments = assignment_use_cases(pool, now)
-    app.state.attempts = attempt_use_cases(pool, now, store)
+    attempts = attempt_use_cases(pool, now, store)
+    app.state.attempts = attempts
+    app.state.review = review_use_cases(pool, now, attempts.settling)
     app.add_middleware(BodyLimit)
 
     @app.exception_handler(HttpError)
@@ -159,8 +160,7 @@ def build_app(
         test_files,
         delivery_assignments,
         delivery_attempts,
-        assignments,
-        attempts,
+        review,
         chatbot,
     ):
         app.router.routes.extend(module.router.routes)

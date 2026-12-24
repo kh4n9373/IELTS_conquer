@@ -22,10 +22,18 @@ from .delivery.infrastructure.assignment_rows import PostgresAssignmentRows
 from .delivery.infrastructure.assignments import PostgresAssignments
 from .delivery.infrastructure.attempts import PostgresAttempts
 from .delivery.infrastructure.settling import PostgresSettling
+from .review.api.review import ReviewUseCases
+from .review.application.feedback import DeleteCause, DeleteComment, SaveCause, SaveComment
+from .review.application.ports import StatsRows, SystemWork, TeacherAttempts
+from .review.application.results import ResultQueries
+from .review.application.stats import AssignmentStats
+from .review.infrastructure.feedback import PostgresTeacherAttempts
+from .review.infrastructure.results import PostgresResults
+from .review.infrastructure.stats import PostgresStats
 from .shared.domain.clock import Clock
 from .shared.domain.identity import Identity
 from .shared.infrastructure.db import Pool, domain_errors, with_identity, write_audit
-from .tutoring.infrastructure.explanation_jobs import queue_explanations
+from .tutoring.infrastructure.explanation_jobs import queue_explanations, queue_explanations_as_system
 
 
 def assignment_use_cases(pool: Pool, now: Clock) -> AssignmentUseCases:
@@ -66,4 +74,34 @@ def attempt_use_cases(pool: Pool, now: Clock, store: FileStore | None) -> Attemp
         submit=SubmitAttempt(begin, settling),
         queries=AttemptQueries(begin, now, settling, store.signed_url if store else None),
         settling=settling,
+    )
+
+
+def review_use_cases(pool: Pool, now: Clock, settling: SettleAttempts) -> ReviewUseCases:
+    @contextmanager
+    def begin(identity: Identity) -> Iterator[TeacherAttempts]:
+        with with_identity(pool, identity) as tx:
+            yield PostgresTeacherAttempts(tx, identity)
+
+    @contextmanager
+    def begin_system() -> Iterator[SystemWork]:
+        with pool.connection() as conn:
+            yield SystemWork(
+                rows=PostgresResults(conn),
+                request_explanations=partial(queue_explanations_as_system, conn),
+            )
+
+    @contextmanager
+    def begin_stats(identity: Identity) -> Iterator[StatsRows]:
+        with with_identity(pool, identity) as tx:
+            yield PostgresStats(tx)
+
+    settle_if_due = settling.settle_if_due
+    return ReviewUseCases(
+        queries=ResultQueries(begin_system, begin, now, settle_if_due),
+        save_comment=SaveComment(begin, now, settle_if_due),
+        delete_comment=DeleteComment(begin, settle_if_due),
+        save_cause=SaveCause(begin, now, settle_if_due),
+        delete_cause=DeleteCause(begin, settle_if_due),
+        stats=AssignmentStats(begin_stats),
     )

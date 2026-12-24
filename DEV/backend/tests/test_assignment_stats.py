@@ -9,7 +9,7 @@ from test_explain_review import explain
 from test_key_corrections import World
 
 from conftest import Harness
-from npa_api.grading.stats import Graded, Item, Question, Save, build_stats
+from npa_api.review.domain.stats import Graded, Item, Question, Save, build_stats
 
 T0 = datetime(2026, 11, 25, 9, tzinfo=UTC)
 KEY = ["B", "A", "C", "D"]

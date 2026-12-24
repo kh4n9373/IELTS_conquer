@@ -7,17 +7,17 @@ the gap between one answer's last save and the save before it.
 from dataclasses import dataclass, field
 from datetime import datetime
 from statistics import median
-from typing import Any, Literal, get_args
+from typing import Any, get_args
 
-from ..shared.domain.answers import canon, choices, key_values, lettered
-from ..shared.domain.question_types import QUESTION_GROUPS
+from ...shared.domain.answers import canon, choices, key_values, lettered
+from ...shared.domain.question_types import QUESTION_GROUPS
+from .feedback import Cause
 
 TRAP_MIN = 2  # a wrong pick shared by at least this many students
 TRAP_SHARE = 0.2  # and by at least this share of the graded students
 STRONG, WEAK = 75, 50  # topic percent bands, same as the colours on the page
 OUT_OF_TIME = 0.95  # used this share of the time or more
 MIN_GROUP_QUESTIONS = 5  # fewer questions than this in a type group: "not enough data", no verdict (S7)
-Cause = Literal["vocabulary", "paraphrase", "trap", "grammar", "time", "spelling"]  # in display order
 GROUP_ORDER = ("matching", "completion", "multiple_choice", "tfng")
 
 

@@ -7,7 +7,7 @@ from m3_helpers import StudentRef, make_class_with_students, publish_test
 from test_attempts import enter, item, save, submit_with
 
 from conftest import Harness
-from npa_api.grading.release import ReleaseFacts, is_released
+from npa_api.delivery.domain.release import ReleaseFacts, is_released
 
 KEY = {1: ["alpha-secret"], 2: ["beta-secret"], 3: ["gamma-secret"]}
 OPEN = "2026-11-22T04:00:00Z"

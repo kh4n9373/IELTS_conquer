@@ -52,15 +52,11 @@ LEGACY = {
     "explain/llm.py",
     "explain/worker.py",
     "grading/regrade.py",
-    "grading/release.py",
-    "grading/stats.py",
     "ocr/gemini.py",
     "ocr/paddle.py",
     "ocr/provider.py",
     "ocr/worker.py",
     "routes/admin.py",
-    "routes/assignments.py",
-    "routes/attempts.py",
     "routes/auth.py",
     "routes/chatbot.py",
     "routes/classes.py",
@@ -76,6 +72,7 @@ LEGACY = {
 LEGACY_IMPORTS: set[tuple[str, str]] = {
     ("delivery/api/assignments.py", "core/http.py"),
     ("delivery/api/attempts.py", "core/http.py"),
+    ("review/api/review.py", "core/http.py"),
 }
 
 

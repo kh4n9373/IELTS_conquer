@@ -63,13 +63,13 @@ _Avoid_: submission, bài nộp, bài làm
 **Hết giờ**:
 Mốc cuối của riêng một Lượt làm, tính theo đồng hồ của hệ thống.
 
-**Thời gian ân hạn**:
+**Thời gian ân hạn** (`grace`):
 30 giây sau Hết giờ mà câu trả lời gửi tới vẫn được tính. Đến sau nữa là Câu trả lời muộn: được lưu nhưng không tính điểm.
-_Avoid_: grace, gia hạn
+_Avoid_: gia hạn
 
-**Chốt bài**:
+**Chốt bài** (`settle`):
 Kết thúc một Lượt làm và chấm điểm ngay, do học viên nộp hoặc do hệ thống tự nộp sau Thời gian ân hạn. Bài đã chốt không mở lại.
-_Avoid_: settle, finalize, đóng bài
+_Avoid_: finalize, đóng bài
 
 **Công bố**:
 Thời điểm học viên được xem kết quả của một Lượt làm: điểm, band, đáp án, đúng sai, Lời giải thích, Nhận xét và Nguyên nhân lỗi. Trước đó không thấy phần nào. Giáo viên chọn cách công bố theo từng Bài giao; Luyện tập thì công bố ngay khi chốt.
