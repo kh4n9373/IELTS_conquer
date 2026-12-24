@@ -1,5 +1,7 @@
 """The request guard, input limits and file storage, pinned before they moved to `shared` (#119)."""
 
+import asyncio
+import re
 import subprocess
 import sys
 from collections.abc import Iterator
@@ -12,13 +14,14 @@ from fastapi import APIRouter
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 from pydantic import TypeAdapter, ValidationError
+from starlette.routing import Match
 
 from conftest import Harness
 from npa_api.app import build_app
 from npa_api.ocr import worker
 from npa_api.routes import auth
 from npa_api.server import create_app
-from npa_api.shared.api.http import DOMAIN_ERRORS, GuardedRoute, IdentityDep, RateLimiter, access
+from npa_api.shared.api.http import GuardedRoute, IdentityDep, RateLimiter, access
 from npa_api.shared.application import fields
 from npa_api.shared.infrastructure.db import open_pool
 from npa_api.shared.infrastructure.storage import S3_NAMES, create_store
@@ -26,7 +29,7 @@ from npa_api.testing import url_for
 
 NO_ID = "00000000-0000-4000-8000-000000000001"
 
-# Every route in the order it is matched: roles, requests per minute, who the limit counts.
+# Every route: roles, requests per minute, who the limit counts.
 ROUTES = """
 POST /api/auth/login: public, 10 per ip
 GET /api/auth/config: public
@@ -113,7 +116,15 @@ def described(route: Any) -> str:
 
 
 def test_every_route_keeps_its_access_rule_and_limit(h: Harness) -> None:
-    assert [described(r) for r in h.app.routes] == ROUTES.strip().splitlines()
+    assert sorted(described(r) for r in h.app.routes) == sorted(ROUTES.strip().splitlines())
+
+
+def test_no_route_hides_another(h: Harness) -> None:
+    for route in h.app.routes:
+        [method] = route.methods
+        scope = {"type": "http", "method": method, "path": re.sub(r"{\w+}", NO_ID, route.path)}
+        first = next(r for r in h.app.routes if r.matches(scope)[0] == Match.FULL)
+        assert first is route, f"{method} {route.path} is answered by {first.path}"
 
 
 def test_the_app_does_not_start_with_an_undeclared_route(
@@ -141,6 +152,9 @@ class Limited:
 
         def counted(*args: Any, **kwargs: Any) -> Any:
             self.connections += 1
+            # Waiting for the database on the event loop would block every other request.
+            with pytest.raises(RuntimeError, match="no running event loop"):
+                asyncio.get_running_loop()
             return take(*args, **kwargs)
 
         monkeypatch.setattr(self.pool, "connection", counted)
@@ -280,7 +294,7 @@ def test_the_handler_gets_the_identity_of_the_session(
     assert (res.status, res.json) == (401, {"error": "unauthenticated"})
 
 
-# ---- Input types and the error table ----
+# ---- Input types (the error table is pinned in test_domain_errors.py) ----
 
 
 @pytest.mark.parametrize(
@@ -317,11 +331,6 @@ def test_email_is_trimmed_lowered_and_limited() -> None:
     for bad in ("a" + longest, "a@b", "a b@test.local", "a@test.local\x00", "a@-.c1", "@test.local"):
         with pytest.raises(ValidationError):
             field.validate_python(bad)
-
-
-def test_the_error_table_has_no_other_code() -> None:
-    # test_domain_errors.py checks the status and code of each one.
-    assert len(DOMAIN_ERRORS) == 24
 
 
 # ---- File storage ----
