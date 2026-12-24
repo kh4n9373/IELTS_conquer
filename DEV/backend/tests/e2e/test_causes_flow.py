@@ -225,6 +225,76 @@ def test_cause_state_survives_filters_and_failures_go_back(browser: Browser) -> 
 
 
 @pytest.mark.e2e
+def test_a_lost_answer_is_unknown_until_the_page_can_read_again(browser: Browser) -> None:
+    teacher, a, _b = two_attempts(browser, "lost")
+    open_attempt(teacher, "7/10")  # 8 and 9 wrong, 10 blank
+    held = hold(teacher)
+    alert = card(teacher, 8).get_by_role("alert")
+    unsure = "Chưa rõ thay đổi đã lưu hay chưa. Tải lại trang để xem."
+    reviews = "**/api/attempts/*/review"
+
+    def offline(route: Route) -> None:
+        route.abort()
+
+    # Stored, but the answer and the read after it are both lost.
+    teacher.route(reviews, offline)
+    lost = click_held(teacher, held, cause(teacher, 8, "Bẫy đề"))
+    lost.fetch()
+    lost.abort()
+    expect(alert).to_have_text(unsure)
+    # The answer to another question is not a new read of this one.
+    click_held(teacher, held, cause(teacher, 9, "Chính tả")).continue_()
+    expect_cause(teacher, 9, "Chính tả")
+    expect(alert).to_have_text(unsure)
+    shot(teacher, "u-unsure")
+    teacher.get_by_role("button", name="English", exact=True).first.click()
+    english = teacher.get_by_role("article").filter(has=teacher.get_by_text("Q 8", exact=True))
+    expect(english.get_by_role("alert")).to_have_text(
+        "We can’t tell if this change was saved. Reload the page to check."
+    )
+    teacher.get_by_role("button", name="Tiếng Việt", exact=True).first.click()
+    teacher.unroute(reviews)
+    teacher.reload()
+    expect_cause(teacher, 8, "Bẫy đề")
+    assert stored(teacher, a) == {8: "trap", 9: "spelling"}
+
+    # Refused by the server: that is certain, even when the page cannot read again.
+    teacher.route(reviews, offline)
+    click_held(teacher, held, cause(teacher, 8, "Ngữ pháp")).fulfill(
+        status=409, json={"error": "question_correct"}
+    )
+    expect(alert).to_have_text("Chưa đổi được nguyên nhân. Câu này vẫn đang gắn “Bẫy đề”.")
+    expect(cause(teacher, 8, "Bẫy đề")).to_be_checked()
+    click_held(teacher, held, cause(teacher, 9, "Ngữ pháp")).abort()
+    expect(card(teacher, 9).get_by_role("alert")).to_have_text(unsure)
+
+    # Never reached the server: unknown while the page reads again, then the truth.
+    teacher.unroute(reviews)
+    reads: list[Route] = []
+    teacher.route(reviews, lambda r: reads.append(r))
+    route = click_held(teacher, held, card(teacher, 8).get_by_role("button", name="Bỏ chọn"))
+    with teacher.expect_request("**/review"):
+        route.abort()
+    expect(alert).to_have_text(unsure)
+    reads[0].continue_()
+    expect(alert).to_have_text("Chưa đổi được nguyên nhân. Câu này vẫn đang gắn “Bẫy đề”.")
+    expect(card(teacher, 9).get_by_role("alert")).to_contain_text("Câu này vẫn đang gắn “Chính tả”.")
+
+    # The question about leaving does not claim a loss either.
+    teacher.unroute(reviews)
+    click_held(teacher, held, cause(teacher, 9, "Ngữ pháp")).continue_()
+    expect_cause(teacher, 9, "Ngữ pháp")
+    teacher.route(reviews, offline)
+    route = click_held(teacher, held, cause(teacher, 8, "Từ vựng"))
+    teacher.get_by_role("link", name="Về thống kê").click()
+    route.abort()
+    dialog = teacher.get_by_role("dialog")
+    expect(dialog).to_contain_text("Chưa rõ đã lưu hay chưa")
+    expect(dialog).not_to_contain_text("sẽ mất")
+    shot_dialog(teacher, "u-leave")
+
+
+@pytest.mark.e2e
 def test_leaving_while_a_cause_is_saved_asks_and_tells_the_truth(browser: Browser) -> None:
     teacher, a, b = two_attempts(browser, "leave")
     open_attempt(teacher, "7/10")

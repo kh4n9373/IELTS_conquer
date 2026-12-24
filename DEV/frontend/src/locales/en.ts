@@ -1053,6 +1053,7 @@ export const en: Copy = {
     causeCleared: 'Cause removed',
     causeFailed: (label: string) => `The cause was not changed. This question is still tagged “${label}”.`,
     causeFailedNone: 'The cause was not saved. This question still has no cause.',
+    causeUnsure: 'We can’t tell if this change was saved. Reload the page to check.',
     leaveTitle: 'Leave without saving your comments?',
     leaveBody: 'What you wrote and did not save will be lost.',
     leaveBusy: 'A change is still being saved. If you leave now, it and anything not saved may be lost.',
@@ -1061,6 +1062,8 @@ export const en: Copy = {
     leaveSaved: 'Nothing is left to save. You can leave now.',
     leaveFailedTitle: 'A change was not saved',
     leaveFailed: 'Cancel to stay and try again. If you leave, that change is lost.',
+    leaveUnsureTitle: 'We can’t tell if a change was saved',
+    leaveUnsure: 'Cancel to stay, then reload the page to check.',
     leaveYes: 'Leave page',
   },
   settings: {

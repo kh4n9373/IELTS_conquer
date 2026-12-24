@@ -1054,6 +1054,7 @@ export const vi = {
     causeCleared: 'Đã bỏ nguyên nhân',
     causeFailed: (label: string) => `Chưa đổi được nguyên nhân. Câu này vẫn đang gắn “${label}”.`,
     causeFailedNone: 'Chưa lưu được nguyên nhân. Câu này vẫn chưa gắn nguyên nhân nào.',
+    causeUnsure: 'Chưa rõ thay đổi đã lưu hay chưa. Tải lại trang để xem.',
     leaveTitle: 'Rời trang khi chưa lưu nhận xét?',
     leaveBody: 'Phần bạn vừa viết mà chưa lưu sẽ mất.',
     leaveBusy: 'Đang lưu thay đổi. Rời trang bây giờ thì thay đổi và phần chưa lưu có thể mất.',
@@ -1062,6 +1063,8 @@ export const vi = {
     leaveSaved: 'Không còn gì chưa lưu. Bạn rời trang được rồi.',
     leaveFailedTitle: 'Có thay đổi chưa lưu được',
     leaveFailed: 'Bấm Hủy để ở lại và thử lại. Rời trang thì thay đổi đó sẽ mất.',
+    leaveUnsureTitle: 'Chưa rõ đã lưu hay chưa',
+    leaveUnsure: 'Bấm Hủy để ở lại, rồi tải lại trang để xem.',
     leaveYes: 'Rời trang',
   },
   settings: {
