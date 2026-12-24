@@ -15,7 +15,7 @@ from .identity.infrastructure.mail import ConsoleMailer
 from .shared.infrastructure.db import open_pool
 from .shared.infrastructure.logs import quiet_http_logs
 from .shared.infrastructure.storage import create_store
-from .tutoring.infrastructure.llm import chat_from_env
+from .tutoring.infrastructure.llm import MAX_CHATS, at_most, chat_from_env
 
 
 def is_production() -> bool:
@@ -37,6 +37,7 @@ def create_app() -> FastAPI:
     pool = open_pool(database_url)
     # Optional: without GROQ_API_KEY and GEMINI_API_KEY the chat route returns 503.
     llm_client = httpx.Client(follow_redirects=False)
+    chat = chat_from_env(llm_client)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -58,7 +59,9 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
         store=create_store(),
         google=create_google(),
-        chat=chat_from_env(llm_client),
+        chat=at_most(chat, MAX_CHATS) if chat else None,
+        # Off unless the AI gate has passed (BA/MVP_PLAN.md, section 7).
+        review_chat=os.environ.get("AI_REVIEW_CHAT") == "1",
     )
 
 

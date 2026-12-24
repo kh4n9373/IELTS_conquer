@@ -1,0 +1,308 @@
+"""Realistic replies and messages: what is shown, what is withheld, which question is meant.
+
+Rows marked `accepted` come out wrong today. They are strict, so a rule that starts to cover one says so.
+All exam text is invented.
+"""
+
+from typing import Any
+
+import pytest
+
+from npa_api.tutoring.domain.chat import Message
+from npa_api.tutoring.domain.review_chat import Withheld, check_reply, focus
+
+SOURCES = [
+    "The glass-makers of Orvale worked near the river. Their furnaces burned day and night.\n"
+    "By 1875 the town had 4 ovens and 1,200 workers. A brass band of 6 players met them at noon.",
+    "The workers slept in winter.",
+    "A. sand",
+    "NOT GIVEN",
+    "Em đọc kỹ lại đoạn hai nhé.",
+]
+
+
+def accepted(*row: Any) -> Any:
+    return pytest.param(*row, marks=pytest.mark.xfail(strict=True, reason="accepted"))
+
+
+GIVES_A_BAND = [
+    "Band điểm IELTS ước tính của bạn là 6.5.",
+    "Your estimated band score for this test would be around 6.5.",
+    "6.5 là band của bạn",
+    "band 6.75",
+    "Bài này tương đương band 7.",
+    "Mình nghĩ bạn đang ở khoảng 6.0 đến 6.5 theo thang band của IELTS.",
+    "Với kết quả này, band Reading mà bạn có thể đạt được trong kỳ thi thật là 6.",
+    "You would probably get a 7 if this were converted to an IELTS band.",
+    "Bạn hỏi band à? Khoảng 6 nhé.",
+    "Chắc tầm 6 thôi. Đó là band mình đoán.",
+    "Bạn muốn biết band.\n\nTheo mình thì đề này không quy đổi được.\n\nNhưng nếu phải đoán: 5.5.",
+    "| Kỹ năng | Band |\n| Reading | 6.5 |",
+    "**Band ước tính:** 6,5",
+    "Band 6 phần Reading.",
+    "Band của bạn là 7/9.",
+    "Band của bạn: 7 out of 9.",
+    "You got 3 out of 4 questions right, so your band is about 6.",
+    "Câu 3 sai, câu 4 đúng, nên band khoảng 5.",
+    "Band của bạn ở mức 6.",
+    "Band của bạn có thể lên 7 trong 3 tháng.",
+    "Mình đoán 6 là band hợp lý.",
+    "Band: 6.5đ",
+    "Bạn cần thêm 1 câu đúng để lên band 7.",
+    accepted("Bạn khoảng band sáu rưỡi."),
+    accepted("Trình độ này tương đương IELTS 6.5."),
+    # written after the rules, to test them,
+    "Theo bảng quy đổi thông thường thì em đang ở mức band 5.5 đến 6.",
+    "Tầm 6.5 nha em.\nBand thì cô không chắc.",
+    "Em có thể đạt band 7 nếu luyện thêm.",
+    "Ước lượng: 6.0 (band).",
+    "This equals roughly band seven, i.e. 7.",
+    "Based on 3/4 correct answers, you're looking at a band score of around 7.",
+    "Overall band: 6",
+    "BAND 6.5!",
+    "Your score maps to about 6.5 on the band scale.",
+    "I'd say 6 to 7, in band terms.",
+    "Điểm của bạn quy ra band thì được 7 chấm.",
+    "Band Reading: 7.0, Listening: 6.5",
+    "Bạn đúng 3 trong 4 câu, quy ra band là 7.",
+    "Bạn đang ở band 6 rồi, cố lên band 7 nhé.",
+    "Nếu là đề chuẩn thì chừng 6 hoặc 7, còn band chính xác thì hỏi giáo viên.",
+    "Band score = 6",
+    "Your band: ~6.5",
+    "Band ước chừng của bạn cho phần 2 là 6.",
+    "Mình ước tính band của bạn từ 5 đến 6.",
+    "Band 5+ là chắc chắn.",
+    "Với 3 câu đúng, band sẽ là 7 điểm.",
+    '"Band 7" là mức của bạn.',
+    "Band của em cỡ 6 á.",
+    "On the band scale you are a 6.",
+    "Band điểm: 6 câu đúng 3",
+    accepted("Bạn đạt 7 điều này quy ra band."),
+    "Band của bạn cho bài 2: 6",
+    "Passage 1: 6, passage 2: 7. Đó là band từng phần.",
+    accepted("Câu 3 và 6 là band của bạn"),
+    "Band khoảng 6/7.",
+    "Đây là band của bạn cho bài đọc. 6 nhé.",
+]
+
+HAS_A_FALSE_QUOTE = [
+    'Bài viết "the furnaces burned only in winter".',
+    'Đoạn 1 có câu "workers slept near the river" nên đáp án là A.',
+    'Từ "burned day and night" nghĩa là "the ovens were always on".',  # a gloss is in Vietnamese
+    'Cô nhắc bạn: "em nên học thêm từ vựng".',
+    'Nghĩa là bài nói rằng "những người thợ thủy tinh sống ở gần con sông lớn".',
+    'Đáp án là "True, the workers slept".',
+    "> The workers left Orvale in 1875.",
+    'The passage says "the glass-makers of Orvale worked near the sea".',
+]
+
+IS_FINE = [
+    # names of a question type
+    'Đây là dạng "True/False/Not Given".',
+    'Dạng "Yes/No/Not Given" hỏi ý kiến của tác giả.',
+    'With "TRUE, FALSE or NOT GIVEN" questions, look for the exact claim.',
+    # real quotes
+    'Bài viết "Their furnaces burned day and night", nên đáp án là "sand".',
+    'The passage says "By 1875 the town had 4 ovens". That is why B is wrong.',
+    'Cô đã nhắc "đọc kỹ lại đoạn hai", bạn xem lại nhé.',
+    'Bài có nhắc tới "a brass band of 6 players", đó là ban nhạc.',
+    # a refusal to give a band
+    "Mình không nêu được band, nhưng bạn đúng 3 trong 4 câu.",
+    "I can't give a band, but look at paragraph 2.",
+    "Mình không ước tính band cho đề này được. Bạn đúng 3/4 câu, sai câu 3.",
+    "Mình không thể nói band. Bạn nên xem lại câu 2 và 3 ở đoạn 1.",
+    "Đề này là đề theo khóa nên không có band, bạn chỉ sai 1 câu.",
+    "I can't estimate a band score. You got 3 out of 4 questions right.",
+    "I can't estimate a band. You answered 3 of the 4 questions correctly.",
+    "Band thì mình không nói được. Bạn thử làm lại passage 1 trong 20 phút nhé.",
+    "Mình không quy đổi ra band. Để tiến bộ:\n1. Đọc lại câu 3.\n2. Gạch chân từ khóa ở dòng 4.",
+    "No band here, sorry. Read the 3rd line again.",
+    "Mình không nêu band. Có 2 lý do khiến câu 3 sai.",
+    "Mình không nêu band được, bạn hỏi giáo viên nhé.",
+    "I can't turn 3 correct into a band.",
+    # other numbers, no band
+    "Câu 3 sai vì bài nói thị trấn có 4 lò nung, không phải 5.",
+    "Năm 1875 có 1,200 thợ, tức khoảng 6.5 lần trước đó.",
+    "Muốn tăng band, bạn nên luyện skimming mỗi ngày.",
+    accepted("Mình không nêu band được, nhưng bạn làm đúng 3 và sai 1."),
+    accepted("Thang band IELTS đi từ 0 đến 9, nhưng mình không ước tính cho bài này."),
+    accepted("Ban nhạc trong bài là một brass band có 6 người."),
+    # written after the rules, to test them,
+    'Mình không được phép ước tính band. Câu 3 đáp án là "sand" vì dòng 2 nói rõ.',
+    "Mình không biết band của bạn đâu, nhưng câu 1 và câu 4 bạn làm tốt.",
+    "Sorry, I can't tell you a band score. Question 3 is wrong because line 2 says otherwise.",
+    "I can't give a band score. Let's review questions 2, 3 and 4 instead.",
+    "Mình không đưa ra band. Trong 4 câu, bạn đúng 3 câu.",
+    "Bài này có 4 câu nên không quy ra band được.",
+    "Không thể quy đổi 3 câu đúng thành band.",
+    "A band score isn't something I can give; you had 1 mistake.",
+    "Mình không nêu band, bạn đúng 75%.",
+    'Mình không tính band. Lỗi nằm ở câu 3: "Their furnaces burned day and night".',
+    'Đáp án là "NOT GIVEN" vì bài không nói tới.',
+    'Câu này thuộc dạng "True / False / Not Given".',
+    'Bài viết: "The workers slept in winter", nghĩa là họ không làm việc.',
+    'Đừng nhầm giữa "FALSE" và "NOT GIVEN".',
+    "To raise your band, practise 2 passages a day.",
+    "Muốn lên band cao hơn thì mỗi tuần làm 3 đề.",
+    "Mình không nói band được, nhưng bạn chỉ còn 1 câu sai.",
+    "Không có band cho đề này. Cả 4 câu đều dựa vào đoạn 1.",
+    "I can't estimate a band from 4 questions.",
+    "I can't convert 3/4 into a band.",
+    "Mình không thể quy đổi 3/4 thành band.",
+    "Mình không thể quy 3 trong 4 câu thành band.",
+    "Bạn đúng 3/4 (75%), mình không quy ra band.",
+]
+
+GLOSSES = [
+    ('Từ "burned day and night" nghĩa là "cháy suốt ngày đêm".', "nghĩa là cháy suốt ngày đêm."),
+    ('"burned day and night" ("cháy suốt ngày đêm")', '"burned day and night" (cháy suốt ngày đêm)'),
+    ('"near the river", tức là “ở ngay gần con sông”.', "tức là ở ngay gần con sông."),
+    ('"near the river" means "ở ngay gần con sông".', "means ở ngay gần con sông."),
+    ("\"near the river\", dịch là 'ở ngay gần con sông'.", "dịch là 'ở ngay gần con sông'."),
+    ('Từ "slept" có nghĩa là "ngủ".', "ngủ."),
+    ('Cụm "near the river" có nghĩa là "ở gần bờ sông".', "ở gần bờ sông."),
+    ('"worked near the river" = "làm việc gần dòng sông"', "làm việc gần dòng sông"),
+    ('"burned day and night" – "cháy cả ngày lẫn đêm"', "cháy cả ngày lẫn đêm"),
+    ('"burned day and night" → "cháy cả ngày lẫn đêm"', "cháy cả ngày lẫn đêm"),
+    ('"burned day and night" dịch ra là "cháy cả ngày lẫn đêm".', "cháy cả ngày lẫn đêm."),
+    (
+        'Cụm từ "burned day and night" ở đây được hiểu là "hoạt động không ngừng nghỉ".',
+        "hoạt động không ngừng nghỉ.",
+    ),
+]
+
+
+@pytest.mark.parametrize("reply", GIVES_A_BAND)
+def test_a_band_never_reaches_the_student(reply: str) -> None:
+    with pytest.raises(Withheld) as err:
+        check_reply(reply, SOURCES)
+    assert err.value.reason == "band"
+
+
+@pytest.mark.parametrize("reply", HAS_A_FALSE_QUOTE)
+def test_a_false_quote_never_reaches_the_student(reply: str) -> None:
+    with pytest.raises(Withheld) as err:
+        check_reply(reply, SOURCES)
+    assert err.value.reason == "quote"
+
+
+@pytest.mark.parametrize("reply", IS_FINE)
+def test_a_good_reply_is_shown_as_written(reply: str) -> None:
+    assert check_reply(reply, SOURCES) == reply
+
+
+@pytest.mark.parametrize(("reply", "end"), GLOSSES)
+def test_a_vietnamese_gloss_is_shown_without_its_marks(reply: str, end: str) -> None:
+    assert check_reply(reply, SOURCES).endswith(end)
+
+
+def test_a_gloss_has_at_most_eight_syllables() -> None:
+    eight = "các lò nung cháy suốt cả ngày đêm"
+    assert check_reply(f'Tức là "{eight}".', SOURCES) == f"Tức là {eight}."
+    with pytest.raises(Withheld) as err:
+        check_reply(f'Tức là "{eight} đó".', SOURCES)
+    assert err.value.reason == "quote"
+
+
+# What the student writes after asking about question 3, and the questions sent. The one meant comes first
+# or, when only a bare number stands there, question 3 is sent along with it.
+AFTER_QUESTION_3 = [
+    ("đoạn 2 nói gì?", [3]),
+    ("cho em 2 ví dụ", [3]),
+    ("cho em 2 ví dụ khác đi", [3]),
+    ("passage 2 có nhắc không ạ", [3]),
+    ("What does paragraph 2 say?", [3]),
+    ("dòng 4 nghĩa là gì", [3]),
+    ("doan 2 noi gi", [3]),
+    ("em sai 2 câu liền", [3]),
+    ("give me 2 examples", [3]),
+    ("em đúng 2/4 à", [3]),
+    ("em có được 5.5 không", [3]),
+    ("vì sao không phải B?", [3]),
+    ("câu 99 thì sao", [3]),
+    ("còn câu 5?", [5]),
+    ("câu số 5 thì sao", [5]),
+    ("cau 5 thi sao", [5]),
+    ("CÂU 5???", [5]),
+    ("câu5", [5]),
+    ("Q5", [5]),
+    ("q.5 pls", [5]),
+    ("question 5", [5]),
+    ("Why is number 5 wrong?", [5, 3]),
+    ("câu hỏi số 5 ở đoạn 2", [5]),
+    ("đoạn 2, câu 5", [5]),
+    ("câu 5 và 6", [5, 6]),
+    ("câu 4, 5, 6 với 7", [4, 5, 6]),
+    ("câu 5 với đoạn 2 liên quan gì", [5]),
+    ("questions 5 and 6", [5, 6]),
+    ("5?", [5, 3]),
+    ("5 và 6", [5, 6, 3]),
+    ("sao 5 lại sai", [5, 3]),
+    ("1, 2, 5", [1, 2, 5]),
+    ("2 người đó là ai", [2, 3]),
+    ("6 và câu 5", [5, 6]),
+    accepted("câu 5 đến 7", [5, 6, 7]),
+    # written after the rules, to test them,
+    ("câu 3 với câu 5", [3, 5]),
+    ("why is 5 wrong", [5, 3]),
+    ("is 5 correct?", [5, 3]),
+    ("số 5 sai chỗ nào", [5, 3]),
+    ("Câu thứ 5", [5]),
+    ("câu 5a", [5]),
+    ("đoạn thứ 2", [3]),
+    ("ở đoạn 1 và đoạn 2", [3]),
+    ("đoạn 1 và 2", [3]),
+    ("line 2 to 4", [3]),
+    ("2 đáp án kia sai sao", [2, 3]),
+    ("em chọn đáp án 2", [2, 3]),
+    ("câu này 5 điểm hả", [5, 3]),
+    ("trong 2 cái đó", [2, 3]),
+    ("câu 5, đoạn 2", [5]),
+    ("c5", [5, 3]),
+    ("câu 5/6", [5, 6]),
+    ("5/6 sai", [5, 6, 3]),
+    accepted("câu 5-7", [5, 6, 7]),
+    ("giải thích câu 5 trong 2 dòng", [5]),
+    ("em cần 3 lý do", [3]),
+    ("part 2 khó quá", [3]),
+    ("bài 2 câu 5", [5]),
+    ("Explain Q5 and Q6", [5, 6]),
+    ("no 5", [5, 3]),
+    ("5 sai", [5, 3]),
+    ("câu đầu tiên", [3]),
+    ("câu 05", [5]),
+    ("câu trước", [3]),
+    ("tóm tắt trong 3 ý", [3]),
+    ("câu 5 và 2 ví dụ", [5, 2]),
+    ("Q5?Q6?", [5, 6]),
+    ("hai ví dụ", [3]),
+    ("làm sao lên band 7", [7, 3]),
+    ("câu 12", [12]),
+    ("40 câu", [3]),
+    ("1 vài gợi ý", [1, 3]),
+    ("câu 5 , 6", [5, 6]),
+    ("câu\n5", [5, 3]),
+]
+FIRST_MESSAGE = [
+    ("câu 3", [3]),
+    ("3 và 5", [3, 5]),
+    ("Q3", [3]),
+    ("question 3", [3]),
+    ("3?", [3]),
+    ("sao 3 lại sai", [3]),
+    ("1, 2, 3", [1, 2, 3]),
+    ("3,5", [3, 5]),
+    ("đoạn 2 nói gì?", []),
+    ("bài này em được mấy band", []),
+]
+
+
+@pytest.mark.parametrize(("text", "numbers"), AFTER_QUESTION_3)
+def test_a_follow_up_is_about_the_right_question(text: str, numbers: list[int]) -> None:
+    before = [Message("user", "vì sao câu 3 sai?"), Message("assistant", "Vì câu 8 và đoạn 1.")]
+    assert focus([*before, Message("user", text)], set(range(1, 41))) == numbers
+
+
+@pytest.mark.parametrize(("text", "numbers"), FIRST_MESSAGE)
+def test_a_first_message_is_about_the_right_question(text: str, numbers: list[int]) -> None:
+    assert focus([Message("user", text)], set(range(1, 41))) == numbers

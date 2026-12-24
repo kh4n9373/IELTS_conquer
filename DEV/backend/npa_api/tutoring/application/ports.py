@@ -25,14 +25,20 @@ class LlmError(Exception):
 
 @dataclass(frozen=True)
 class ChatWork:
-    """One transaction under the student's identity. Both answers belong to other contexts."""
+    """One transaction under the student's identity. All but the passages belongs to other contexts."""
 
     allows_ai: Callable[[], bool]
     # Whether the student has an attempt in progress with a deadline at this moment or later.
     has_open_attempt: Callable[[datetime], bool]
+    # Per section of a finished attempt of the student: its question `numbers` and its `text`, maybe empty.
+    passages: Callable[[UUID], list[dict[str, Any]]]
+    display_name: Callable[[], str]
 
 
 BeginChat = Callable[[Identity], AbstractContextManager[ChatWork]]
+# The review of an attempt as its student sees it: `released`, and `items` once it is. In transactions of its
+# own. Raises `not_found` for an attempt of someone else.
+ReadReview = Callable[[Identity, UUID], dict[str, Any]]
 
 
 @dataclass(frozen=True)

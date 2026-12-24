@@ -96,6 +96,7 @@ MATRIX: dict[str, tuple[Any, int | None]] = {
     "PUT /api/attempts/{id}/causes/{number}": ({"cause": "trap"}, 404),
     "DELETE /api/attempts/{id}/causes/{number}": (None, 404),
     "POST /api/chat": ({"messages": [{"role": "user", "text": "hi"}]}, None),
+    "POST /api/attempts/{id}/chat": ({"messages": [{"role": "user", "text": "hi"}]}, 403),
 }
 
 

@@ -206,7 +206,14 @@ def test_function_grants_are_explicit(db: TestDb) -> None:
     def who(name: str) -> set[str]:
         return {e.split("=")[0] for e in grants[name].strip("{}").split(",")} - {"npa_owner"}
 
-    for name in ("attempt_start", "attempt_claim", "attempt_room", "attempt_save", "attempt_pdf_key"):
+    for name in (
+        "attempt_start",
+        "attempt_claim",
+        "attempt_room",
+        "attempt_save",
+        "attempt_pdf_key",
+        "attempt_passages",
+    ):
         assert who(name) == {"npa_student"}, name  # an empty name would be PUBLIC
     for name in (
         "attempt_lock_for_grading",

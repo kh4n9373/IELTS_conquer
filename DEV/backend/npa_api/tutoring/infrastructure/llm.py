@@ -7,6 +7,7 @@ import json
 import logging
 import os
 from collections.abc import Callable
+from threading import BoundedSemaphore
 from typing import Any
 
 import httpx
@@ -22,6 +23,8 @@ GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 GROQ_MODEL = "openai/gpt-oss-120b"
 # Seconds per provider. A chat request holds a server thread while it waits.
 CHAT_TIMEOUT = 20
+# Chats waiting for a provider at the same time, both kinds together.
+MAX_CHATS = 8
 
 
 def _post(client: httpx.Client, url: str, headers: dict[str, str], body: Any, timeout: float) -> Any:
@@ -131,6 +134,21 @@ def gemini_chat(api_key: str, client: httpx.Client, model: str = GEMINI_MODEL) -
             raise LlmError("bad_reply") from None
 
     call.__name__ = "gemini"
+    return call
+
+
+def at_most(chat: Chat, limit: int) -> Chat:
+    """Refuses a call at once while `limit` others wait, so that chats never take every server thread."""
+    places = BoundedSemaphore(limit)
+
+    def call(system: str, messages: list[dict[str, str]]) -> str:
+        if not places.acquire(blocking=False):
+            raise LlmError("rate_limited")
+        try:
+            return chat(system, messages)
+        finally:
+            places.release()
+
     return call
 
 
