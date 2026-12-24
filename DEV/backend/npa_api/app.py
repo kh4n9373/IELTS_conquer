@@ -9,10 +9,12 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from .bootstrap import assignment_use_cases
 from .core.google import GoogleVerifier
 from .core.http import DOMAIN_ERRORS, Access, Ctx, GuardedRoute, HttpError, RateLimiter
 from .core.mailer import Mailer
 from .core.storage import FileStore
+from .delivery.api import assignments as delivery_assignments
 from .explain.llm import Chat
 from .routes import (
     admin,
@@ -102,17 +104,19 @@ def build_app(
 ) -> FastAPI:
     # Docs routes are off: they would be endpoints without an access rule.
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+    now = now or (lambda: datetime.now(UTC))
     app.state.ctx = Ctx(
         pool=pool,
         mailer=mailer,
         public_url=public_url,
         secure_cookies=secure_cookies,
-        now=now or (lambda: datetime.now(UTC)),
+        now=now,
         limiter=RateLimiter() if rate_limit else None,
         store=store,
         google=google,
         chat=chat,
     )
+    app.state.assignments = assignment_use_cases(pool, now)
     app.add_middleware(BodyLimit)
 
     @app.exception_handler(HttpError)
@@ -151,6 +155,7 @@ def build_app(
         test_import,
         test_keys,
         test_files,
+        delivery_assignments,
         assignments,
         attempts,
         chatbot,

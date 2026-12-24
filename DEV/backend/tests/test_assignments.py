@@ -7,7 +7,7 @@ import pytest
 from m3_helpers import StudentRef, make_class_with_students, publish_test
 
 from conftest import Harness
-from npa_api.routes.assignments import default_release
+from npa_api.delivery.domain.assignment import default_release
 
 START = "2026-11-22T03:00:00Z"
 OPEN = "2026-11-22T04:00:00Z"
