@@ -380,7 +380,9 @@ def test_an_invite_is_disabled_once_and_its_code_is_never_recorded(
 
 
 @pytest.mark.parametrize(
-    ("request_", "expected"), [(rename, ARCHIVED), (invite, ARCHIVED), (archive, DONE)], ids=lambda v: str(v)
+    ("request_", "expected"),
+    [(rename, ARCHIVED), (invite, ARCHIVED), (archive, DONE)],
+    ids=["rename", "invite", "archive"],
 )
 def test_the_class_is_locked_before_its_status_is_read(
     h: Harness,
