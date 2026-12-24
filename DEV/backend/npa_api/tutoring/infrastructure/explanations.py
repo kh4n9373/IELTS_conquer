@@ -4,6 +4,7 @@ import json
 from datetime import datetime
 from uuid import UUID
 
+from ...authoring.infrastructure.answer_keys import approved_version
 from ...shared.infrastructure.db import Conn
 from ..application.ports import Claim
 from ..domain.explanations import Explanation, Item, Stored, content_hash
@@ -32,19 +33,18 @@ class PostgresClaimedJob:
     def questions(self) -> list[Item]:
         """Passage: the typed section body, else the OCR text of its passage pages."""
         found = self.tx.execute(
-            """select q.id, q.number, q.question_type, q.prompt, q.options,
+            f"""select q.id, q.number, q.question_type, q.prompt, q.options,
                       coalesce(nullif(s.body, ''), (
                         select string_agg(p.text, E'\n' order by p.page) from page_texts p
                         join test_assets a on a.id = p.asset_id and a.kind = 'student_pdf'
                         where a.test_id = q.test_id and p.page = any(s.passage_pages)), '') as passage,
                       coalesce((select i.answers from keys.answer_key_items i
-                                where i.question_number = q.number and i.version_id = (
-                                  select v.id from keys.answer_key_versions v
-                                  where v.test_id = q.test_id and v.approved_at is not null
-                                  order by v.version desc limit 1)), '{}') as accepted
+                                where i.question_number = q.number
+                                  and i.version_id = {approved_version("q.test_id")}),
+                               '{{}}') as accepted
                from questions q join sections s on s.id = q.section_id
                where q.test_id = %s and btrim(q.prompt) <> ''
-               order by q.number""",
+               order by q.number""",  # noqa: S608  # a constant, no input
             (self.job.test_id,),
         ).fetchall()
         return [

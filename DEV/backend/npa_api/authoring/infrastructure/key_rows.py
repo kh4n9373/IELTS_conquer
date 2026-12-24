@@ -4,6 +4,7 @@ from uuid import UUID
 
 from ...shared.infrastructure.db import Conn
 from ..application.ports import Row
+from .answer_keys import approved_version
 from .test_rows import VISIBLE_JOB
 
 
@@ -26,10 +27,10 @@ class PostgresKeyRows:
 
     def history_head(self, test_id: UUID) -> Row:
         [head] = self.tx.execute(
-            """select (select max(version) from keys.answer_key_versions
-                       where test_id = %(t)s and approved_at is not null) as version,
+            f"""select (select version from keys.answer_key_versions
+                       where id = {approved_version("%(t)s")}) as version,
                       (select count(*) from attempts a join assignments g on g.id = a.assignment_id
-                       where g.test_id = %(t)s and a.status <> 'in_progress') as "submittedAttempts" """,
+                       where g.test_id = %(t)s and a.status <> 'in_progress') as "submittedAttempts" """,  # noqa: S608  # a constant, no input
             {"t": test_id},
         ).fetchall()
         return head

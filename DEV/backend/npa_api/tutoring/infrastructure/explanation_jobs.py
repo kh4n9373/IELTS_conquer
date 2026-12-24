@@ -16,12 +16,8 @@ def queue_explanations(tx: Conn, teacher_id: UUID, test_id: UUID) -> None:
 
 def queue_rewritten_explanations(tx: Conn, teacher_id: UUID, test_id: UUID) -> None:
     """After a key correction. A test that was never assigned has none to rewrite."""
-    tx.execute(
-        """insert into explain_jobs (test_id, teacher_id)
-           select %s, %s where exists (select 1 from assignments where test_id = %s)
-           on conflict (test_id) where state in ('queued', 'running') do nothing""",
-        (test_id, teacher_id, test_id),
-    )
+    if tx.execute("select 1 from assignments where test_id = %s limit 1", (test_id,)).fetchone():
+        queue_explanations(tx, teacher_id, test_id)
 
 
 def queue_explanations_as_system(conn: Conn, test_id: UUID) -> None:

@@ -679,7 +679,7 @@ FINISH: dict[str, tuple[float, Finish]] = {
             w.h, w.students[0].cookie, "POST", f"/api/attempts/{attempt}/submit", {"writerToken": token}
         ).status,
     ),
-    "sweep": (5, lambda w, *_: 200 if sweep_once(w.h.app.state.ctx) == 1 else 0),
+    "sweep": (5, lambda w, *_: 200 if sweep_once(w.h) == 1 else 0),
 }
 
 
@@ -687,7 +687,7 @@ FINISH: dict[str, tuple[float, Finish]] = {
 def nothing_open(h: Harness) -> None:
     """Settles what other tests left open, so the sweep below has one attempt."""
     with h.later(days=30):
-        sweep_once(h.app.state.ctx, limit=1000)
+        sweep_once(h, limit=1000)
 
 
 @pytest.mark.parametrize("how", FINISH)

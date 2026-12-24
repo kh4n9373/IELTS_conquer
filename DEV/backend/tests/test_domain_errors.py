@@ -1,11 +1,10 @@
 """Every error name raised by a SQL function reaches the client as a fixed status and code."""
 
 import pytest
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 from fastapi.testclient import TestClient
 
 from conftest import Harness
-from npa_api.core.http import CtxDep
 from npa_api.shared.api.http import GuardedRoute, access
 from npa_api.shared.domain.errors import DomainError
 from npa_api.shared.infrastructure.db import domain_errors
@@ -15,8 +14,8 @@ router = APIRouter(route_class=GuardedRoute)
 
 @router.get("/api/test-raise/{name}")
 @access("public")
-def raise_in_sql(name: str, ctx: CtxDep) -> None:
-    with ctx.pool.connection() as conn, domain_errors():
+def raise_in_sql(name: str, request: Request) -> None:
+    with request.app.state.test_pool.connection() as conn, domain_errors():
         conn.execute("select set_config('test.name', %s, true)", (name,))
         conn.execute("do $$ begin raise exception '%', current_setting('test.name'); end $$")
 
@@ -106,6 +105,7 @@ def test_domain_error_has_one_status_and_code(
     h: Harness, monkeypatch: pytest.MonkeyPatch, name: str, status: int, code: str
 ) -> None:
     monkeypatch.setattr(h.app.router, "routes", [*h.app.router.routes, *router.routes])
+    monkeypatch.setattr(h.app.state, "test_pool", h.db.app_pool, raising=False)
     client = TestClient(h.app, raise_server_exceptions=False)
     for source in ("test-raise", "test-domain"):
         res = client.get(f"/api/{source}/{name}")

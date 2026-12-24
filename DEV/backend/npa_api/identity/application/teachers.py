@@ -81,7 +81,7 @@ class ApproveTeacher:
     activate: SetTeacherStatus
 
     def __call__(self, identity: Identity, teacher_id: UUID) -> None:
-        # Two transactions, as before the move: a lock in between is overwritten (#107).
+        # Two transactions: a lock in between is overwritten (#107).
         with self.begin(identity) as work:
             check_pending(_lock_status(work, teacher_id))
         self.activate(identity, teacher_id)

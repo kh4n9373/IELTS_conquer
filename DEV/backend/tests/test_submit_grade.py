@@ -56,10 +56,6 @@ def quiet(h: Harness) -> Iterator[None]:
     yield
 
 
-def ctx(h: Harness) -> Any:
-    return h.app.state.ctx
-
-
 def open_attempt(h: Harness, room: Room, *answers: tuple[int, str], **extra: Any) -> tuple[Any, str, str]:
     """Starts an attempt at 05:00 (deadline 06:00) with saved answers."""
     aid, s = room.assign(h, **extra), room.student()
@@ -116,32 +112,31 @@ def race(*jobs: Any) -> list[Any]:
 
 def test_concurrent_submit_grades_once(h: Harness, room: Room) -> None:
     _, attempt, _ = open_attempt(h, room, (1, "alpha"))
-    c, aid = ctx(h), UUID(attempt)
+    aid = UUID(attempt)
     with h.later(hours=2, minutes=10):
-        out = race(*[lambda: settle_attempt(c, aid, source="student")] * 4)
+        out = race(*[lambda: settle_attempt(h, aid, source="student")] * 4)
     assert out.count(True) == 1 and len(runs(h, attempt)) == 1
 
 
 def test_concurrent_sweepers_grade_once(h: Harness, room: Room) -> None:
     _, attempt, _ = open_attempt(h, room, (1, "alpha"))
-    c = ctx(h)
     with h.later(days=2):
-        out = race(*[lambda: sweep_once(c)] * 3)
+        out = race(*[lambda: sweep_once(h)] * 3)
     assert sum(out) == 1 and len(runs(h, attempt)) == 1
 
 
 def test_concurrent_submit_and_sweep_grade_once(h: Harness, room: Room) -> None:
     _, attempt, _ = open_attempt(h, room, (1, "alpha"))
-    c, aid = ctx(h), UUID(attempt)
+    aid = UUID(attempt)
     with h.later(days=2):
-        race(lambda: settle_attempt(c, aid, source="student"), lambda: sweep_once(c))
+        race(lambda: settle_attempt(h, aid, source="student"), lambda: sweep_once(h))
     assert len(runs(h, attempt)) == 1
 
 
 def test_timeout_auto_submits_saved_answers(h: Harness, room: Room) -> None:  # S2
     _, attempt, _ = open_attempt(h, room, (1, "alpha"), (3, "gamma"))
     with h.later(hours=3, minutes=1):
-        assert sweep_once(ctx(h)) == 1
+        assert sweep_once(h) == 1
     assert status(h, attempt) == "auto_submitted"
     assert runs(h, attempt)[0]["correct"] == 2
 
@@ -149,12 +144,12 @@ def test_timeout_auto_submits_saved_answers(h: Harness, room: Room) -> None:  # 
 def test_not_settled_before_grace_ends(h: Harness, room: Room) -> None:
     _, attempt, _ = open_attempt(h, room, (1, "alpha"))
     with h.later(hours=3):  # 06:00:00 is the deadline
-        assert sweep_once(ctx(h)) == 0
+        assert sweep_once(h) == 0
     with h.later(hours=3, seconds=30):
-        assert sweep_once(ctx(h)) == 0
+        assert sweep_once(h) == 0
     assert status(h, attempt) == "in_progress"
     with h.later(hours=3, seconds=31):
-        assert sweep_once(ctx(h)) == 1
+        assert sweep_once(h) == 1
 
 
 def test_request_after_grace_settles_without_sweeper(h: Harness, room: Room) -> None:
@@ -172,7 +167,7 @@ def test_late_answers_are_not_graded_but_kept(h: Harness, room: Room) -> None:
     with h.later(hours=3, seconds=31):  # after grace: kept, not graded
         res = save(h, s, attempt, token, item(3, "gamma", 11))
         assert res.json["late"] == [3]  # this request also settled the attempt
-        assert sweep_once(ctx(h)) == 0
+        assert sweep_once(h) == 0
     assert runs(h, attempt)[0]["correct"] == 2
     late = h.owner_rows("select question_number, value from late_answers where attempt_id = %s", (attempt,))
     assert late == [{"question_number": 3, "value": "gamma"}]
@@ -181,7 +176,7 @@ def test_late_answers_are_not_graded_but_kept(h: Harness, room: Room) -> None:
 def test_deadline_is_earlier_of_duration_and_due(h: Harness, room: Room) -> None:
     s, attempt, _ = open_attempt(h, room, (1, "alpha"), dueAt="2026-11-22T05:30:00Z")
     with h.later(hours=2, minutes=40):  # 05:40: past due 05:30 + grace, before start + 60 min
-        assert sweep_once(ctx(h)) == 1
+        assert sweep_once(h) == 1
     assert status(h, attempt) == "auto_submitted"
 
 
@@ -194,7 +189,7 @@ def test_removed_student_saved_answers_still_graded(h: Harness, room: Room) -> N
         assert submit_with(h, s, attempt, token).status == 403
         assert status(h, attempt) == "in_progress"
     with h.later(hours=3, minutes=5):
-        assert sweep_once(ctx(h)) == 1
+        assert sweep_once(h) == 1
     assert status(h, attempt) == "auto_submitted" and runs(h, attempt)[0]["correct"] == 1
 
 
@@ -207,10 +202,10 @@ def test_failure_rolls_back_whole_settle(h: Harness, room: Room, monkeypatch: py
 
     monkeypatch.setattr(grading_run, "grade", boom)
     with h.later(days=2):
-        assert sweep_once(ctx(h)) == 0
+        assert sweep_once(h) == 0
         assert status(h, attempt) == "in_progress" and runs(h, attempt) == []
         monkeypatch.setattr(grading_run, "grade", real)  # "restart": a later sweep grades it
-        assert sweep_once(ctx(h)) == 1
+        assert sweep_once(h) == 1
     assert len(runs(h, attempt)) == 1
 
 
@@ -229,7 +224,7 @@ def test_one_failing_attempt_does_not_stop_sweep(
 
     monkeypatch.setattr(grading_run, "grade", flaky)
     with h.later(days=2):
-        assert sweep_once(ctx(h)) == 1
+        assert sweep_once(h) == 1
     assert sorted([status(h, a1), status(h, a2)]) == ["auto_submitted", "in_progress"]
 
 
@@ -268,7 +263,7 @@ def test_grading_failure_log_has_no_answer_values(
 
     monkeypatch.setattr(grading_run, "grade", boom)
     with h.later(days=2), caplog.at_level("DEBUG"):
-        sweep_once(ctx(h))
+        sweep_once(h)
     assert attempt in caplog.text
     assert "secret-typed-value" not in caplog.text
 
