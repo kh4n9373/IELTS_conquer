@@ -26,6 +26,7 @@ from ..shared.application.files import FileStore
 from ..shared.domain.clock import Clock
 from ..shared.domain.identity import Identity
 from ..shared.infrastructure.db import Conn, Pool, open_pool, with_identity
+from ..shared.infrastructure.logs import quiet_http_logs
 from ..shared.infrastructure.storage import S3_NAMES, create_store
 from .gemini import DEFAULT_MODEL, GeminiParser, Parser
 from .paddle import PaddleOcrProvider
@@ -356,12 +357,6 @@ def run_once(
     if code is not None:
         settle(pool, job, code, now())
     return True
-
-
-def quiet_http_logs() -> None:
-    """httpx logs each request URL at INFO, and result URLs carry signatures."""
-    logging.getLogger("httpx").setLevel(logging.WARNING)
-    logging.getLogger("httpcore").setLevel(logging.WARNING)
 
 
 def install_stop_handlers(stop: threading.Event) -> None:
