@@ -995,7 +995,7 @@ def network(
 ) -> Iterator[list[httpx.Request]]:
     """The settings `main` needs, the throwaway database and a fake network. Gives the requests sent.
 
-    A worker that nothing stops is stopped after 45 seconds, so a broken one fails its test and never hangs."""
+    A worker that nothing stops is stopped after 45 seconds, so a broken one fails its test, not hangs."""
     monkeypatch.setenv("DATABASE_URL", url_for(h.db.name, "npa_app"))
     for name in ("S3_ENDPOINT", "S3_PUBLIC_ENDPOINT", "S3_BUCKET", "S3_ACCESS_KEY", "S3_SECRET_KEY"):
         monkeypatch.setenv(name, "http://store.test")
