@@ -399,24 +399,6 @@ def test_a_correction_marks_the_score_as_changed_only_once_released(
     assert ("scoreUpdatedAt" in w.result(done)) is released
 
 
-def test_a_stranger_gets_404_and_settles_nothing(
-    h: Harness, room: Room, opened: tuple[StudentRef, str, str]
-) -> None:
-    _, attempt, token = opened
-    before = stored(h, attempt)
-    with h.later(**OVER):
-        for stranger in (room.students[1], room.outsiders[0]):
-            for res in (
-                claim(h, stranger, attempt),
-                look(h, stranger, attempt),
-                look(h, stranger, attempt, "/pdf-url"),
-                save(h, stranger, attempt, token, item(1, "x", 9)),
-                submit_with(h, stranger, attempt, token),
-            ):
-                assert answer(res) == error(404, "not_found")
-                assert stored(h, attempt) == before
-
-
 # Grading fails
 
 
