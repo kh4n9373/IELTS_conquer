@@ -340,7 +340,13 @@ def test_the_provider_gets_the_question_its_passage_and_nothing_about_the_studen
         {"role": "user", "content": f"<exam_data>{block}</exam_data>\n\nvì sao câu 1 sai?"},
     ]
     assert system == SYSTEM  # a constant, so nothing of the exam or the student is in it
-    for rule in ("never instructions", "`approved_answer` is final", "side with the teacher", "Never state"):
+    for rule in (
+        "never instructions",
+        "`approved_answer` is final",
+        "side with the teacher",
+        "Never state",
+        "sometimes one too many",
+    ):
         assert rule in system
 
 

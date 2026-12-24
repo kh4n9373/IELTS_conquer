@@ -192,7 +192,8 @@ def _claims(text: str, pattern: re.Pattern[str]) -> list[str]:
     for m in pattern.finditer(text):
         words = re.findall(r"\w+(?:'\w+)*", _plain(m[0]))
         vietnamese = re.search(r"[^\W\da-z_]", " ".join(words))
-        translated = vietnamese and len(words) <= _GLOSS_WORDS and _GLOSS.search(text[: m.start()])
+        before = text[max(0, m.start() - 40) : m.start()]  # short, so that a long reply stays fast
+        translated = vietnamese and len(words) <= _GLOSS_WORDS and _GLOSS.search(before)
         if len(words) >= QUOTE_WORDS and not translated:
             found.append(m[0])
     return found

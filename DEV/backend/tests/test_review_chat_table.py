@@ -119,6 +119,7 @@ IS_FINE = [
     "No band here, sorry. Read the 3rd line again.",
     "Mình không nêu band. Có 2 lý do khiến câu 3 sai.",
     "Mình không nêu band được, bạn hỏi giáo viên nhé.",
+    "I can't turn 3 correct into a band.",
     # other numbers, no band
     "Câu 3 sai vì bài nói thị trấn có 4 lò nung, không phải 5.",
     "Năm 1875 có 1,200 thợ, tức khoảng 6.5 lần trước đó.",
@@ -193,6 +194,14 @@ def test_a_good_reply_is_shown_as_written(reply: str) -> None:
 @pytest.mark.parametrize(("reply", "end"), GLOSSES)
 def test_a_vietnamese_gloss_is_shown_without_its_marks(reply: str, end: str) -> None:
     assert check_reply(reply, SOURCES).endswith(end)
+
+
+def test_a_gloss_has_at_most_eight_syllables() -> None:
+    eight = "các lò nung cháy suốt cả ngày đêm"
+    assert check_reply(f'Tức là "{eight}".', SOURCES) == f"Tức là {eight}."
+    with pytest.raises(Withheld) as err:
+        check_reply(f'Tức là "{eight} đó".', SOURCES)
+    assert err.value.reason == "quote"
 
 
 # What the student writes after asking about question 3, and the questions sent. The one meant comes first

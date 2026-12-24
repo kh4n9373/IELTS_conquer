@@ -295,7 +295,9 @@ def test_talking_about_bands_without_giving_one_is_fine(reply: str) -> None:
     assert check_reply(reply, [*SOURCES, "a band of 5 players"]) == reply
 
 
-@pytest.mark.parametrize("text", ["\n", " ", '"', "„", "“", "> \n", "-\n", "band ", " 'a", "1. "])
+@pytest.mark.parametrize(
+    "text", ["\n", " ", '"', "„", "“", "> \n", "-\n", "band ", " 'a", "1. ", '"a b c é" ']
+)
 def test_a_reply_that_repeats_itself_is_checked_quickly(text: str) -> None:
     started = time.monotonic()
     with contextlib.suppress(Withheld):
