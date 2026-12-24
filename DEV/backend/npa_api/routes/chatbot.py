@@ -1,13 +1,12 @@
 """Student chat with the LLM (Groq, then Gemini). Nothing is stored or logged."""
 
-from datetime import timedelta
 from typing import Literal
 
 from fastapi import APIRouter
 
 from ..core.http import Body, CtxDep, GuardedRoute, HttpError, IdentityDep, access, storable
+from ..delivery.domain.attempt import grace_cutoff
 from ..explain.llm import LlmError
-from ..grading.settle import GRACE_SECONDS
 from ..shared.infrastructure.db import with_identity
 from .consent import has_consent
 
@@ -54,7 +53,7 @@ def chat(body: ChatBody, ctx: CtxDep, identity: IdentityDep) -> dict[str, str]:
         if tx.execute(
             """select 1 from attempts where student_id = app.user_id()
                and status = 'in_progress' and deadline_at >= %s limit 1""",
-            (ctx.now() - timedelta(seconds=GRACE_SECONDS),),
+            (grace_cutoff(ctx.now()),),
         ).fetchone():
             raise HttpError(409, "exam_in_progress")
     if ctx.chat is None:

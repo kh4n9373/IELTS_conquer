@@ -5,7 +5,7 @@ from typing import Any
 
 import pytest
 
-from npa_api.grading import settle
+from npa_api.delivery.infrastructure import settling as settle
 from npa_api.grading.domain.run import grade_attempt
 
 

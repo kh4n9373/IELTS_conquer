@@ -50,6 +50,8 @@ def raise_in_python(code: str) -> None:
         ("invalid_release", 409, "invalid_release"),
         ("assignment_cancelled", 409, "assignment_cancelled"),
         ("assignment_started", 409, "assignment_started"),
+        ("stale_device", 409, "stale_device"),
+        ("storage_unavailable", 503, "storage_unavailable"),
         # Internal faults: never named to the client.
         ("not_allowed", 500, "internal_error"),
         ("already_final", 500, "internal_error"),

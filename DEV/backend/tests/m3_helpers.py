@@ -7,6 +7,7 @@ from uuid import UUID, uuid4
 from fakes import make_pdf
 
 from conftest import Harness
+from npa_api.bootstrap import attempt_use_cases
 
 Range = tuple[int, int, str, int | None]
 
@@ -80,3 +81,11 @@ def make_class_with_students(h: Harness, teacher_cookie: str, count: int) -> tup
         )
         students.append(StudentRef(sid, email, h.login(email)))
     return class_id, students
+
+
+def settle_attempt(ctx: Any, attempt_id: UUID, *, source: Any) -> bool:
+    return attempt_use_cases(ctx.pool, ctx.now, None).settling.settle(attempt_id, source=source)
+
+
+def sweep_once(ctx: Any, limit: int = 50) -> int:
+    return attempt_use_cases(ctx.pool, ctx.now, None).settling.sweep(limit)

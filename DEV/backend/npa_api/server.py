@@ -11,8 +11,8 @@ from .app import build_app
 from .core.google import GoogleVerifier, TokenInfoVerifier
 from .core.mailer import ConsoleMailer
 from .core.storage import FileStore, S3FileStore
+from .delivery.infrastructure.sweep_thread import SweepThread
 from .explain.llm import chat_from_env
-from .grading.settle import SweepThread
 from .shared.infrastructure.db import open_pool
 
 
@@ -56,7 +56,7 @@ def create_app() -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         # Started here, not in build_app, so tests that build the app never get a background thread.
-        sweeper = SweepThread(app.state.ctx)
+        sweeper = SweepThread(app.state.attempts.settling.sweep)
         sweeper.start()
         try:
             yield

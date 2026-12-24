@@ -9,15 +9,15 @@ from uuid import UUID, uuid4
 
 import psycopg
 import pytest
-from m3_helpers import StudentRef, make_class_with_students, publish_test
+from m3_helpers import StudentRef, make_class_with_students, publish_test, settle_attempt, sweep_once
 from test_attempts import enter, item, save, submit_with
 from test_explain_db import assign as assign_new_class
 from test_explain_db import typed_test
 from test_explain_review import explain, review, states
 
 from conftest import Harness, Result
-from npa_api.grading import regrade, settle
-from npa_api.grading.settle import settle_attempt, sweep_once
+from npa_api.delivery.application import settling as settle
+from npa_api.grading import regrade
 from npa_api.routes import test_keys as key_routes
 from npa_api.shared.domain.identity import Identity
 from npa_api.shared.infrastructure.db import with_identity

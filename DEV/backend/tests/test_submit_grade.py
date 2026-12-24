@@ -5,13 +5,13 @@ from typing import Any
 from uuid import UUID
 
 import pytest
-from m3_helpers import make_class_with_students, publish_test
+from m3_helpers import make_class_with_students, publish_test, settle_attempt, sweep_once
 from test_attempts import enter, item, save, submit_with
 
 from conftest import Harness
-from npa_api.grading import settle
+from npa_api.delivery.application.settling import SettleAttempts
+from npa_api.delivery.infrastructure.sweep_thread import SweepThread
 from npa_api.grading.domain import run as grading_run
-from npa_api.grading.settle import SweepThread, settle_attempt, sweep_once
 
 KEY = {1: ["alpha"], 2: ["beta"], 3: ["gamma"]}
 OPEN = "2026-11-22T04:00:00Z"
@@ -275,7 +275,7 @@ def test_grading_failure_log_has_no_answer_values(
 
 def test_sweep_thread_settles_and_stops_cleanly(h: Harness, room: Room) -> None:
     _, attempt, _ = open_attempt(h, room, (1, "alpha"))
-    thread = SweepThread(ctx(h), interval=0.05)
+    thread = SweepThread(h.app.state.attempts.settling.sweep, interval=0.05)
     with h.later(days=2):
         thread.start()
         for _ in range(100):
@@ -295,8 +295,8 @@ def test_sweep_thread_survives_a_failing_round(h: Harness, monkeypatch: pytest.M
             raise RuntimeError("db down")
         return 0
 
-    monkeypatch.setattr(settle, "sweep_once", flaky)
-    thread = SweepThread(ctx(h), interval=0.02)
+    monkeypatch.setattr(SettleAttempts, "sweep", flaky)
+    thread = SweepThread(h.app.state.attempts.settling.sweep, interval=0.02)
     thread.start()
     for _ in range(100):
         if len(rounds) >= 3:
