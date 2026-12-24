@@ -1,0 +1,51 @@
+"""Every error name raised by a SQL function reaches the client as a fixed status and code."""
+
+import pytest
+from fastapi import APIRouter
+from fastapi.testclient import TestClient
+
+from conftest import Harness
+from npa_api.core.http import CtxDep, GuardedRoute, access, domain_errors
+
+router = APIRouter(route_class=GuardedRoute)
+
+
+@router.get("/api/test-raise/{name}")
+@access("public")
+def raise_in_sql(name: str, ctx: CtxDep) -> None:
+    with ctx.pool.connection() as conn, domain_errors():
+        conn.execute("select set_config('test.name', %s, true)", (name,))
+        conn.execute("do $$ begin raise exception '%', current_setting('test.name'); end $$")
+
+
+@pytest.mark.parametrize(
+    ("name", "status", "code"),
+    [
+        ("invite_invalid", 404, "not_found"),
+        ("email_taken", 409, "email_taken"),
+        ("other_teacher", 409, "other_teacher"),
+        ("not_found", 404, "not_found"),
+        ("not_open", 409, "not_open"),
+        ("closed", 409, "not_open"),
+        ("no_attempts_left", 409, "no_attempts_left"),
+        ("removed_from_class", 403, "removed_from_class"),
+        ("test_archived", 409, "test_archived"),
+        ("attempt_closed", 409, "attempt_closed"),
+        ("invalid_items", 400, "invalid_input"),
+        ("ticket_invalid", 400, "ticket_invalid"),
+        # Internal faults: never named to the client.
+        ("not_allowed", 500, "internal_error"),
+        ("already_final", 500, "internal_error"),
+        ("invalid_status", 500, "internal_error"),
+        ("invalid_state", 500, "internal_error"),
+        ("attempt_open", 500, "internal_error"),
+        ("stale_key", 500, "internal_error"),
+        ("audit_log is append-only", 500, "internal_error"),
+    ],
+)
+def test_sql_error_keeps_its_status_and_code(
+    h: Harness, monkeypatch: pytest.MonkeyPatch, name: str, status: int, code: str
+) -> None:
+    monkeypatch.setattr(h.app.router, "routes", [*h.app.router.routes, *router.routes])
+    res = TestClient(h.app, raise_server_exceptions=False).get(f"/api/test-raise/{name}")
+    assert (res.status_code, res.json()) == (status, {"error": code})
