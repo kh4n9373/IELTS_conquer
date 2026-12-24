@@ -12,10 +12,10 @@ import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_c
 from psycopg.types.json import Jsonb
 
+from ..authoring.application.ports import PdfRejected
 from ..authoring.domain.answer_key import NUMBERED, Origin, normalize_answers
 from ..authoring.infrastructure.answer_keys import PostgresAnswerKeys
 from ..shared.infrastructure.db import Conn
-from .pdf import PdfRejected
 from .regions import BBox, fraction_box
 
 MIN_CONFIDENCE = 0.90

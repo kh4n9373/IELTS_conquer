@@ -15,9 +15,12 @@ from fakes import make_pdf
 from PIL import Image
 
 from conftest import Harness
+from npa_api.authoring.application.files import UploadFile
+from npa_api.authoring.application.ports import PdfRejected
+from npa_api.authoring.domain import asset
 from npa_api.authoring.domain.readiness import readiness
-from npa_api.exams.pdf import PdfRejected, inspect_pdf
-from npa_api.routes import test_files
+from npa_api.authoring.infrastructure.pdf import inspect_pdf
+from npa_api.bootstrap import file_use_cases
 
 MB = 1024 * 1024
 LIMIT = 30 * MB
@@ -239,7 +242,7 @@ def test_failed_commit_removes_the_new_object(
     def boom(*_: Any, **__: Any) -> Any:
         raise RuntimeError("db down")
 
-    monkeypatch.setattr(test_files, "commit_asset", boom)
+    monkeypatch.setattr(UploadFile, "commit", boom)
     with pytest.raises(RuntimeError, match="db down"):
         put_raw(h, t["a"], f"/api/tests/{tid}/pdf", make_pdf(1))
     assert h.store.objects == before
@@ -260,7 +263,8 @@ def test_without_a_store_upload_and_url_return_503_after_authorization(
     h: Harness, t: dict[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     tid = make(h, t["a"])
-    monkeypatch.setattr(h.app.state.ctx, "store", None)
+    no_store = file_use_cases(h.db.app_pool, lambda: h.now, None)
+    monkeypatch.setitem(h.app.state._state, "files", no_store)
     res = put_raw(h, t["a"], f"/api/tests/{tid}/pdf", make_pdf(1))
     assert (res.status_code, res.json()) == (503, {"error": "storage_unavailable"})
     assert h.call(t["a"], "GET", f"/api/tests/{tid}/pdf-url").status == 503
@@ -561,7 +565,7 @@ def test_converted_pdf_over_the_limit_returns_413(
     data = image_bytes("PNG")
     tid = make(h, t["a"])
     before = set(h.store.objects)
-    monkeypatch.setattr(test_files, "MAX_BYTES", len(data) + 1)
+    monkeypatch.setattr(asset, "MAX_BYTES", len(data) + 1)
     res = put_raw(h, t["a"], f"/api/tests/{tid}/key-source", data, "image/png")
     assert (res.status_code, res.json()) == (413, {"error": "file_too_large"})
     assert set(h.store.objects) == before

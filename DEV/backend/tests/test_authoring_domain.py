@@ -1,6 +1,7 @@
 """The rules of a test and its key, without a database."""
 
 from collections.abc import Callable
+from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
 
@@ -8,9 +9,10 @@ import pytest
 
 from npa_api.authoring.application.structure import RangeBody
 from npa_api.authoring.domain import test as rules
-from npa_api.authoring.domain.answer_key import split_sent
+from npa_api.authoring.domain.answer_key import AnswerKey, split_sent
+from npa_api.authoring.domain.asset import MAX_BYTES, Asset, OcrJob, accepts, require_size, starts_ocr
 from npa_api.authoring.domain.readiness import readiness
-from npa_api.authoring.domain.structure import changed_questions, ranges_of
+from npa_api.authoring.domain.structure import changed_questions, ranges_of, require_room
 from npa_api.shared.domain.errors import DomainError
 
 Shape = tuple[str, int | None, list[str]]
@@ -38,6 +40,69 @@ def test_only_a_draft_changes_and_only_a_published_test_is_archived(
     test = rules.Test(id=uuid4(), teacher_id=uuid4(), authoring="pdf", status=status)
     assert code_of(test.require_draft) == as_draft
     assert code_of(test.require_published) == as_published
+
+
+@pytest.mark.parametrize(
+    ("status", "code"), [("draft", None), ("published", None), ("archived", "test_locked")]
+)
+def test_only_an_archived_test_is_closed_for_another_reading(status: Any, code: str | None) -> None:
+    test = rules.Test(id=uuid4(), teacher_id=uuid4(), authoring="pdf", status=status)
+    assert code_of(test.require_not_archived) == code
+
+
+def test_questions_are_imported_into_a_typed_test_with_an_open_key() -> None:
+    def test(authoring: Any) -> rules.Test:
+        return rules.Test(id=uuid4(), teacher_id=uuid4(), authoring=authoring, status="draft")
+
+    assert code_of(test("manual").require_manual) is None
+    assert code_of(test("pdf").require_manual) == "not_manual"
+    assert code_of(AnswerKey(uuid4(), 1, None).require_unapproved) is None
+    assert code_of(AnswerKey(uuid4(), 1, datetime.now(UTC)).require_unapproved) == "test_locked"
+    assert code_of(lambda: require_room(95, 5)) is None
+    assert code_of(lambda: require_room(95, 6)) == "too_many_questions"
+
+
+@pytest.mark.parametrize(
+    ("kind", "media_type", "accepted"),
+    [
+        ("student_pdf", "application/pdf", True),
+        ("student_pdf", "image/png", False),
+        ("key_source", "application/pdf", True),
+        ("key_source", "image/png", True),
+        ("key_source", "image/jpeg", True),
+        ("key_source", "image/gif", False),
+        ("key_source", "", False),
+    ],
+)
+def test_which_files_are_accepted(kind: Any, media_type: str, accepted: bool) -> None:
+    assert accepts(kind, media_type) is accepted
+
+
+def test_a_file_holds_30_mb() -> None:
+    assert MAX_BYTES == 31_457_280
+    assert code_of(lambda: require_size(MAX_BYTES)) is None
+    assert code_of(lambda: require_size(MAX_BYTES + 1)) == "file_too_large"
+
+
+def test_only_a_student_pdf_sent_with_process_goes_to_ocr() -> None:
+    assert starts_ocr("student_pdf", True)
+    assert not starts_ocr("student_pdf", False)
+    assert not starts_ocr("key_source", True)
+
+
+def test_a_link_is_refused_for_a_replaced_file() -> None:
+    asset = Asset(uuid4(), "key", None)
+    assert code_of(lambda: asset.require_revision(None)) is None
+    assert code_of(lambda: asset.require_revision(asset.id)) is None
+    assert code_of(lambda: asset.require_revision(uuid4())) == "key_source_changed"
+
+
+def test_only_a_failed_reading_of_an_approved_file_is_retried() -> None:
+    assert code_of(Asset(uuid4(), "key", datetime.now(UTC)).require_ocr_approved) is None
+    assert code_of(Asset(uuid4(), "key", None).require_ocr_approved) == "ocr_not_retryable"
+    for state in ("queued", "running", "done", "failed"):
+        code = None if state == "failed" else "ocr_not_retryable"
+        assert code_of(OcrJob(uuid4(), state).require_failed) == code  # type: ignore[arg-type]
 
 
 CHOICE: Shape = ("multiple_choice", None, ["red", "blue"])

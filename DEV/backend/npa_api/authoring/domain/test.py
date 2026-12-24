@@ -23,6 +23,14 @@ class Test:
         if self.status != "draft":
             raise DomainError("test_locked")
 
+    def require_not_archived(self) -> None:
+        if self.status == "archived":
+            raise DomainError("test_locked")
+
+    def require_manual(self) -> None:
+        if self.authoring != "manual":
+            raise DomainError("not_manual")
+
     def require_published(self) -> None:
         if self.status != "published":
             raise DomainError("test_not_published")

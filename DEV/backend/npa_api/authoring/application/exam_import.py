@@ -7,17 +7,19 @@ back to the AI. Nothing in the document is ever executed or rendered as HTML.
 
 import json
 import re
+from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError
 
-from ..authoring.domain.answer_key import MAX_ANSWER_LENGTH, MAX_ANSWERS
-from ..shared.domain.question_types import QUESTION_GROUPS
-from ..shared.domain.text import storable
+from ...shared.domain.question_types import QUESTION_GROUPS
+from ...shared.domain.text import storable
+from ..domain.answer_key import MAX_ANSWER_LENGTH, MAX_ANSWERS
+from ..domain.structure import MAX_IMPORTED
 
 SCHEMA_ID = "panxg-exam/v1"
+GUIDE = Path(__file__).with_name("panxg-exam-v1-ai-guide.md")
 MAX_JSON_BYTES = 1_000_000
-MAX_QUESTIONS = 100
 MAX_PARAGRAPH = 10_000
 MAX_PASSAGE = 30_000
 MAX_TEXT = 2_000
@@ -54,7 +56,7 @@ class Option(Model):
 
 
 class Question(Model):
-    number: Annotated[int, Field(ge=1, le=MAX_QUESTIONS)]
+    number: Annotated[int, Field(ge=1, le=MAX_IMPORTED)]
     prompt: Text | None = Field(
         None, description="The question text. Omit when the group content holds {{n}}."
     )

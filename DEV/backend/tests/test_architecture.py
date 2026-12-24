@@ -39,11 +39,8 @@ LEGACY = {
     "core/http.py",
     "core/mailer.py",
     "core/security.py",
-    "exams/image.py",
     "exams/key_import.py",
-    "exams/pdf.py",
     "exams/regions.py",
-    "exams/schema_v1.py",
     "explain/batch.py",
     "explain/llm.py",
     "explain/worker.py",
@@ -59,8 +56,6 @@ LEGACY = {
     "routes/consent.py",
     "routes/invites.py",
     "routes/profile.py",
-    "routes/test_files.py",
-    "routes/test_import.py",
     "routes/test_keys.py",
 }
 # (new module, old module it still needs), both as paths, e.g. ("delivery/api/routes.py", "core/http.py").

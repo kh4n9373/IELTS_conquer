@@ -7,6 +7,7 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
+from ...shared.domain.errors import DomainError
 from ...shared.domain.text import storable
 
 Origin = Literal["manual", "text_layer", "scan"]
@@ -25,6 +26,10 @@ class AnswerKey:
     id: UUID
     version: int
     approved_at: datetime | None
+
+    def require_unapproved(self) -> None:
+        if self.approved_at is not None:
+            raise DomainError("test_locked")
 
 
 def split_sent(sent: Mapping[int, list[str] | None]) -> tuple[dict[int, list[str]], list[int]]:

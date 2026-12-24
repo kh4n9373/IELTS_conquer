@@ -1,7 +1,6 @@
 """PDF inspection with pypdfium2. Runs on untrusted files, so it only reads structure and text."""
 
 import hashlib
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -10,21 +9,10 @@ import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_c
 from pypdf.errors import DependencyError
 
+from ..application.ports import PdfInfo, PdfRejected
+
 MAX_PAGES = 100
 MAGIC = b"%PDF-"
-
-
-class PdfRejected(Exception):
-    def __init__(self, code: str) -> None:
-        super().__init__(code)
-        self.code = code
-
-
-@dataclass(frozen=True)
-class PdfInfo:
-    page_count: int
-    has_text_layer: bool
-    sha256: str
 
 
 def _digest(path: Path) -> str:

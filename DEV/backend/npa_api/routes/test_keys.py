@@ -7,6 +7,7 @@ from fastapi import APIRouter
 from pydantic import Field, model_validator
 
 from ..authoring.api.tests import TEACHER
+from ..authoring.application.ports import PdfRejected
 from ..authoring.application.tests import lock_draft, lock_test
 from ..authoring.domain.answer_key import normalize_answers, parse_pasted_key
 from ..authoring.infrastructure.answer_keys import PostgresAnswerKeys
@@ -14,7 +15,6 @@ from ..authoring.infrastructure.test_rows import VISIBLE_JOB
 from ..authoring.infrastructure.tests import PostgresTests
 from ..core.http import CtxDep
 from ..exams.key_import import KeyLine, apply_drafts, parse_key_lines, pdf_lines
-from ..exams.pdf import PdfRejected
 from ..grading.regrade import key_history, regrade_test
 from ..shared.api.http import GuardedRoute, HttpError, IdentityDep, access, not_found
 from ..shared.application.fields import Body

@@ -4,11 +4,18 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from functools import partial
 
+from .authoring.api.files import FileUseCases
 from .authoring.api.tests import TestUseCases
+from .authoring.application.files import FileUrl, RetryOcr, UploadFile
+from .authoring.application.import_questions import ImportQuestions
+from .authoring.application.ports import Begin as BeginAuthoring
 from .authoring.application.ports import Work as AuthoringWork
 from .authoring.application.test_queries import TestQueries
 from .authoring.application.tests import ArchiveTest, CreateTest, PublishTest, SaveStructure, UpdateTest
 from .authoring.infrastructure.answer_keys import PostgresAnswerKeys
+from .authoring.infrastructure.assets import PostgresAssets, PostgresOcrJobs
+from .authoring.infrastructure.image import replace_with_pdf
+from .authoring.infrastructure.pdf import inspect_pdf
 from .authoring.infrastructure.test_rows import PostgresTestRows
 from .authoring.infrastructure.tests import PostgresTests
 from .delivery.api.assignments import AssignmentUseCases
@@ -53,17 +60,24 @@ def session_lookup(pool: Pool, now: Clock) -> Callable[[str], Identity | None]:
     return identity_of
 
 
-def test_use_cases(pool: Pool, now: Clock) -> TestUseCases:
+def authoring_begin(pool: Pool) -> BeginAuthoring:
     @contextmanager
     def begin(identity: Identity) -> Iterator[AuthoringWork]:
         with with_identity(pool, identity) as tx:
             yield AuthoringWork(
                 tests=PostgresTests(tx),
                 keys=PostgresAnswerKeys(tx),
+                assets=PostgresAssets(tx),
+                ocr_jobs=PostgresOcrJobs(tx),
                 rows=PostgresTestRows(tx),
                 audit=partial(write_audit, tx),
             )
 
+    return begin
+
+
+def test_use_cases(pool: Pool, now: Clock) -> TestUseCases:
+    begin = authoring_begin(pool)
     return TestUseCases(
         create=CreateTest(begin),
         update=UpdateTest(begin),
@@ -72,6 +86,19 @@ def test_use_cases(pool: Pool, now: Clock) -> TestUseCases:
         archive=ArchiveTest(begin),
         queries=TestQueries(begin),
     )
+
+
+def file_use_cases(pool: Pool, now: Clock, store: FileStore | None) -> FileUseCases:
+    begin = authoring_begin(pool)
+    return FileUseCases(
+        upload=UploadFile(begin, now, store, replace_with_pdf, inspect_pdf),
+        url=FileUrl(begin, store),
+        retry_ocr=RetryOcr(begin),
+    )
+
+
+def import_questions(pool: Pool) -> ImportQuestions:
+    return ImportQuestions(authoring_begin(pool))
 
 
 def assignment_use_cases(pool: Pool, now: Clock) -> AssignmentUseCases:

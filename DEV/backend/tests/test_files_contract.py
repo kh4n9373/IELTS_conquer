@@ -244,6 +244,11 @@ def test_only_a_student_pdf_sent_with_process_is_approved_and_queued(
         _, _, after = audit(h, tid)[-1]
         assert after.get("ocrApproved") is (True if approved else None)
         assert ("ocrApproved" in after, "sha256" in after) == (approved, kind == "student_pdf")
+    # The permission is for this one file.
+    before = [assets(h, tid)["key_source"], assets(h, me.other_test)["key_source"]]
+    assert put(h, me.cookie, tid, f"pdf?process={process}").status == 200
+    assert [assets(h, tid)["key_source"], assets(h, me.other_test)["key_source"]] == before
+    assert [row["ocr_approved_at"] for row in before] == [None, None]
 
 
 @pytest.mark.parametrize(("path", "kind"), KINDS)
@@ -325,7 +330,6 @@ def test_a_new_key_file_drops_regions_and_flags_what_the_old_file_said(
     add_answers(h, tid, 1, approved=True)
     add_answers(h, tid, 2)
     old, draft = authoring.items(h, tid, 1), authoring.items(h, tid, 2)
-    neighbour = authoring.items(h, me.other_test)
     assert put(h, me.cookie, tid, "pdf").status == 200
     assert authoring.items(h, tid, 2) == draft
     assert put(h, me.cookie, tid, "key-source").status == 200
@@ -334,7 +338,8 @@ def test_a_new_key_file_drops_regions_and_flags_what_the_old_file_said(
         for n, item in draft.items()
     }
     assert authoring.items(h, tid, 1) == old
-    assert authoring.items(h, me.other_test) == neighbour
+    neighbour = authoring.items(h, me.other_test).values()
+    assert [(i["source_page"], i["flagged"]) for i in neighbour] == [(1, False), (1, False)]
 
 
 # ---- upload: which error wins ----

@@ -6,7 +6,7 @@ from pathlib import Path
 
 from PIL import Image, ImageOps
 
-from .pdf import PdfRejected
+from ..application.ports import PdfRejected
 
 # A multi-picture JPEG from a phone camera decodes as MPO; only its first picture is used.
 IMAGE_FORMATS: dict[str, tuple[str, ...]] = {"image/png": ("PNG",), "image/jpeg": ("JPEG", "MPO")}
