@@ -7,7 +7,7 @@ import pytest
 from m3_helpers import make_class_with_students
 
 from conftest import Harness
-from npa_api.exams import schema_v1
+from npa_api.authoring.application import exam_import as schema_v1
 
 GUIDE = Path(schema_v1.__file__).parent / "panxg-exam-v1-ai-guide.md"
 

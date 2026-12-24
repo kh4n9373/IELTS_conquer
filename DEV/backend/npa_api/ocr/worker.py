@@ -16,12 +16,12 @@ from uuid import UUID
 
 import httpx
 
+from ..authoring.application.ports import PdfRejected
 from ..authoring.application.structure import StructureBody
 from ..authoring.application.write_structure import write_structure
 from ..authoring.infrastructure.answer_keys import PostgresAnswerKeys
 from ..authoring.infrastructure.tests import PostgresTests
 from ..exams.key_import import KeyLine, apply_drafts, parse_key_lines, pdf_lines
-from ..exams.pdf import PdfRejected
 from ..shared.application.files import FileStore
 from ..shared.domain.clock import Clock
 from ..shared.domain.identity import Identity

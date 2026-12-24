@@ -12,7 +12,7 @@ from npa_api.app import access_table
 # Every route must appear here. The second value is the status Teacher B must get on
 # Teacher A's resource; None means the route has no tenant-owned path resource.
 NEW_TEST = {"sourceType": "self_authored", "testType": "course", "durationMinutes": 60}
-GUIDE = Path(__file__).parents[1] / "npa_api/exams/panxg-exam-v1-ai-guide.md"
+GUIDE = Path(__file__).parents[1] / "npa_api/authoring/application/panxg-exam-v1-ai-guide.md"
 IMPORT_JSON = GUIDE.read_text("utf-8").split("```json\n")[1].split("```")[0]
 
 MATRIX: dict[str, tuple[Any, int | None]] = {

@@ -167,4 +167,16 @@ DOMAIN_ERRORS: dict[str, tuple[int, str]] = {
     "attempt_not_final": (409, "attempt_not_final"),
     "question_correct": (409, "question_correct"),
     "test_locked": (409, "test_locked"),
+    "file_too_large": (413, "file_too_large"),
+    # What is inside the file. A wrong Content-Type is also `not_pdf`, but 415 from the route.
+    "not_pdf": (422, "not_pdf"),
+    "encrypted_pdf": (422, "encrypted_pdf"),
+    "corrupt_pdf": (422, "corrupt_pdf"),
+    "too_many_pages": (422, "too_many_pages"),
+    "corrupt_image": (422, "corrupt_image"),
+    "key_source_changed": (409, "key_source_changed"),
+    "ocr_not_retryable": (409, "ocr_not_retryable"),
+    "import_invalid": (400, "import_invalid"),
+    "not_manual": (409, "not_manual"),
+    "too_many_questions": (409, "too_many_questions"),
 }

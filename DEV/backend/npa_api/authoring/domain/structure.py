@@ -3,8 +3,17 @@
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from ...shared.domain.errors import DomainError
+
 # What an answer depends on: question type, word limit, options.
 Shape = tuple[str, int | None, list[str]]
+MAX_IMPORTED = 100  # the highest number in an imported document, and in the test it is added to
+
+
+def require_room(last: int, added: int) -> None:
+    """Imported questions are numbered after the last one."""
+    if last + added > MAX_IMPORTED:
+        raise DomainError("too_many_questions")
 
 
 def changed_questions(old: Mapping[int, Shape], new: Mapping[int, Shape]) -> list[int]:

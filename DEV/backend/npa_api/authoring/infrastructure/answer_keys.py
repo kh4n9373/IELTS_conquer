@@ -5,6 +5,7 @@ from datetime import datetime
 from uuid import UUID
 
 from ...shared.infrastructure.db import Conn
+from ..application.ports import Row
 from ..domain.answer_key import AnswerKey, Origin
 
 
@@ -71,6 +72,33 @@ class PostgresAnswerKeys:
             "delete from keys.answer_key_items where version_id = %s and not (question_number = any(%s))",
             (version_id, list(numbers)),
         ).rowcount
+
+    def delete_above(self, version_id: UUID, number: int) -> None:
+        self.tx.execute(
+            "delete from keys.answer_key_items where version_id = %s and question_number > %s",
+            (version_id, number),
+        )
+
+    def add_imported(self, version_id: UUID, teacher_id: UUID, questions: Sequence[Row]) -> None:
+        for q in questions:
+            self.tx.execute(
+                """insert into keys.answer_key_items
+                     (version_id, teacher_id, question_number, answers, origin, flagged, note)
+                   values (%s, %s, %s, %s, 'import', %s, %s)""",
+                (version_id, teacher_id, q["number"], q["answers"], q["uncertain"], q["note"]),
+            )
+
+    def forget_source(self, test_id: UUID) -> None:
+        self.tx.execute(
+            """update keys.answer_key_items i
+               set source_page = null, source_bbox = null,
+                   flagged = i.flagged or (i.origin <> 'manual' and i.reviewed_at is null)
+               from keys.answer_key_versions v
+               where v.id = i.version_id and v.test_id = %s and v.approved_at is null
+                 and (i.source_page is not null or i.source_bbox is not null
+                      or (i.origin <> 'manual' and i.reviewed_at is null))""",
+            (test_id,),
+        )
 
     def approve(self, version_id: UUID, by: UUID, at: datetime) -> None:
         self.tx.execute(

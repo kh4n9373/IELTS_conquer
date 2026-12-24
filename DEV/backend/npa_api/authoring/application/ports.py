@@ -4,11 +4,15 @@ from collections.abc import Callable, Collection, Mapping, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from datetime import datetime
+from pathlib import Path
 from typing import Any, NamedTuple, Protocol
 from uuid import UUID
 
+from ...shared.application.audit import Audit
+from ...shared.domain.errors import DomainError
 from ...shared.domain.identity import Identity
 from ..domain.answer_key import AnswerKey, Origin
+from ..domain.asset import Asset, AssetKind, OcrJob
 from ..domain.structure import Shape
 from ..domain.test import Authoring, SourceType, Test, TestType
 from .structure import StructureBody
@@ -23,6 +27,13 @@ class NewTest:
     test_type: TestType
     duration_minutes: int
     authoring: Authoring
+
+
+class LastNumbers(NamedTuple):
+    """The highest question number and section position of a test, 0 when it has none."""
+
+    number: int
+    position: int
 
 
 class TestStore(Protocol):
@@ -42,6 +53,12 @@ class TestStore(Protocol):
     def shapes(self, test_id: UUID) -> dict[int, Shape]: ...
 
     def replace_structure(self, test_id: UUID, teacher_id: UUID, body: StructureBody) -> None: ...
+
+    def last(self, test_id: UUID) -> LastNumbers: ...
+
+    def append(self, test_id: UUID, teacher_id: UUID, position: int, sections: Sequence[Row]) -> None:
+        """After `position`, in the form `exam_import.to_manual` gives them."""
+        ...
 
     def publish(self, test_id: UUID, at: datetime) -> None: ...
 
@@ -72,8 +89,62 @@ class KeyStore(Protocol):
         """Deletes every answer except these. Returns how many."""
         ...
 
+    def delete_above(self, version_id: UUID, number: int) -> None: ...
+
+    def add_imported(self, version_id: UUID, teacher_id: UUID, questions: Sequence[Row]) -> None:
+        """None is reviewed. The ones the AI was unsure about are flagged, with its reason."""
+        ...
+
+    def forget_source(self, test_id: UUID) -> None:
+        """The key file was replaced. Regions point into the old one, and imported answers came from it,
+        so the unreviewed ones must be checked again. Approved versions are left alone."""
+        ...
+
     def approve(self, version_id: UUID, by: UUID, at: datetime) -> None:
         """Freezes the version."""
+        ...
+
+
+@dataclass(frozen=True)
+class PdfInfo:
+    page_count: int
+    has_text_layer: bool
+    sha256: str
+
+
+class PdfRejected(DomainError):
+    """The file is not one we accept. The code says why."""
+
+
+ReplaceWithPdf = Callable[[Path, str], None]  # an image and its media type; the file is overwritten
+InspectPdf = Callable[[Path], PdfInfo]
+
+
+class AssetStore(Protocol):
+    """At most one file of each kind per test."""
+
+    def find(self, test_id: UUID, kind: AssetKind) -> Asset | None: ...
+
+    def remove(self, test_id: UUID, kind: AssetKind) -> str | None:
+        """Also removes its OCR jobs and page texts. Returns its storage key."""
+        ...
+
+    def add(
+        self, test_id: UUID, teacher_id: UUID, kind: AssetKind, storage_key: str, size: int, info: PdfInfo
+    ) -> UUID: ...
+
+    def approve_ocr(self, asset_id: UUID, by: UUID, at: datetime) -> None: ...
+
+
+class OcrQueue(Protocol):
+    def lock_latest(self, asset_id: UUID) -> OcrJob | None:
+        """No worker can take or finish the job until the transaction ends."""
+        ...
+
+    def delete(self, job_id: UUID) -> None: ...
+
+    def add(self, asset_id: UUID, teacher_id: UUID) -> None:
+        """The worker runs it only when the file is approved for OCR."""
         ...
 
 
@@ -105,18 +176,14 @@ class TestRows(Protocol):
     def for_readiness(self, test_id: UUID) -> ReadinessRows | None: ...
 
 
-class Audit(Protocol):
-    def __call__(
-        self, *, action: str, entity: str, entity_id: UUID | str, before: Any = None, after: Any = None
-    ) -> None: ...
-
-
 @dataclass(frozen=True)
 class Work:
     """One transaction under the teacher's identity: everything is written, or nothing."""
 
     tests: TestStore
     keys: KeyStore
+    assets: AssetStore
+    ocr_jobs: OcrQueue
     rows: TestRows
     audit: Audit
 

@@ -1,13 +1,13 @@
 """Tests and their questions in PostgreSQL. Row-level security hides every other teacher's rows."""
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict
 from datetime import datetime
 from typing import Any
 from uuid import UUID
 
 from ...shared.infrastructure.db import Conn
-from ..application.ports import NewTest
+from ..application.ports import LastNumbers, NewTest, Row
 from ..application.structure import StructureBody
 from ..domain.structure import Shape
 from ..domain.test import Test
@@ -73,6 +73,33 @@ class PostgresTests:
                    values (%s, %s, %s, %s, %s, %s, %s, %s, %s)""",
                 (test_id, teacher_id, section_ids[index], number, kind, word_limit, group, prompt, options),
             )
+
+    def last(self, test_id: UUID) -> LastNumbers:
+        [row] = self.tx.execute(
+            """select (select coalesce(max(number), 0) from questions where test_id = %s) as number,
+                      (select coalesce(max(position), 0) from sections where test_id = %s) as position""",
+            (test_id, test_id),
+        ).fetchall()
+        return LastNumbers(**row)
+
+    def append(self, test_id: UUID, teacher_id: UUID, position: int, sections: Sequence[Row]) -> None:
+        for at, s in enumerate(sections, start=position + 1):
+            src = s["section"]
+            [created] = self.tx.execute(
+                """insert into sections (test_id, teacher_id, position, title, body, suggested_minutes,
+                     units_primary, units_secondary)
+                   values (%s, %s, %s, %s, %s, %s, %s, %s) returning id""",
+                (test_id, teacher_id, at, s["title"], s["body"], src.suggested_minutes,
+                 src.units_primary, src.units_secondary),
+            ).fetchall()  # fmt: skip
+            for q in s["questions"]:
+                self.tx.execute(
+                    """insert into questions (test_id, teacher_id, section_id, number, question_type,
+                         word_limit, answer_group, prompt, options)
+                       values (%s, %s, %s, %s, %s, %s, %s, %s, %s)""",
+                    (test_id, teacher_id, created["id"], q["number"], q["type"], q["word_limit"],
+                     q["answer_group"], q["prompt"], q["options"]),
+                )  # fmt: skip
 
     def publish(self, test_id: UUID, at: datetime) -> None:
         self.tx.execute(
