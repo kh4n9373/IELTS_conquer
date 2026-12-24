@@ -40,6 +40,7 @@ def test_a_conversation_ends_with_the_student_and_stays_small() -> None:
     for good in ([hi], [yes, hi], [hi] * 20, [Message("user", "x" * 1000)]):
         check_conversation(good)
     long, padded = Message("user", "x" * 1001), Message("user", "x" + " " * 1000)
-    for bad in ([], [hi, yes], [hi] * 21, [long], [padded], [Message("user", " ")], [Message("user", "\x00")]):
+    blank, nul = Message("user", " "), Message("user", "\x00")
+    for bad in ([], [hi, yes], [hi] * 21, [long], [padded], [blank], [nul]):
         with pytest.raises(DomainError, match="invalid_chat"):
             check_conversation(bad)

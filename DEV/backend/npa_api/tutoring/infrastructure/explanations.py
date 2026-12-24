@@ -34,7 +34,7 @@ class PostgresClaimedJob:
         found = self.tx.execute(
             """select q.id, q.number, q.question_type, q.prompt, q.options,
                       coalesce(nullif(s.body, ''), (
-                        select string_agg(p.text, E'\\n' order by p.page) from page_texts p
+                        select string_agg(p.text, E'\n' order by p.page) from page_texts p
                         join test_assets a on a.id = p.asset_id and a.kind = 'student_pdf'
                         where a.test_id = q.test_id and p.page = any(s.passage_pages)), '') as passage,
                       coalesce((select i.answers from keys.answer_key_items i

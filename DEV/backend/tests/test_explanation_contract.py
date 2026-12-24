@@ -22,6 +22,8 @@ from test_manual_tests import create
 from test_ocr_worker import Clock
 
 from conftest import Harness
+from npa_api.shared.infrastructure.db import open_pool
+from npa_api.testing import url_for
 from npa_api.tutoring.application.ports import LlmError
 from npa_api.tutoring.domain.explanations import (
     REPLY_SCHEMA,
@@ -529,6 +531,7 @@ def test_a_failure_is_recorded_before_the_key_is_checked(h: Harness, cookie: str
 def test_the_lease_and_the_end_time(h: Harness, cookie: str) -> None:
     tid = publish(h, cookie, ("P", WORDS))
     queue(h, tid)
+    h.owner_rows("update explain_jobs set error_code = 'bad_reply'")  # an earlier try failed
     clock = Clock(h.now)
     seen: list[dict[str, Any]] = []
 
@@ -696,7 +699,10 @@ def test_the_passage_is_the_typed_text_or_else_the_pages_of_the_student_file(h: 
     )
     queue(h, tid)
     ai = Ai()
-    run(h, ai)
+    # Without indexes the pages are found in the order they were stored, last page first.
+    no_index = "?options=-c%20enable_indexscan%3Doff%20-c%20enable_bitmapscan%3Doff"
+    with open_pool(url_for(h.db.name, "npa_app") + no_index, max_size=1) as pool:
+        run(h, ai, pool)
     passages = {p.split("<passage>\n")[1].split("\n</passage>")[0] for p in ai.prompts}
     assert passages == {"page one\npage two", "two", ""}
 
