@@ -25,7 +25,7 @@ DEV/
       review/               results, comments, causes and statistics, in the same 4 layers
       tutoring/             AI explanations (being moved)
       identity/             sign-in, sessions, profile, consent and teacher admin, in the same 4 layers
-      classroom/            invite codes (classes and invites being moved)
+      classroom/            classes, members and invites, in the same 4 layers
       core/                 what the old routes take from the app (being moved, see ../docs/adr/0001)
       routes/               old API areas, one file each (being moved)
       migrations/           SQL schema changes, applied in order

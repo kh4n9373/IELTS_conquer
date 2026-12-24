@@ -13,6 +13,7 @@ from .authoring.api import exam_import, files, tests
 from .bootstrap import (
     assignment_use_cases,
     attempt_use_cases,
+    classroom_use_cases,
     file_use_cases,
     identity_use_cases,
     import_questions,
@@ -20,6 +21,7 @@ from .bootstrap import (
     session_lookup,
     test_use_cases,
 )
+from .classroom.api import classes, invites
 from .core.http import Ctx
 from .delivery.api import assignments as delivery_assignments
 from .delivery.api import attempts as delivery_attempts
@@ -27,7 +29,7 @@ from .explain.llm import Chat
 from .identity.api import admin, auth, consent, profile
 from .identity.application.ports import GoogleVerifier, Mailer
 from .review.api import review
-from .routes import chatbot, classes, invites, test_keys
+from .routes import chatbot, test_keys
 from .shared.api.http import DOMAIN_ERRORS, Access, Guard, GuardedRoute, HttpError, RateLimiter
 from .shared.application.files import FileStore
 from .shared.domain.clock import Clock
@@ -111,6 +113,7 @@ def build_app(
     app.state.profile = identity.profile
     app.state.consent = identity.consent
     app.state.teachers = identity.teachers
+    app.state.classes, app.state.invites = classroom_use_cases(pool, now)
     app.state.tests = test_use_cases(pool, now)
     app.state.files = file_use_cases(pool, now, store)
     app.state.import_questions = import_questions(pool)

@@ -47,8 +47,6 @@ LEGACY = {
     "ocr/provider.py",
     "ocr/worker.py",
     "routes/chatbot.py",
-    "routes/classes.py",
-    "routes/invites.py",
     "routes/test_keys.py",
 }
 # (new module, old module it still needs), both as paths, e.g. ("delivery/api/routes.py", "core/http.py").
