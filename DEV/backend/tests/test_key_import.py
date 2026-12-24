@@ -213,6 +213,10 @@ def test_word_limit_is_enforced() -> None:
     assert not fits_question(["three whole words"], "sentence_completion", 2)
 
 
+def test_no_answer_never_fits() -> None:
+    assert not fits_question([], "short_answer", None)
+
+
 # ---- import route ----
 
 
