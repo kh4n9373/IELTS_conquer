@@ -165,7 +165,8 @@ def build_review(
                 "explanation": explanation,
                 "explanationState": state,
                 "comment": comments.get(q["number"]),
-                "cause": causes.get(q["number"]),
+                # Read apart from the marks: a key correction in between must not tag a right answer.
+                "cause": None if mark.get("correct") else causes.get(q["number"]),
             }
         )
     out: dict[str, Any] = {"released": released, "testTitle": row["testTitle"], "items": items}

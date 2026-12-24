@@ -9,6 +9,7 @@ from test_key_corrections import World
 from test_release_results import keys_of
 
 from conftest import Harness, Result
+from npa_api.routes import attempts
 
 CAUSES = ["vocabulary", "paraphrase", "trap", "grammar", "time", "spelling"]
 
@@ -146,6 +147,27 @@ def test_cause_hides_while_the_question_is_right_and_comes_back(h: Harness) -> N
     assert w.correct({2: ["beta"]}, base=2).status == 200
     for who in (None, 0):
         assert causes(review(w, attempt, who)) == {2: "trap", 3: "time"}
+
+
+@pytest.mark.parametrize("who", [None, 0])
+def test_a_correction_between_the_two_reads_never_puts_a_cause_on_a_right_question(
+    h: Harness, monkeypatch: pytest.MonkeyPatch, who: int | None
+) -> None:
+    w, attempt = finished(h)
+    assert tag(w, attempt, 2, "trap").status == 200
+    assert w.correct({2: ["nope"]}).status == 200  # right for now, so the cause is hidden
+    read = attempts._feedback
+
+    def corrected_first(*args: Any) -> list[dict[str, Any]]:
+        assert w.correct({2: ["beta"]}, base=2).status == 200  # wrong again, after the marks were read
+        return read(*args)
+
+    with monkeypatch.context() as m:
+        m.setattr(attempts, "_feedback", corrected_first)
+        item = review(w, attempt, who)["items"][1]
+    assert (item["correct"], item["cause"]) == (True, None)
+    item = review(w, attempt, who)["items"][1]
+    assert (item["correct"], item["cause"]) == (False, "trap")
 
 
 # Isolation
