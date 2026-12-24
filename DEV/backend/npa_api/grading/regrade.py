@@ -5,7 +5,7 @@ from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID
 
-from ..core.db import Conn
+from ..shared.infrastructure.db import Conn
 from .release import facts_of, is_released
 from .settle import GRACE_SECONDS, grade_attempt
 

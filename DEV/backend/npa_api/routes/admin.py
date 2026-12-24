@@ -4,7 +4,6 @@ from uuid import UUID
 
 from fastapi import APIRouter
 
-from ..core.db import Identity, Role, with_identity, write_audit
 from ..core.http import (
     Body,
     Ctx,
@@ -15,10 +14,11 @@ from ..core.http import (
     IdentityDep,
     NameField,
     access,
-    domain_errors,
     not_found,
 )
 from ..core.security import hash_password
+from ..shared.domain.identity import Identity, Role
+from ..shared.infrastructure.db import domain_errors, with_identity, write_audit
 from .auth import ACTIVATION_TTL, send_password_link
 
 router = APIRouter(route_class=GuardedRoute)

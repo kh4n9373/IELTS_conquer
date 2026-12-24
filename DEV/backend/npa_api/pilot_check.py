@@ -2,7 +2,7 @@
 
 from uuid import UUID
 
-from .core.db import Conn
+from .shared.infrastructure.db import Conn
 
 # cardinality() reports how many accepted variants Q23 has without returning any of them.
 _SQL = """

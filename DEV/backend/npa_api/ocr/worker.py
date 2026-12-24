@@ -16,12 +16,14 @@ from uuid import UUID
 
 import httpx
 
-from ..core.db import Conn, Identity, Pool, open_pool, with_identity
 from ..core.storage import FileStore
 from ..exams.key_import import KeyLine, apply_drafts, parse_key_lines, pdf_lines
 from ..exams.pdf import PdfRejected
 from ..exams.structure import StructureBody, write_structure
 from ..server import S3_NAMES, create_store
+from ..shared.domain.clock import Clock
+from ..shared.domain.identity import Identity
+from ..shared.infrastructure.db import Conn, Pool, open_pool, with_identity
 from .gemini import DEFAULT_MODEL, GeminiParser, Parser
 from .paddle import PaddleOcrProvider
 from .provider import ErrorCode, OcrError, OcrJobExpired, OcrPage, OcrProvider
@@ -39,7 +41,6 @@ QUOTA_RETRY_SECONDS = 3600
 IDLE_SECONDS = 5
 REQUIRED = ("DATABASE_URL", *S3_NAMES, "BAIDU_OCR_ACCESS_TOKEN", "GEMINI_API_KEY")
 
-Clock = Callable[[], datetime]
 Sleep = Callable[[float], None]
 
 

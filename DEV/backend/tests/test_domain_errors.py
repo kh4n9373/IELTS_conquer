@@ -5,7 +5,9 @@ from fastapi import APIRouter
 from fastapi.testclient import TestClient
 
 from conftest import Harness
-from npa_api.core.http import CtxDep, GuardedRoute, access, domain_errors
+from npa_api.core.http import CtxDep, GuardedRoute, access
+from npa_api.shared.domain.errors import DomainError
+from npa_api.shared.infrastructure.db import domain_errors
 
 router = APIRouter(route_class=GuardedRoute)
 
@@ -16,6 +18,13 @@ def raise_in_sql(name: str, ctx: CtxDep) -> None:
     with ctx.pool.connection() as conn, domain_errors():
         conn.execute("select set_config('test.name', %s, true)", (name,))
         conn.execute("do $$ begin raise exception '%', current_setting('test.name'); end $$")
+
+
+
+@router.get("/api/test-domain/{code}")
+@access("public")
+def raise_in_python(code: str) -> None:
+    raise DomainError(code)
 
 
 @pytest.mark.parametrize(
@@ -43,9 +52,11 @@ def raise_in_sql(name: str, ctx: CtxDep) -> None:
         ("audit_log is append-only", 500, "internal_error"),
     ],
 )
-def test_sql_error_keeps_its_status_and_code(
+def test_domain_error_has_one_status_and_code(
     h: Harness, monkeypatch: pytest.MonkeyPatch, name: str, status: int, code: str
 ) -> None:
     monkeypatch.setattr(h.app.router, "routes", [*h.app.router.routes, *router.routes])
-    res = TestClient(h.app, raise_server_exceptions=False).get(f"/api/test-raise/{name}")
-    assert (res.status_code, res.json()) == (status, {"error": code})
+    client = TestClient(h.app, raise_server_exceptions=False)
+    for source in ("test-raise", "test-domain"):
+        res = client.get(f"/api/{source}/{name}")
+        assert (res.status_code, res.json()) == (status, {"error": code}), source

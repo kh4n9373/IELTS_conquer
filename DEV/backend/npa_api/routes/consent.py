@@ -2,8 +2,9 @@ from typing import Any, Literal
 
 from fastapi import APIRouter
 
-from ..core.db import Conn, Role, with_identity
 from ..core.http import Body, CtxDep, GuardedRoute, IdentityDep, access
+from ..shared.domain.identity import Role
+from ..shared.infrastructure.db import Conn, with_identity
 
 router = APIRouter(route_class=GuardedRoute)
 

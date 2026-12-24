@@ -5,9 +5,10 @@ from uuid import UUID
 from fastapi import APIRouter
 from pydantic import AfterValidator, Field, model_validator
 
-from ..core.db import Conn, Role, with_identity, write_audit
 from ..core.http import Body, CtxDep, GuardedRoute, HttpError, IdentityDep, access, not_found
 from ..grading import stats
+from ..shared.domain.identity import Role
+from ..shared.infrastructure.db import Conn, with_identity, write_audit
 from .classes import lock_active_class
 
 router = APIRouter(route_class=GuardedRoute)

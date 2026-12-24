@@ -7,7 +7,6 @@ from fastapi import APIRouter, Path
 from fastapi.responses import JSONResponse
 from pydantic import AfterValidator, Field
 
-from ..core.db import Conn, Identity, Role, with_identity
 from ..core.http import (
     Body,
     CommentField,
@@ -17,12 +16,13 @@ from ..core.http import (
     HttpError,
     IdentityDep,
     access,
-    domain_errors,
     storable,
 )
 from ..grading.release import build_result, build_review, facts_of, is_released, pending
 from ..grading.settle import GRACE_SECONDS, settle_attempt, settle_if_due
 from ..grading.stats import Cause
+from ..shared.domain.identity import Identity, Role
+from ..shared.infrastructure.db import Conn, domain_errors, with_identity
 from .test_files import URL_SECONDS, unavailable
 
 REQUEUE_AFTER = timedelta(hours=1)  # one safety-net job per test per hour, however often the page polls

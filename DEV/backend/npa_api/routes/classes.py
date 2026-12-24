@@ -3,8 +3,9 @@ from uuid import UUID
 
 from fastapi import APIRouter
 
-from ..core.db import Conn, Role, with_identity, write_audit
 from ..core.http import Body, CtxDep, GuardedRoute, HttpError, IdentityDep, NameField, access, not_found
+from ..shared.domain.identity import Role
+from ..shared.infrastructure.db import Conn, with_identity, write_audit
 
 router = APIRouter(route_class=GuardedRoute)
 TEACHER: tuple[Role, ...] = ("teacher",)

@@ -7,7 +7,8 @@ from typing import Any
 
 import pytest
 
-from npa_api.core import db as database
+from npa_api.shared.domain.identity import Identity
+from npa_api.shared.infrastructure import db as database
 from npa_api.testing import TestDb
 
 
@@ -15,7 +16,7 @@ def test_unknown_role_never_opens_a_transaction(db: TestDb) -> None:
     role: Any = "npa_owner"
     with (
         pytest.raises(ValueError, match="Unknown role"),
-        database.with_identity(db.app_pool, database.Identity(uuid.uuid4(), role, None)),
+        database.with_identity(db.app_pool, Identity(uuid.uuid4(), role, None)),
     ):
         raise AssertionError("the transaction opened")
 

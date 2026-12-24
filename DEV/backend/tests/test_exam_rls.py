@@ -5,7 +5,8 @@ from uuid import UUID
 import psycopg
 import pytest
 
-from npa_api.core.db import Identity, with_identity
+from npa_api.shared.domain.identity import Identity
+from npa_api.shared.infrastructure.db import with_identity
 from npa_api.testing import TestDb
 
 TABLES = [

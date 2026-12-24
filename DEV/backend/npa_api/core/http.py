@@ -1,22 +1,21 @@
-"""Request guard, shared dependencies, input types and error translation."""
+"""Request guard, shared dependencies, input types and the error table."""
 
 import re
 import threading
 import time
-from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime
 from typing import Annotated, Any, Literal, TypeVar
 
-import psycopg
 from fastapi import Depends, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.routing import APIRoute
 from pydantic import AfterValidator, BaseModel, ConfigDict
 from starlette.responses import Response
 
-from .db import Identity, Pool, Role
+from ..shared.domain.clock import Clock
+from ..shared.domain.identity import Identity, Role
+from ..shared.infrastructure.db import Pool
 from .google import GoogleVerifier
 from .mailer import Mailer
 from .security import hash_token
@@ -70,7 +69,7 @@ class Ctx:
     mailer: Mailer
     public_url: str
     secure_cookies: bool
-    now: Callable[[], datetime]
+    now: Clock
     limiter: RateLimiter | None
     store: FileStore | None = None
     google: GoogleVerifier | None = None
@@ -214,6 +213,7 @@ CommentField = Annotated[str, AfterValidator(_sized(1, 2000, trim=True))]
 OptionField = Annotated[str, AfterValidator(_sized(1, 300, trim=True))]
 InviteCode = Annotated[str, AfterValidator(_sized(1, 32, trim=True))]
 
+# The one place that turns a DomainError code into an HTTP status and the code the client sees.
 DOMAIN_ERRORS: dict[str, tuple[int, str]] = {
     "invite_invalid": (404, "not_found"),
     "email_taken": (409, "email_taken"),
@@ -228,15 +228,3 @@ DOMAIN_ERRORS: dict[str, tuple[int, str]] = {
     "invalid_items": (400, "invalid_input"),
     "ticket_invalid": (400, "ticket_invalid"),
 }
-
-
-@contextmanager
-def domain_errors() -> Iterator[None]:
-    """Translates the fixed error names raised by SQL functions."""
-    try:
-        yield
-    except psycopg.errors.RaiseException as err:
-        known = DOMAIN_ERRORS.get(err.diag.message_primary or "")
-        if known is None:
-            raise
-        raise HttpError(*known) from err

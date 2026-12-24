@@ -7,7 +7,6 @@ from fastapi import APIRouter, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from pydantic import AfterValidator, Field
 
-from ..core.db import with_identity
 from ..core.http import (
     Body,
     CtxDep,
@@ -18,9 +17,10 @@ from ..core.http import (
     NameField,
     TokenField,
     access,
-    domain_errors,
 )
 from ..core.security import hash_password, hash_token, new_token
+from ..shared.domain.errors import DomainError
+from ..shared.infrastructure.db import domain_errors, with_identity
 from .auth import AUTH_LIMIT, start_session
 from .consent import TERMS_VERSION
 from .invites import RegisterConsents
@@ -107,9 +107,9 @@ def onboarding(body: OnboardingBody, ctx: CtxDep, response: Response) -> dict[st
                     ctx.now(),
                 ),
             ).fetchone()
-    except HttpError as err:
+    except DomainError as err:
         # Name the bad invite code so the form can point at that field.
-        if err.status == 404:
+        if err.code == "invite_invalid":
             raise HttpError(404, "invite_invalid") from err
         raise
     assert row is not None  # noqa: S101

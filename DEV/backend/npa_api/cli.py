@@ -3,9 +3,9 @@ import sys
 
 import psycopg
 
-from .core.db import migrate
 from .core.http import normalize_email
 from .core.security import hash_password
+from .shared.infrastructure.db import migrate
 
 
 def _required(name: str) -> str:
