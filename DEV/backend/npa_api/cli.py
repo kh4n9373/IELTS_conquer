@@ -3,7 +3,7 @@ import sys
 
 import psycopg
 
-from .core.security import hash_password
+from .identity.domain.passwords import hash_password
 from .shared.domain.text import normalize_email
 from .shared.infrastructure.db import migrate
 

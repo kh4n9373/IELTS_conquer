@@ -1,19 +1,8 @@
 import logging
-from dataclasses import dataclass
-from typing import Protocol
+
+from ..application.ports import Mail
 
 log = logging.getLogger("npa.mail")
-
-
-@dataclass(frozen=True)
-class Mail:
-    to: str
-    subject: str
-    text: str
-
-
-class Mailer(Protocol):
-    def send(self, mail: Mail) -> None: ...
 
 
 class ConsoleMailer:

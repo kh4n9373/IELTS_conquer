@@ -142,7 +142,7 @@ class FakeGoogle:
     client_id = "test-client"
 
     def verify(self, credential: str):  # type: ignore[no-untyped-def]
-        from npa_api.core.google import GoogleError, GoogleIdentity
+        from npa_api.identity.application.ports import GoogleError, GoogleIdentity
 
         kind, _, rest = credential.partition(":")
         if kind == "down":

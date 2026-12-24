@@ -2,6 +2,7 @@
 
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass
 from functools import partial
 
 from .authoring.api.files import FileUseCases
@@ -35,7 +36,29 @@ from .delivery.infrastructure.assignment_rows import PostgresAssignmentRows
 from .delivery.infrastructure.assignments import PostgresAssignments
 from .delivery.infrastructure.attempts import PostgresAttempts
 from .delivery.infrastructure.settling import PostgresSettling
+from .identity.api.admin import TeacherUseCases
+from .identity.api.auth import AuthUseCases
+from .identity.api.consent import ConsentUseCases
+from .identity.api.profile import ProfileUseCases
+from .identity.application.consent import ConsentQueries, RecordConsent
+from .identity.application.ports import Accounts, GoogleVerifier, Mailer
+from .identity.application.ports import Work as IdentityWork
+from .identity.application.profile import CompleteSetup, ProfileQueries, SavePhoto, UpdateProfile
+from .identity.application.sign_in import (
+    ResetPassword,
+    SendPasswordLink,
+    SignIn,
+    SignInWithGoogle,
+    SignOut,
+    StartSession,
+)
+from .identity.application.sign_up import SignUpStudent, SignUpTeacher
+from .identity.application.teachers import ApproveTeacher, CreateTeacher, SetTeacherStatus, TeacherQueries
+from .identity.infrastructure.accounts import PostgresAccounts
+from .identity.infrastructure.consents import PostgresConsents
+from .identity.infrastructure.profiles import PostgresProfiles
 from .identity.infrastructure.sessions import session_identity
+from .identity.infrastructure.teachers import PostgresTeachers
 from .review.api.review import ReviewUseCases
 from .review.application.feedback import DeleteCause, DeleteComment, SaveCause, SaveComment
 from .review.application.ports import StatsRows, SystemWork, TeacherAttempts
@@ -58,6 +81,68 @@ def session_lookup(pool: Pool, now: Clock) -> Callable[[str], Identity | None]:
             return session_identity(conn, token, now())
 
     return identity_of
+
+
+@dataclass(frozen=True)
+class IdentityUseCases:
+    auth: AuthUseCases
+    profile: ProfileUseCases
+    consent: ConsentUseCases
+    teachers: TeacherUseCases
+
+
+def identity_use_cases(
+    pool: Pool,
+    now: Clock,
+    mailer: Mailer,
+    google: GoogleVerifier | None,
+    public_url: str,
+    secure_cookies: bool,
+) -> IdentityUseCases:
+    @contextmanager
+    def begin_system() -> Iterator[Accounts]:
+        with pool.connection() as conn:
+            yield PostgresAccounts(conn)
+
+    @contextmanager
+    def begin(identity: Identity) -> Iterator[IdentityWork]:
+        with with_identity(pool, identity) as tx:
+            yield IdentityWork(
+                profiles=PostgresProfiles(tx, identity),
+                consents=PostgresConsents(tx),
+                teachers=PostgresTeachers(tx),
+                audit=partial(write_audit, tx),
+            )
+
+    start_session = StartSession(begin_system, now)
+    send_password_link = SendPasswordLink(begin_system, now, mailer, public_url)
+    return IdentityUseCases(
+        auth=AuthUseCases(
+            sign_in=SignIn(begin_system, start_session),
+            sign_in_with_google=SignInWithGoogle(begin_system, now, google, start_session),
+            sign_out=SignOut(begin_system, now),
+            send_password_link=send_password_link,
+            reset_password=ResetPassword(begin_system, now),
+            secure_cookies=secure_cookies,
+        ),
+        profile=ProfileUseCases(
+            sign_up_teacher=SignUpTeacher(begin_system, now),
+            sign_up_student=SignUpStudent(begin_system, now, start_session),
+            update=UpdateProfile(begin),
+            complete_setup=CompleteSetup(begin, now),
+            save_photo=SavePhoto(begin, now),
+            queries=ProfileQueries(begin),
+            secure_cookies=secure_cookies,
+        ),
+        consent=ConsentUseCases(record=RecordConsent(begin), queries=ConsentQueries(begin)),
+        teachers=TeacherUseCases(
+            create=CreateTeacher(begin, send_password_link),
+            lock=SetTeacherStatus(begin, "lock", "locked"),
+            unlock=SetTeacherStatus(begin, "unlock", "active"),
+            approve=ApproveTeacher(begin, SetTeacherStatus(begin, "approve", "active")),
+            queries=TeacherQueries(begin),
+        ),
+    )
 
 
 def authoring_begin(pool: Pool) -> BeginAuthoring:

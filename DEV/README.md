@@ -24,8 +24,9 @@ DEV/
       delivery/             assignments and attempts, in 4 layers: domain, application, infrastructure, api
       review/               results, comments, causes and statistics, in the same 4 layers
       tutoring/             AI explanations (being moved)
-      identity/             sessions and tokens (being moved)
-      core/                 passwords, Google sign-in, mail (being moved, see ../docs/adr/0001)
+      identity/             sign-in, sessions, profile, consent and teacher admin, in the same 4 layers
+      classroom/            invite codes (classes and invites being moved)
+      core/                 what the old routes take from the app (being moved, see ../docs/adr/0001)
       routes/               old API areas, one file each (being moved)
       migrations/           SQL schema changes, applied in order
       testing.py            throwaway test databases

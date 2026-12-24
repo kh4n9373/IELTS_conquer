@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 
 from conftest import Harness
 from npa_api.app import assert_all_guarded
-from npa_api.core.security import hash_password, verify_password
+from npa_api.identity.domain.passwords import hash_password, verify_password
 from npa_api.shared.api.http import GuardedRoute, RateLimiter, access
 
 

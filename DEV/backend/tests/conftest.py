@@ -10,8 +10,8 @@ from fakes import FakeGoogle, MemoryFileStore
 from fastapi.testclient import TestClient
 
 from npa_api.app import build_app
-from npa_api.core.mailer import Mail
-from npa_api.core.security import hash_password
+from npa_api.identity.application.ports import Mail
+from npa_api.identity.domain.passwords import hash_password
 from npa_api.testing import TestDb, create_test_db
 
 PASSWORD = "correct-horse-battery"

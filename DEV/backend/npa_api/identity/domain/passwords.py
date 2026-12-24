@@ -1,4 +1,4 @@
-"""Password hashing and invite codes."""
+"""Password hashing."""
 
 import base64
 import binascii
@@ -12,9 +12,6 @@ R = 8
 P = 1
 KEY_LENGTH = 32
 MAX_MEMORY = 64 * 1024 * 1024
-
-# No 0/O or 1/I, so codes survive being read aloud in class.
-INVITE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
 
 def _b64encode(raw: bytes) -> str:
@@ -55,7 +52,3 @@ _DUMMY_HASH = hash_password(secrets.token_hex(16))
 def burn_password_check(password: str) -> None:
     """Spends the same work for unknown emails, so timing does not reveal accounts."""
     verify_password(password, _DUMMY_HASH)
-
-
-def new_invite_code(length: int = 8) -> str:
-    return "".join(secrets.choice(INVITE_ALPHABET) for _ in range(length))
