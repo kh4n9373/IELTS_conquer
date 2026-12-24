@@ -572,6 +572,15 @@ def test_what_student_sign_up_stores(h: Harness, w: World) -> None:  # noqa: F81
     assert row["age_confirmed_at"] == h.now
 
 
+def test_a_student_may_refuse_ai_processing(h: Harness, w: World) -> None:  # noqa: F811
+    t = ticket_for(h, fresh("no-ai"))["ticket"]
+    consents = {"core_learning": True, "ai_processing": False}
+    res = onboard(h, sign_up(t, w.code, consents=consents))
+    assert res.status == 201
+    rows = h.owner_rows("select purpose, granted from consents where user_id = %s", (res.json["id"],))
+    assert sorted(tuple(r.values()) for r in rows) == [("ai_processing", False), ("core_learning", True)]
+
+
 def test_a_teacher_waits_without_a_session(h: Harness) -> None:
     email = fresh("wait")
     t = ticket_for(h, email)["ticket"]

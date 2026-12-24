@@ -19,6 +19,20 @@ from .authoring.infrastructure.image import replace_with_pdf
 from .authoring.infrastructure.pdf import inspect_pdf
 from .authoring.infrastructure.test_rows import PostgresTestRows
 from .authoring.infrastructure.tests import PostgresTests
+from .classroom.api.classes import ClassUseCases
+from .classroom.api.invites import InviteUseCases
+from .classroom.application.classes import ArchiveClass, ClassQueries, CreateClass, RemoveStudent, RenameClass
+from .classroom.application.invites import (
+    CreateInvite,
+    DisableInvite,
+    JoinClass,
+    PreviewInvite,
+    RegisterStudent,
+)
+from .classroom.application.ports import Admissions
+from .classroom.application.ports import Work as ClassroomWork
+from .classroom.infrastructure.classes import PostgresClasses
+from .classroom.infrastructure.invites import PostgresAdmissions, PostgresInvites
 from .delivery.api.assignments import AssignmentUseCases
 from .delivery.api.attempts import AttemptUseCases
 from .delivery.application.assignment_queries import AssignmentQueries
@@ -141,6 +155,39 @@ def identity_use_cases(
             unlock=SetTeacherStatus(begin, "unlock", "active"),
             approve=ApproveTeacher(begin, SetTeacherStatus(begin, "approve", "active")),
             queries=TeacherQueries(begin),
+        ),
+    )
+
+
+def classroom_use_cases(pool: Pool, now: Clock) -> tuple[ClassUseCases, InviteUseCases]:
+    @contextmanager
+    def begin_system() -> Iterator[Admissions]:
+        with pool.connection() as conn:
+            yield PostgresAdmissions(conn)
+
+    @contextmanager
+    def begin(identity: Identity) -> Iterator[ClassroomWork]:
+        with with_identity(pool, identity) as tx:
+            yield ClassroomWork(
+                classes=PostgresClasses(tx),
+                invites=PostgresInvites(tx),
+                audit=partial(write_audit, tx),
+            )
+
+    return (
+        ClassUseCases(
+            create=CreateClass(begin),
+            rename=RenameClass(begin),
+            archive=ArchiveClass(begin),
+            remove_student=RemoveStudent(begin, now),
+            queries=ClassQueries(begin, now),
+        ),
+        InviteUseCases(
+            create=CreateInvite(begin, now),
+            disable=DisableInvite(begin, now),
+            preview=PreviewInvite(begin_system, now),
+            register=RegisterStudent(begin_system, now),
+            join=JoinClass(begin, now),
         ),
     )
 
