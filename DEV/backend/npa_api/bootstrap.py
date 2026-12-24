@@ -94,12 +94,14 @@ from .shared.domain.clock import Clock
 from .shared.domain.identity import Identity
 from .shared.infrastructure.db import Pool, domain_errors, with_identity, write_audit
 from .tutoring.application.chat import AnswerChat
-from .tutoring.application.ports import Chat, ChatWork
+from .tutoring.application.ports import Chat, ChatWork, ReadReview
+from .tutoring.application.review_chat import AnswerReviewChat
 from .tutoring.infrastructure.explanation_jobs import (
     queue_explanations,
     queue_explanations_as_system,
     queue_rewritten_explanations,
 )
+from .tutoring.infrastructure.passages import attempt_passages
 
 
 def session_lookup(pool: Pool, now: Clock) -> Callable[[str], Identity | None]:
@@ -346,13 +348,22 @@ def review_use_cases(pool: Pool, now: Clock, settling: SettleAttempts) -> Review
     )
 
 
-def answer_chat(pool: Pool, now: Clock, chat: Chat | None) -> AnswerChat:
+def chat_use_cases(
+    pool: Pool, now: Clock, chat: Chat | None, read_review: ReadReview, review_enabled: bool
+) -> tuple[AnswerChat, AnswerReviewChat]:
     @contextmanager
     def begin(identity: Identity) -> Iterator[ChatWork]:
         with with_identity(pool, identity) as tx:
+
+            def display_name() -> str:
+                me = PostgresProfiles(tx, identity).me()
+                return me["displayName"] if me else ""
+
             yield ChatWork(
                 allows_ai=partial(has_consent, tx, "ai_processing"),
                 has_open_attempt=partial(has_open_attempt, tx),
+                passages=partial(attempt_passages, tx),
+                display_name=display_name,
             )
 
-    return AnswerChat(begin, now, chat)
+    return AnswerChat(begin, now, chat), AnswerReviewChat(begin, now, chat, read_review, review_enabled)

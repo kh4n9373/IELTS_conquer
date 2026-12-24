@@ -11,9 +11,9 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from .authoring.api import answer_keys, exam_import, files, tests
 from .bootstrap import (
-    answer_chat,
     assignment_use_cases,
     attempt_use_cases,
+    chat_use_cases,
     classroom_use_cases,
     file_use_cases,
     identity_use_cases,
@@ -103,6 +103,7 @@ def build_app(
     store: FileStore | None = None,
     google: GoogleVerifier | None = None,
     chat: Chat | None = None,
+    review_chat: bool = False,
 ) -> FastAPI:
     # Docs routes are off: they would be endpoints without an access rule.
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
@@ -122,7 +123,9 @@ def build_app(
     attempts = attempt_use_cases(pool, now, store)
     app.state.attempts = attempts
     app.state.review = review_use_cases(pool, now, attempts.settling)
-    app.state.chat = answer_chat(pool, now, chat)
+    app.state.chat, app.state.review_chat = chat_use_cases(
+        pool, now, chat, app.state.review.queries.review, review_chat
+    )
     app.add_middleware(BodyLimit)
 
     @app.exception_handler(HttpError)

@@ -197,6 +197,9 @@ DOMAIN_ERRORS: dict[str, tuple[int, str]] = {
     "ai_consent_required": (403, "ai_consent_required"),
     "exam_in_progress": (409, "exam_in_progress"),
     "chat_unavailable": (503, "chat_unavailable"),
+    "review_chat_off": (503, "review_chat_off"),
+    "result_not_released": (409, "result_not_released"),
+    "reply_withheld": (502, "reply_withheld"),
     # Why the AI provider did not answer the chat.
     "rate_limited": (429, "rate_limited"),
     "quota_exceeded": (429, "quota_exceeded"),
