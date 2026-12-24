@@ -65,11 +65,22 @@ def test_focus(texts: list[str], numbers: list[int]) -> None:
         ("viết tới an.nguyen+1@mail.test nhé", "viết tới [...] nhé"),
         ("gọi 0912345678, 0912 345 678 hay +84 912.345.678.", "gọi [...], [...] hay [...]."),
         ("(+84) 912-345-678", "([...]"),
+        ("SĐT0912345678nhé, zalo:0912345678", "SĐT[...]nhé, zalo:[...]"),
+        ("học 08:00 - 09:30, 05-12-2026", "học 08:00 - 09:30, 05-12-2026"),
         ("câu 1 2 3 4 5 6 7 8 9 10 11, năm 1900, 28/40", "câu 1 2 3 4 5 6 7 8 9 10 11, năm 1900, 28/40"),
     ],
 )
 def test_redact(text: str, shown: str) -> None:
     assert redact(text, NAME) == shown
+
+
+@pytest.mark.parametrize("name", ["Nguyễn Văn An", "nguyễn văn an", "NGUYỄN VĂN AN", "an", "AN"])
+def test_a_name_is_hidden_however_the_student_typed_it_in_the_profile(name: str) -> None:
+    assert redact("Em là An. AN đây, an toàn, Anh", name) == "Em là [...]. [...] đây, an toàn, Anh"
+
+
+def test_a_name_without_upper_case_is_hidden() -> None:
+    assert redact("我是 李明 。", "李明") == "我是 [...] 。"
 
 
 def test_redact_reads_both_ways_to_store_an_accent() -> None:
