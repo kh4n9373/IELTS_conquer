@@ -18,9 +18,12 @@ DEV/
     npa_api/
       app.py                builds the FastAPI app
       server.py, cli.py     run the API, migrate, create an admin
+      bootstrap.py          connects use cases to the database and to each other
       shared/               identity, errors, clock, database access
+      delivery/             assignments, in 4 layers: domain, application, infrastructure, api
+      tutoring/             AI explanations (being moved)
       core/                 request guard, security, mail (being moved, see ../docs/adr/0001)
-      routes/               one file per API area
+      routes/               old API areas, one file each (being moved)
       migrations/           SQL schema changes, applied in order
       testing.py            throwaway test databases
     tests/                  API and database tests
@@ -31,7 +34,7 @@ DEV/
   docker-compose.yml        local PostgreSQL
 ```
 
-To add a screen, create it in `frontend/src/pages/` and register it in `main.tsx`. To add an API area, create it in `backend/npa_api/routes/` and include it in `app.py`.
+To add a screen, create it in `frontend/src/pages/` and register it in `main.tsx`. To add an API area, follow `backend/npa_api/delivery/`: rules in `domain/`, use cases in `application/`, SQL in `infrastructure/`, endpoints in `api/`. Connect them in `bootstrap.py` and include the router in `app.py`.
 
 ## Run locally
 

@@ -1,0 +1,12 @@
+from uuid import UUID
+
+from ...shared.infrastructure.db import Conn
+
+
+def queue_explanations(tx: Conn, teacher_id: UUID, test_id: UUID) -> None:
+    """Explanations are written once per test, in the background; a queued job is not duplicated."""
+    tx.execute(
+        "insert into explain_jobs (test_id, teacher_id) values (%s, %s)"
+        " on conflict (test_id) where state in ('queued', 'running') do nothing",
+        (test_id, teacher_id),
+    )
