@@ -8,6 +8,7 @@ from typing import Any, Protocol
 from uuid import UUID
 
 from ...grading.domain.run import AnswerSheet, GradingRun
+from ...shared.application.audit import Audit
 from ...shared.domain.identity import Identity
 from ..domain.assignment import Assignment, Settings
 from ..domain.attempt import FinishedBy, OpenAttempt
@@ -49,12 +50,6 @@ class AssignmentRows(Protocol):
     def mine(self) -> list[Row]: ...
 
     def my_titles(self) -> dict[UUID, Row]: ...
-
-
-class Audit(Protocol):
-    def __call__(
-        self, *, action: str, entity: str, entity_id: UUID | str, before: Any = None, after: Any = None
-    ) -> None: ...
 
 
 @dataclass(frozen=True)

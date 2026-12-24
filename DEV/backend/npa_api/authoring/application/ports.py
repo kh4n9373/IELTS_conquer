@@ -7,6 +7,7 @@ from datetime import datetime
 from typing import Any, NamedTuple, Protocol
 from uuid import UUID
 
+from ...shared.application.audit import Audit
 from ...shared.domain.identity import Identity
 from ..domain.answer_key import AnswerKey, Origin
 from ..domain.structure import Shape
@@ -103,12 +104,6 @@ class TestRows(Protocol):
         ...
 
     def for_readiness(self, test_id: UUID) -> ReadinessRows | None: ...
-
-
-class Audit(Protocol):
-    def __call__(
-        self, *, action: str, entity: str, entity_id: UUID | str, before: Any = None, after: Any = None
-    ) -> None: ...
 
 
 @dataclass(frozen=True)
