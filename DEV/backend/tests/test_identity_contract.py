@@ -481,6 +481,64 @@ def test_google_out_of_reach(h: Harness, caplog: pytest.LogCaptureFixture) -> No
     assert log == [("npa.google", "WARNING", "Google tokeninfo unreachable: no route")]
 
 
+@contextmanager
+def server_logging(caplog: pytest.LogCaptureFixture) -> Iterator[TestClient]:
+    """The app with the logging `create_app` sets up. pytest's own root handlers would skip that setup, so
+    they step aside, and caplog comes back after it to see every record that reaches a handler."""
+    loggers = [logging.getLogger(name) for name in (None, "httpx", "httpcore")]
+    levels, handlers = [logger.level for logger in loggers], loggers[0].handlers[:]
+    loggers[0].handlers.clear()
+    for logger, level in zip(loggers, (logging.WARNING, logging.NOTSET, logging.NOTSET), strict=True):
+        logger.setLevel(level)
+    try:
+        app = create_app()
+        loggers[0].addHandler(caplog.handler)
+        with TestClient(app, raise_server_exceptions=False) as client:
+            yield client
+    finally:
+        loggers[0].handlers[:] = handlers
+        for logger, level in zip(loggers, levels, strict=True):
+            logger.setLevel(level)
+
+
+@pytest.mark.parametrize(
+    ("reply", "status", "own_log"),
+    [
+        (httpx.Response(200, json=CLAIMS), 200, None),
+        (httpx.Response(400, json={"error": "invalid_token"}), 401, None),
+        (httpx.ConnectError("no route"), 503, "Google tokeninfo unreachable: no route"),
+        (httpx.Response(200, json=["not claims"]), 500, "Unhandled error"),  # logged with its traceback
+    ],
+)
+def test_the_google_token_never_reaches_the_server_log(
+    h: Harness,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    reply: httpx.Response | httpx.ConnectError,
+    status: int,
+    own_log: str | None,
+) -> None:
+    token = "fake-header.fake-claims.fake-signature"
+    asked: list[str] = []
+
+    def network(_: httpx.HTTPTransport, request: httpx.Request) -> httpx.Response:
+        asked.append(request.url.params["id_token"])
+        if isinstance(reply, httpx.ConnectError):
+            raise reply
+        return reply
+
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", network)
+    monkeypatch.setenv("DATABASE_URL", url_for(h.db.name, "npa_app"))
+    monkeypatch.setenv("GOOGLE_CLIENT_ID", CLAIMS["aud"])
+    with server_logging(caplog) as client:
+        assert client.post("/api/auth/google", json={"credential": token}).status_code == status
+        assert logging.getLogger("npa.auth").isEnabledFor(logging.INFO)
+    assert asked == [token]
+    assert "fake-" not in caplog.text
+    own = [r.getMessage() for r in caplog.records if r.name.startswith("npa")]
+    assert own == ([own_log] if own_log else [])
+
+
 def test_the_google_photo_is_saved_even_when_the_session_fails(h: Harness, crashing: None) -> None:
     email = fresh("touch")
     h.create_user(email, "teacher")

@@ -14,6 +14,7 @@ from .identity.application.ports import GoogleVerifier
 from .identity.infrastructure.google import TokenInfoVerifier
 from .identity.infrastructure.mail import ConsoleMailer
 from .shared.infrastructure.db import open_pool
+from .shared.infrastructure.logs import quiet_http_logs
 from .shared.infrastructure.storage import create_store
 
 
@@ -32,6 +33,7 @@ def create_app() -> FastAPI:
     if not database_url:
         raise RuntimeError("DATABASE_URL is required (connect as npa_app)")
     logging.basicConfig(level=logging.INFO)
+    quiet_http_logs()
     pool = open_pool(database_url)
     # Optional: without GROQ_API_KEY and GEMINI_API_KEY the chat route returns 503.
     llm_client = httpx.Client(follow_redirects=False)
