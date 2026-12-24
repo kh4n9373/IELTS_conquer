@@ -7,7 +7,8 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Path, Request
 from fastapi.responses import JSONResponse
 
-from ...core.http import Body, CommentField, GuardedRoute, IdentityDep, access
+from ...shared.api.http import GuardedRoute, IdentityDep, access
+from ...shared.application.fields import Body, CommentField
 from ...shared.domain.identity import Role
 from ..application.feedback import DeleteCause, DeleteComment, SaveCause, SaveComment
 from ..application.results import ResultQueries

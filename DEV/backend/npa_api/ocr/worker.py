@@ -16,14 +16,14 @@ from uuid import UUID
 
 import httpx
 
-from ..core.storage import FileStore
 from ..exams.key_import import KeyLine, apply_drafts, parse_key_lines, pdf_lines
 from ..exams.pdf import PdfRejected
 from ..exams.structure import StructureBody, write_structure
-from ..server import S3_NAMES, create_store
+from ..shared.application.files import FileStore
 from ..shared.domain.clock import Clock
 from ..shared.domain.identity import Identity
 from ..shared.infrastructure.db import Conn, Pool, open_pool, with_identity
+from ..shared.infrastructure.storage import S3_NAMES, create_store
 from .gemini import DEFAULT_MODEL, GeminiParser, Parser
 from .paddle import PaddleOcrProvider
 from .provider import ErrorCode, OcrError, OcrJobExpired, OcrPage, OcrProvider

@@ -4,18 +4,11 @@ from uuid import UUID
 from fastapi import APIRouter
 from pydantic import model_validator
 
-from ..core.http import (
-    Body,
-    CtxDep,
-    GuardedRoute,
-    HttpError,
-    IdentityDep,
-    NameField,
-    access,
-    not_found,
-)
+from ..core.http import CtxDep
 from ..exams.readiness import readiness
 from ..exams.structure import Minutes, StructureBody, write_structure
+from ..shared.api.http import GuardedRoute, HttpError, IdentityDep, access, not_found
+from ..shared.application.fields import Body, NameField
 from ..shared.domain.identity import Role
 from ..shared.infrastructure.db import Conn, with_identity, write_audit
 

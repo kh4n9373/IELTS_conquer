@@ -7,18 +7,11 @@ from fastapi import APIRouter, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from pydantic import AfterValidator, Field
 
-from ..core.http import (
-    Body,
-    CtxDep,
-    GuardedRoute,
-    HttpError,
-    IdentityDep,
-    InviteCode,
-    NameField,
-    TokenField,
-    access,
-)
-from ..core.security import hash_password, hash_token, new_token
+from ..core.http import CtxDep
+from ..core.security import hash_password
+from ..identity.domain.tokens import hash_token, new_token
+from ..shared.api.http import GuardedRoute, HttpError, IdentityDep, access
+from ..shared.application.fields import Body, InviteCode, NameField, TokenField
 from ..shared.domain.errors import DomainError
 from ..shared.infrastructure.db import domain_errors, with_identity
 from .auth import AUTH_LIMIT, start_session

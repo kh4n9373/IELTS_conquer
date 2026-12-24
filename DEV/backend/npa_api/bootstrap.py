@@ -1,10 +1,9 @@
 """Connects the use cases to the real database and to each other. The only place that knows both sides."""
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from functools import partial
 
-from .core.storage import FileStore
 from .delivery.api.assignments import AssignmentUseCases
 from .delivery.api.attempts import AttemptUseCases
 from .delivery.application.assignment_queries import AssignmentQueries
@@ -22,6 +21,7 @@ from .delivery.infrastructure.assignment_rows import PostgresAssignmentRows
 from .delivery.infrastructure.assignments import PostgresAssignments
 from .delivery.infrastructure.attempts import PostgresAttempts
 from .delivery.infrastructure.settling import PostgresSettling
+from .identity.infrastructure.sessions import session_identity
 from .review.api.review import ReviewUseCases
 from .review.application.feedback import DeleteCause, DeleteComment, SaveCause, SaveComment
 from .review.application.ports import StatsRows, SystemWork, TeacherAttempts
@@ -30,10 +30,20 @@ from .review.application.stats import AssignmentStats
 from .review.infrastructure.feedback import PostgresTeacherAttempts
 from .review.infrastructure.results import PostgresResults
 from .review.infrastructure.stats import PostgresStats
+from .shared.application.files import FileStore
 from .shared.domain.clock import Clock
 from .shared.domain.identity import Identity
 from .shared.infrastructure.db import Pool, domain_errors, with_identity, write_audit
 from .tutoring.infrastructure.explanation_jobs import queue_explanations, queue_explanations_as_system
+
+
+def session_lookup(pool: Pool, now: Clock) -> Callable[[str], Identity | None]:
+    def identity_of(token: str) -> Identity | None:
+        # Its own short connection, no role set: the request must not hold it while its handler runs.
+        with pool.connection() as conn:
+            return session_identity(conn, token, now())
+
+    return identity_of
 
 
 def assignment_use_cases(pool: Pool, now: Clock) -> AssignmentUseCases:

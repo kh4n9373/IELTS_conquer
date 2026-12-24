@@ -15,12 +15,13 @@ from pydantic import TypeAdapter, ValidationError
 
 from conftest import Harness
 from npa_api.app import build_app
-from npa_api.core import http as fields
-from npa_api.core.http import DOMAIN_ERRORS, GuardedRoute, IdentityDep, RateLimiter, access
 from npa_api.ocr import worker
 from npa_api.routes import auth
-from npa_api.server import S3_NAMES, create_app, create_store
+from npa_api.server import create_app
+from npa_api.shared.api.http import DOMAIN_ERRORS, GuardedRoute, IdentityDep, RateLimiter, access
+from npa_api.shared.application import fields
 from npa_api.shared.infrastructure.db import open_pool
+from npa_api.shared.infrastructure.storage import S3_NAMES, create_store
 from npa_api.testing import url_for
 
 NO_ID = "00000000-0000-4000-8000-000000000001"

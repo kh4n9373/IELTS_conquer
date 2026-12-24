@@ -19,11 +19,12 @@ DEV/
       app.py                builds the FastAPI app
       server.py, cli.py     run the API, migrate, create an admin
       bootstrap.py          connects use cases to the database and to each other
-      shared/               identity, errors, clock, database access
+      shared/               request guard, input types, identity, errors, clock, database and file storage
       delivery/             assignments and attempts, in 4 layers: domain, application, infrastructure, api
       review/               results, comments, causes and statistics, in the same 4 layers
       tutoring/             AI explanations (being moved)
-      core/                 request guard, security, mail (being moved, see ../docs/adr/0001)
+      identity/             sessions and tokens (being moved)
+      core/                 passwords, Google sign-in, mail (being moved, see ../docs/adr/0001)
       routes/               old API areas, one file each (being moved)
       migrations/           SQL schema changes, applied in order
       testing.py            throwaway test databases

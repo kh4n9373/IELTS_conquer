@@ -5,22 +5,19 @@ from typing import Any
 from fastapi import APIRouter, Request, Response
 
 from ..core.google import GoogleError, GoogleIdentity
-from ..core.http import (
-    SESSION_COOKIE,
+from ..core.http import Ctx, CtxDep
+from ..core.mailer import Mail
+from ..core.security import burn_password_check, hash_password, verify_password
+from ..identity.domain.tokens import hash_token, new_token
+from ..shared.api.http import SESSION_COOKIE, GuardedRoute, HttpError, access
+from ..shared.application.fields import (
     Body,
     CredentialField,
-    Ctx,
-    CtxDep,
     EmailField,
-    GuardedRoute,
-    HttpError,
     LoginPassword,
     PasswordField,
     TokenField,
-    access,
 )
-from ..core.mailer import Mail
-from ..core.security import burn_password_check, hash_password, hash_token, new_token, verify_password
 
 log = logging.getLogger("npa.auth")
 router = APIRouter(route_class=GuardedRoute)

@@ -1,4 +1,4 @@
-"""Password hashing and random tokens."""
+"""Password hashing and invite codes."""
 
 import base64
 import binascii
@@ -55,14 +55,6 @@ _DUMMY_HASH = hash_password(secrets.token_hex(16))
 def burn_password_check(password: str) -> None:
     """Spends the same work for unknown emails, so timing does not reveal accounts."""
     verify_password(password, _DUMMY_HASH)
-
-
-def new_token() -> str:
-    return secrets.token_urlsafe(32)
-
-
-def hash_token(token: str) -> str:
-    return hashlib.sha256(token.encode()).hexdigest()
 
 
 def new_invite_code(length: int = 8) -> str:

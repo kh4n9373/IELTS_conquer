@@ -10,32 +10,14 @@ from fastapi import FastAPI
 from .app import build_app
 from .core.google import GoogleVerifier, TokenInfoVerifier
 from .core.mailer import ConsoleMailer
-from .core.storage import FileStore, S3FileStore
 from .delivery.infrastructure.sweep_thread import SweepThread
 from .explain.llm import chat_from_env
 from .shared.infrastructure.db import open_pool
+from .shared.infrastructure.storage import create_store
 
 
 def is_production() -> bool:
     return os.environ.get("APP_ENV") == "production"
-
-
-S3_NAMES = ("S3_ENDPOINT", "S3_PUBLIC_ENDPOINT", "S3_BUCKET", "S3_ACCESS_KEY", "S3_SECRET_KEY")
-
-
-def create_store() -> FileStore | None:
-    """Storage is optional: without all five settings the API starts and uploads return 503."""
-    values = [os.environ.get(name, "") for name in S3_NAMES]
-    if not all(values):
-        return None
-    endpoint, public_endpoint, bucket, access_key, secret_key = values
-    return S3FileStore(
-        endpoint=endpoint,
-        public_endpoint=public_endpoint,
-        bucket=bucket,
-        access_key=access_key,
-        secret_key=secret_key,
-    )
 
 
 def create_google() -> GoogleVerifier | None:

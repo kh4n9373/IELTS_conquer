@@ -12,10 +12,11 @@ from fastapi import APIRouter, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 
-from ..core.http import CtxDep, GuardedRoute, HttpError, IdentityDep, access, not_found
-from ..core.storage import FileStore
+from ..core.http import CtxDep
 from ..exams.image import IMAGE_FORMATS, replace_with_pdf
 from ..exams.pdf import PdfInfo, PdfRejected, inspect_pdf
+from ..shared.api.http import GuardedRoute, HttpError, IdentityDep, access, not_found
+from ..shared.application.files import FileStore
 from ..shared.domain.identity import Role
 from ..shared.infrastructure.db import with_identity, write_audit
 from .tests import lock_test

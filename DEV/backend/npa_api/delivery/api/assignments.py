@@ -6,10 +6,10 @@ from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request
-from pydantic import AfterValidator, ConfigDict, Field, model_validator
-from pydantic.alias_generators import to_camel
+from pydantic import AfterValidator, Field, model_validator
 
-from ...core.http import Body, GuardedRoute, IdentityDep, access
+from ...shared.api.http import GuardedRoute, IdentityDep, access
+from ...shared.application.fields import CamelBody
 from ...shared.domain.identity import Role
 from ..application.assignment_queries import AssignmentQueries
 from ..application.assignments import CancelAssignment, CreateAssignment, NewAssignment, UpdateAssignment
@@ -45,12 +45,6 @@ def aware(value: datetime) -> datetime:
 Id = Annotated[UUID, Field(strict=False)]
 Instant = Annotated[datetime, Field(strict=False), AfterValidator(aware)]
 AttemptLimit = Annotated[int, Field(ge=1, le=5)]
-
-
-class CamelBody(Body):
-    """`test_id` here is `testId` in the JSON."""
-
-    model_config = ConfigDict(alias_generator=to_camel)
 
 
 class CreateBody(CamelBody):
