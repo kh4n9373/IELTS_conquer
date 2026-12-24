@@ -271,6 +271,11 @@ def test_two_people_can_read_the_key_at_once(h: Harness, me: authoring.Teacher) 
         assert get(h, me, tid, "/key")["version"] is None
 
 
+def test_the_key_of_another_teacher_is_not_found(h: Harness, me: authoring.Teacher) -> None:
+    for cookie, tid in [(me.stranger, me.other_test), (me.cookie, str(uuid4()))]:
+        assert answer(call(h, cookie, "GET", tid, "")) == error(404, "not_found")
+
+
 # ---- which error wins ----
 
 BAD_ITEMS: list[Json] = [
