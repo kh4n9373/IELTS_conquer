@@ -4,7 +4,7 @@ Luật nghiệp vụ, SQL và HTTP đang nằm chung trong từng hàm route, n�
 
 - `api` và `infrastructure` gọi `application`, `application` gọi `domain`; không có chiều ngược lại. Chỉ các điểm vào (`app.py`, `bootstrap.py`, `worker.py`...) nối phần cụ thể với nhau.
 - `grading`, `authoring`, `delivery`, `review` không import `tutoring`: AI hỏng không được ảnh hưởng tới thi và điểm.
-- `DEV/backend/tests/test_architecture.py` giữ các luật này. Module cũ được miễn trừ theo danh sách từng file, danh sách chỉ ngắn đi.
+- `DEV/backend/tests/test_architecture.py` giữ các luật này. Trong lúc refactor, module cũ được miễn trừ theo danh sách từng file; danh sách này đã rỗng từ #128 và không thêm lại.
 
 ## Phương án đã loại
 

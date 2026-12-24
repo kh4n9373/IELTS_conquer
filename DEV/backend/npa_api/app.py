@@ -24,7 +24,6 @@ from .bootstrap import (
     test_use_cases,
 )
 from .classroom.api import classes, invites
-from .core.http import Ctx
 from .delivery.api import assignments as delivery_assignments
 from .delivery.api import attempts as delivery_attempts
 from .identity.api import admin, auth, consent, profile
@@ -108,7 +107,6 @@ def build_app(
     # Docs routes are off: they would be endpoints without an access rule.
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     now = now or (lambda: datetime.now(UTC))
-    app.state.ctx = Ctx(pool=pool, now=now)
     app.state.guard = Guard(RateLimiter() if rate_limit else None, session_lookup(pool, now))
     identity = identity_use_cases(pool, now, mailer, google, public_url, secure_cookies)
     app.state.auth = identity.auth

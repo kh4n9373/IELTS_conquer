@@ -19,6 +19,13 @@ def finite_bbox(bbox: BBox | None) -> BBox | None:
     return bbox if bbox is not None and all(math.isfinite(v) for v in bbox) else None
 
 
+def approved_version(test_id: str) -> str:
+    """SQL for the id of the approved version in use. `test_id` is a column or a placeholder, never input."""
+    return f"""(select v.id from keys.answer_key_versions v
+                where v.test_id = {test_id} and v.approved_at is not null
+                order by v.version desc limit 1)"""  # noqa: S608  # the callers pass constants
+
+
 class PostgresAnswerKeys:
     def __init__(self, tx: Conn) -> None:
         self.tx = tx

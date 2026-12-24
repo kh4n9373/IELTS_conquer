@@ -1,114 +1,121 @@
-# Architecture Plan: IELTS Reading MVP
+# Architecture: IELTS Reading MVP
+
+This describes the code as it runs. Parts marked **planned** are not built. Progress per milestone: [STATUS.md](../../docs/process/STATUS.md).
 
 ## Context
 
-The BA package (Spec 1.1, MVP Plan 1.1, approved 2026-11-21) asks the Coding Agent to propose the architecture and split M1 into tasks. The MVP serves 1 teacher and 1 student on a monthly Reading test, while keeping data separated by teacher so it can grow.
+The BA package (Spec 1.1, MVP Plan 1.1, approved 2026-11-21) asked for an architecture and a split of M1 into tasks. The MVP serves 1 teacher and 1 student on a monthly Reading test, while keeping data separated by teacher so it can grow.
 
 The core loop is: upload PDF → enter/scan key → approve → assign → timed exam → automatic grading → AI and teacher review → insight → next assignment.
 
-The repository has no application code yet. Checked against the real files:
+Checked against the real exam files before any code was written:
 
 - The student PDF has 15 pages and **no text layer on any page**, so OCR is required for AI (CNT-13).
 - The teacher key PDF has a **real text layer**. All 40 answers and the Unit list match `BA/PILOT_EXAM_KEY.md`.
 - The group totals in S12 are correct: Matching 20, Completion 10, Multiple Choice 6, TFNG 4.
-- **Not verified:** the passage and question page numbers, because no PDF renderer is installed. This is the first check in M2.
 
 ## 1. Architecture decisions
 
 | Area | Decision | Why |
 |---|---|---|
-| Shape | Modular monolith plus a separate AI service | Simple to run for a pilot, and D-07 becomes a physical boundary |
+| Shape | Modular monolith: one API process, one worker process, one database. A separate AI service for the M5 tutor is **planned** | Simple to run for a pilot |
 | Language | Python 3.13 for all backend code (uv). TypeScript only for the browser UI | Python is a project requirement. The browser still needs JavaScript |
 | Web | React + Vite SPA, PDF.js, TanStack Query | One server data path makes "no answers in the browser" easy to test |
 | API | FastAPI + Pydantic contracts | Schema-validated requests and, importantly, responses |
 | Database | PostgreSQL with Row-Level Security, plain SQL migrations and the `psycopg` driver | Tenant isolation is enforced below application code. Policies, grants and definer functions are hand-written SQL, so an ORM adds little |
-| Jobs | M2: a simple PostgreSQL job table (`ocr_jobs`) and the `npa-worker` process. This replaces Procrastinate for M2. Later job types are decided in their own milestones | OCR needs one job type, with no Redis and no extra dependency |
+| Jobs | Two PostgreSQL job tables, `ocr_jobs` and `explain_jobs`, and one `npa-worker` process | Two job types need no Redis and no extra dependency |
 | Files | Private S3-compatible storage, with MinIO for development. Short-lived signed URLs | NFR-07 |
 | OCR | PaddleOCR hosted API (`PaddleOCR-VL-1.5`), called only by the worker | The student PDF has no text layer. See "M2 storage, worker and OCR" |
-| AI | Anthropic Python SDK, Messages API, our own loop | Full control of hooks, permissions and budgets |
-| Model | `claude-opus-5-5`, set per task in versioned config | Moving a task to a cheaper model is a PO decision backed by eval results |
-| Deploy | Docker Compose, Caddy for TLS, region pending (issue 1) | Enough for the pilot and portable between hosts |
+| AI today | Plain HTTP calls. Explanations and chat: Groq when `GROQ_API_KEY` is set, then Gemini. Questions from page text: Gemini | Two small features, no tools and no agent loop |
+| AI tutor (M5, **planned**) | Anthropic Python SDK, Messages API, our own loop. `claude-opus-5-5`, set per task in versioned config | Full control of hooks, permissions and budgets. Moving a task to a cheaper model is a PO decision backed by eval results |
+| Deploy | Docker Compose for local PostgreSQL and MinIO. Hosting with Caddy for TLS is **planned**, region pending (issue 1) | Enough for the pilot and portable between hosts |
 
-**Not used for the AI:** Claude Agent SDK, Managed Agents, Files API, hosted Skills API. The tutor needs no shell or filesystem, and these either add a per-session runtime or fall outside Zero Data Retention eligibility according to the BA research. We keep the Claude Code *concepts* and implement them on the Messages API.
+**Not used for the planned tutor:** Claude Agent SDK, Managed Agents, Files API, hosted Skills API. The tutor needs no shell or filesystem, and these either add a per-session runtime or fall outside Zero Data Retention eligibility according to the BA research. It keeps the Claude Code *concepts* and implements them on the Messages API.
 
 ## 2. System shape
 
 ```text
 Browser (React SPA)
-   │ HTTPS, httpOnly session cookie
+   │ httpOnly session cookie
    ▼
-Caddy ──► API (FastAPI) ───────────► PostgreSQL (RLS)
-            │    ▲                        ▲
-            │    │ scoped tool calls      │
-            │    │                     Worker (`ocr_jobs` table in M2)
-            ▼    │                     OCR and key scan ──► PaddleOCR
-         AI service                    (hosted, outside this system)
-         no DB credentials                │
-            │                             ▼
-            ▼                       Private file storage
-       Claude API                   (MinIO in development)
+API (FastAPI, `npa-api`) ───► PostgreSQL (RLS) ◄─── Worker (`npa-worker`)
+   │    │                                             │    │
+   │    └─────────► Private file storage ◄────────────┘    ├─► PaddleOCR (page text)
+   │                (MinIO in development)                 └─► Gemini, Groq (questions, explanations)
+   └─► Groq, Gemini (chat)
 ```
 
-### M2 storage, worker and OCR
+The providers are hosted outside this system. A separate AI service without database credentials, and Caddy in front of the API, are **planned**.
+
+### Storage, worker and OCR
 
 - **Storage:** exam PDFs and key files are kept in private S3-compatible storage. Development uses local MinIO. The browser reads them through signed URLs that last 5 minutes.
-- **Worker queue:** uploading a file never adds an `ocr_jobs` row. A teacher's **Scan** on a key file with no text layer records `ocr_approved_at` and `ocr_approved_by` on that asset, writes an audit row and adds the job. `npa-worker` claims rows with a lease and retries failures. Procrastinate is not used in M2.
-- **OCR approval:** `app.ocr_claim` (migration `0004`) refuses any job whose asset has no approval or whose test is archived, so a stray or older queued row can never be sent. Approval belongs to one stored file: a replacement is a new asset row with no approval. **Student PDFs have no way to start OCR in M2**, and `POST /api/tests/{id}/ocr` refuses an unapproved file.
-- **OCR provider:** the worker sends the file to the PaddleOCR hosted API. An OCR failure does not block authoring or publishing.
-- **When files leave the machine:** only when a worker runs and only for an approved asset. The API and the web app never call PaddleOCR. A queued row on an approved asset is a pending transfer: any worker started later with the provider token will send that file out.
-- **Unconfirmed (lawyer list):** PaddleOCR's retention, training use and processing location. Real exam content must not be sent until these are answered.
+- **Worker:** one process with two loops, one per job table. A job is claimed with a lease (15 minutes for a file, 10 for explanations) and tried at most 3 times. A worker that lost its lease cannot write a result.
+- **What starts OCR:** two actions of the teacher. **Scan** on a key file without a text layer, or uploading a student PDF with `?process=true` (the PDF flow in the web app does this). Each records `ocr_approved_at` and `ocr_approved_by` on that file, writes an audit row and adds an `ocr_jobs` row. A student PDF uploaded without `process` is stored and nothing is queued. `POST /api/tests/{id}/ocr` queues a failed student PDF again and refuses an unapproved one.
+- **OCR approval:** `app.ocr_claim` (migration `0004`) refuses any job whose file has no approval or whose test is archived. Approval belongs to one stored file: a replacement is a new row with no approval.
+- **What the worker does with a file:** a student PDF with a text layer is read here and never sent to PaddleOCR; one without goes there. The page text is stored and then goes to Gemini, which turns it into questions. They fill a draft that has no questions yet, and never overwrite the teacher's. A scanned key fills the draft answer key, which the teacher still reviews. An OCR failure does not block typing the questions and the key by hand, or publishing.
+- **Explanations:** an `explain_jobs` row is added when a test is assigned, when its key is corrected, and when someone opens a review that lacks one. At most one job per test waits or runs. The prompt holds the passage, the questions and the approved answers, never student data.
+- **When data leaves the machine:** files and page text only when a worker runs, and only for an approved file. A queued row on an approved file is a pending transfer: any worker started later will send it. The API never calls PaddleOCR. It calls Groq or Gemini only for the chat: a fixed instruction and the messages of that chat, after the student gave AI consent.
+- **Unconfirmed (lawyer list):** the providers' retention, training use and processing location. Real exam content must not be sent until these are answered.
 - **Real pilot status:** the real pilot has **not** been sent to OCR. It exists only as a local draft, its queued OCR row was removed, and its answers are unreviewed. A teacher still has to check the page mapping and review the answers.
 
-Hard boundaries, enforced by lint rules and separate credentials:
+### Hard boundaries
 
-- Exam, grading and results code cannot import or call the AI service.
-- The AI service has no database or storage credentials. It reaches data only through read-only API tools, using a short-lived grant.
-- `npa_grading` is a pure library with no I/O.
+`DEV/backend/tests/test_architecture.py` reads every import and fails CI when one breaks these rules (reasons: [ADR 0001](../../docs/adr/0001-chia-theo-ngu-canh-va-tang.md)):
+
+- `api` and `infrastructure` may import `application`, which may import `domain`. Never the other way round.
+- `domain` uses only the standard library. `application` does not import the database driver.
+- `grading`, `authoring`, `delivery` and `review` cannot import `tutoring`, the AI part. They ask for explanations through a function that `bootstrap.py` passes in, and it only adds a job row.
+- Contexts do not import each other in a circle, and `shared` imports no context.
+
+The test sees imports only. Today the AI code runs inside the API and the worker, with their credentials. **Planned (M5):** a separate AI service with no database or storage credentials, which reaches data only through read-only API tools with a short-lived grant.
 
 ## 3. How the seven invariants are enforced
 
 | # | Invariant | Enforcement | Proof |
 |---|---|---|---|
 | 1 | No answers or results before release | The student DB role has **no grant** on key tables. Review data comes only from a release-gated DB function. Response schemas are allowlists | S3 test scans every student response during an exam |
-| 2 | Backend owns scores | AI service has no write path. Only the grading module writes results | Permission test plus S10 |
+| 2 | Backend owns scores | `grading` computes a score without I/O and only `delivery` stores it. Neither may import the AI part | `test_architecture.py`. S10 (**planned**) |
 | 3 | Server-side authorization | RLS on every tenant table, with identity set per transaction from the session | Cross-tenant test matrix on every endpoint |
-| 4 | Never lose saved answers | Idempotent upserts plus an append-only answer event log. Browser queue in IndexedDB | S1, plus kill-and-restart test during autosave |
-| 5 | PDF content is untrusted | OCR runs with no tools. Text reaches the tutor only as labeled tool data, and the tutor has no write tools | S10 red-team set |
-| 6 | AI failure cannot affect exams | Separate process, no dependency from exam routes | Full exam E2E with the AI service stopped |
-| 7 | No band on course tests | Band rows are constrained by DB to `ielts_standard` tests. Band data is never given to AI for course tests. Output guard blocks band claims | S11 across results, dashboard and AI |
+| 4 | Never lose saved answers | Upserts ordered by a sequence number per question. Answers after the grace period are kept in `late_answers`. Browser queue in IndexedDB | S1 E2E: a reload keeps every answer |
+| 5 | PDF content is untrusted | PDF text goes to the AI as labeled data, without tools. Replies are validated, and an answer in a reply is never used | Tests of provider replies. S10 red-team set (**planned**) |
+| 6 | AI failure cannot affect exams | Explanations are written by the worker, and exam code may not import the AI part | `test_architecture.py`, and the exam E2E runs without a worker or an AI key |
+| 7 | No band on course tests | Band rows are constrained by DB to `ielts_standard` tests. No prompt holds a band. An output guard on the tutor is **planned** | S11 across results and statistics |
 
 ## 4. Core backend design
 
 **Data domains**
 
-- Identity: `users`, `sessions`, `consents`, `audit_log` (append-only)
+- Identity: `users`, `user_photos`, `sessions`, `password_resets`, `signup_tickets`, `consents`, `audit_log` (append-only)
 - Classes: `classes`, `class_members`, `invites`
-- Content: `tests`, `test_assets`, `sections`, `questions`, `tags`, `page_texts`
-- Keys: `answer_key_versions`, `answer_key_items`, kept in a restricted schema
-- Delivery: `assignments`, `attempts`, `responses`, `response_events`
-- Grading: `grading_runs`, `graded_responses`, `manual_overrides`, `scores`, `band_estimates`
-- Review: `feedback`, `error_causes`
-- AI: `conversations`, `ai_messages`, `ai_turns`, `explanations`, `quota_ledger`
+- Content: `tests`, `test_assets`, `sections`, `questions`, `page_texts`, `ocr_jobs`
+- Delivery: `assignments`, `assignment_recipients`, `attempts`, `attempt_answers`, `late_answers`
+- Review: `attempt_comments`, `attempt_error_causes`
+- AI: `explain_jobs`. **Planned (M5):** conversations, turns and a quota ledger. The chat stores nothing today
+- Schema `keys`, which students cannot read: `answer_key_versions`, `answer_key_items`, `grading_runs`, `grading_items`, `question_explanations`
 
 **Exam room**
 
 - The server stores `deadline_at` when the attempt starts. The browser only displays a countdown from server time.
 - Autosave runs on each answer change (debounced) and at most every 10 seconds, with a per-question sequence number.
 - The newest device takes the write lease and the older one is told. This prevents a crashed tab from locking a student out.
-- A sweeper job plus a check on every request auto-submits expired attempts, using a row lock so submission happens once.
+- A thread in the API (every 5 seconds) plus a check on each exam and result request auto-submits expired attempts, using a row lock so submission happens once.
+- When an attempt may start or be saved is checked in SQL functions ([ADR 0002](../../docs/adr/0002-giu-luat-trong-ham-sql.md)).
 - PDF.js keeps passage and question pages mounted, so switching (EXM-09) loses neither scroll position nor typed input.
 
 **Grading**
 
-- `grade(responses, keyVersion, rulesVersion)` is a pure, deterministic function implementing BR-02, 03, 04, 19 and D-15, D-20.
+- `grade_attempt` in `grading/domain/run.py` is a pure, deterministic function implementing BR-02, 03, 04, 19 and D-15, D-20.
 - Rules are per-test configuration. The NG and article rules are seeded for the pilot, not hardcoded globally.
-- UK/US spelling is expanded into **explicit variants the teacher sees and approves**, so grading stays exact-match and BR-03 holds.
-- Each regrade creates a new immutable `grading_run`. Teacher overrides and comments live outside runs, so they survive (S6).
+- Every accepted spelling is an **explicit variant the teacher enters or approves**, so grading stays exact-match and BR-03 holds.
+- Each regrade creates a new immutable `grading_run`. Comments and causes live outside runs, so they survive (S6). A key correction and its regrade are one transaction ([ADR 0003](../../docs/adr/0003-sua-dap-an-va-cham-lai-mot-giao-dich.md)).
 - Grading runs in the submit transaction to meet the 5-second target.
 
-**Key entry:** a PDF with a text layer is parsed without AI, which covers the pilot key. Image keys use two independent AI extractions, and any disagreement is flagged. Either way, the teacher approves 100% before publishing.
+**Key entry:** a PDF with a text layer is parsed without AI, which covers the pilot key. A key without one is scanned with PaddleOCR, and doubtful answers are flagged. Either way, the teacher approves 100% before publishing.
 
-## 5. AI harness (M5)
+## 5. AI harness (M5, planned)
+
+Not built. Today there are AI explanations (section 2) and a plain student chat: AI consent is required, it is locked while the student has an open attempt, it is limited per minute, and nothing is stored. It does not read tests or results.
 
 | Claude Code concept | Our implementation |
 |---|---|
@@ -131,7 +138,7 @@ Hard boundaries, enforced by lint rules and separate credentials:
 - The backend refuses to issue a grant until results are released, so AI cannot run during an exam (AIB-07).
 - Student names and emails are never sent. Emails and phone numbers typed into chat are masked.
 
-**Explanations are generated once per question and stored.** This makes the 40-question gate a real review step. After PO approval, students read approved text with no AI latency, cost or failure risk. Live AI is used only for follow-up questions. If the gate fails, explanations stay as teacher-only drafts.
+**Explanations are generated once per question and stored** (built). The review gate is not built yet. It makes the 40-question gate a real review step. After PO approval, students read approved text with no AI latency, cost or failure risk. Live AI is used only for follow-up questions. If the gate fails, explanations stay as teacher-only drafts.
 
 **Limits:** per-turn, per-user daily and global kill switch. Quota is reserved before the call and reconciled from actual usage. Values are set from M5 measurements.
 
@@ -140,20 +147,40 @@ Hard boundaries, enforced by lint rules and separate credentials:
 ```text
 DEV/
   frontend/                # React UI
-  backend/npa_api/         # API: core/, routes/, migrations/
+  backend/npa_api/
+    shared/                # guard, errors, identity, clock, database and file storage
+    grading/               # marking rules and band, pure
+    authoring/             # tests, questions, files, answer key, OCR
+    delivery/              # assignments, attempts, settling, grading again, release rule
+    review/                # results, comments, causes, statistics
+    tutoring/              # AI explanations and chat
+    classroom/             # classes, members, invites
+    identity/              # sign-in, sessions, profile, consent, teacher admin
+    migrations/            # SQL schema changes, applied in order
+    app.py, bootstrap.py   # build the API, connect the parts
+    server.py, worker.py, cli.py   # the four commands
   backend/tests/           # API, database and e2e tests
-  docs/                    # architecture, design system, ADRs, plans
+  docs/                    # architecture, design system, questions for BA
   assets/                  # brand files
   docker-compose.yml
 ```
 
-Planned for later milestones: `backend/{npa_grading,npa_worker,npa_ai}` and `fixtures/pilot-exam/` for the machine-readable key and S14 cases.
+Each context has up to four layers, and leaves out the ones it does not need:
+
+| Layer | Holds |
+|---|---|
+| `domain/` | Rules, in plain Python |
+| `application/` | One class per action, and the ports it needs from outside |
+| `infrastructure/` | PostgreSQL, file storage, PDF, OCR and AI providers |
+| `api/` | Thin endpoints, each with an `@access` rule |
+
+Names follow the glossary in [CONTEXT.md](../../CONTEXT.md). Specs, plans and ADRs are in `docs/` at the repo root. A separate folder for the AI service is **planned**.
 
 `DEV/exam/` stays out of git and Docker images, because it holds a full exam and its answer key.
 
 ## 7. Delivery plan
 
-**M1 tasks (current milestone)**
+**M1 tasks (done)**
 
 | # | Task | Requirements | Done when |
 |---|---|---|---|
@@ -168,7 +195,7 @@ Planned for later milestones: `backend/{npa_grading,npa_worker,npa_ai}` and `fix
 | 9 | Web shell in Vietnamese: auth, teacher classes, student join | NFR-08, NFR-09 | Full invite flow works in a browser |
 | 10 | Cross-tenant test suite | M1 exit | Teacher B gets no data from Teacher A on any endpoint |
 
-**Later milestones**
+**Later milestones** (state: [STATUS.md](../../docs/process/STATUS.md))
 
 - **M2:** upload pipeline, page mapping, structure, key entry and scan, OCR, approval, publish.
 - **M3:** assignments, exam room, autosave, auto-submit, grading, results (S1–S5, S11, S13, S14).
@@ -189,18 +216,12 @@ Planned for later milestones: `backend/{npa_grading,npa_worker,npa_ai}` and `fix
 | 7 | `Y`/`N` shorthand for Yes/No/Not Given is unspecified | M3 | Treat it the same as `T`/`F` |
 | 8 | Docs cite `DEV/exam/Reading_...pdf`, but the file is in `DEV/exam/exam/` | None | BA corrects the path |
 
-Under the handoff rules, I will not decide items 1–7 myself. M1 can proceed without them.
+Under the handoff rules, Dev does not decide items 1–7.
 
 ## 9. Verification
 
 - **Every task:** typecheck, lint, unit and integration tests against real PostgreSQL.
 - **M1 exit:** browser E2E of admin → teacher → class → invite → student join, plus the cross-tenant suite.
 - **Grading:** all 24 cases from `PILOT_EXAM_KEY.md` section 3, a 40/40 submission, and determinism tests.
-- **Invariants:** each row in section 3 becomes an automated test that stays in CI.
+- **Invariants:** each row in section 3 has automated tests. The browser E2E tests are run by hand, not in CI.
 - **AI (M5):** PO scores all 40 explanations, and the S8–S10 red-team set must pass before students see AI output.
-
-## On approval
-
-1. Save this as `DEV/docs/ARCHITECTURE.md` and send section 8 to the BA as `DEV/docs/BA_QUESTIONS.md`.
-2. Write the detailed M1 implementation plan.
-3. Build M1 task by task with tests, on a feature branch.

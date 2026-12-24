@@ -27,10 +27,6 @@ class HttpError(Exception):
         self.code = code
 
 
-def not_found() -> HttpError:
-    return HttpError(404, "not_found")
-
-
 class RateLimiter:
     """Fixed-window, in-process counter. Enough for one API process in the pilot."""
 

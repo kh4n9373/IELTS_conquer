@@ -331,7 +331,7 @@ WRITES: list[tuple[str, str, Json | None]] = [
     ("POST", "/archive", None),
 ]
 KEY_ITEM = {"items": [{"number": 1, "answers": ["A"]}]}
-# Not moved with the rest: they only take the lock from there.
+# These take the same lock.
 KEY_WRITES: list[tuple[str, str, Json | None]] = [
     ("PUT", "/key/items", KEY_ITEM),
     ("POST", "/key/review", KEY_ITEM),

@@ -327,10 +327,10 @@ def test_the_sweep_settles_the_oldest_first_each_on_its_own(
         older, _ = enter(h, first, aid)
     transactions.clear()
     with h.later(hours=3, minutes=5):
-        assert sweep_once(h.app.state.ctx, limit=1) == 1
+        assert sweep_once(h, limit=1) == 1
         assert [stored(h, a)["status"] for a in (older, newer)] == ["auto_submitted", "in_progress"]
-        assert sweep_once(h.app.state.ctx) == 1
-        assert sweep_once(h.app.state.ctx) == 0
+        assert sweep_once(h) == 1
+        assert sweep_once(h) == 0
     assert transactions == [["attempt_due"], SETTLED, ["attempt_due"], SETTLED, ["attempt_due"]]
 
 
@@ -420,13 +420,13 @@ def test_failed_grading_never_stops_a_request(
         assert [r.getMessage() for r in caplog.records if r.name == "npa.grading"] == [line] * 3
         assert "typed-by-a-student" not in caplog.text
         caplog.clear()
-        assert sweep_once(h.app.state.ctx) == 0
+        assert sweep_once(h) == 0
         assert f"sweep failed attempt={attempt} error=ValueError" in caplog.messages
         assert "typed-by-a-student" not in caplog.text
     now = stored(h, attempt)
     assert (now["status"], now["runs"], now["answers"], now["late"]) == ("in_progress", 0, [[1, "mine"]], 1)
     with h.later(**OVER):
-        assert sweep_once(h.app.state.ctx) >= 1
+        assert sweep_once(h) >= 1
     assert (stored(h, attempt)["status"], stored(h, attempt)["runs"]) == ("auto_submitted", 1)
 
 
