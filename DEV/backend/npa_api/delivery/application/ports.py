@@ -1,14 +1,16 @@
 """What the use cases need from outside. `bootstrap.py` supplies the real thing."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Protocol
 from uuid import UUID
 
+from ...grading.domain.run import AnswerSheet, GradingRun
 from ...shared.domain.identity import Identity
 from ..domain.assignment import Assignment, Settings
+from ..domain.attempt import FinishedBy, OpenAttempt
 
 Row = dict[str, Any]
 
@@ -66,3 +68,58 @@ class Work:
 
 
 Begin = Callable[[Identity], AbstractContextManager[Work]]
+
+
+@dataclass(frozen=True)
+class Answer:
+    number: int
+    value: str
+    marked: bool  # for review
+    seq: int  # a lower or equal one never overwrites a newer answer
+
+
+class AttemptStore(Protocol):
+    """One transaction under the student's identity. Every method refuses an attempt that is not the
+    student's own, and one of a class the student was removed from."""
+
+    def start(self, assignment_id: UUID, at: datetime, device: str) -> UUID: ...
+
+    def claim(self, attempt_id: UUID, at: datetime) -> str:
+        """A new writer token. The one before stops working."""
+        ...
+
+    def room(self, attempt_id: UUID, at: datetime) -> Row: ...
+
+    def pdf_key(self, attempt_id: UUID, at: datetime) -> str: ...
+
+    def save(self, attempt_id: UUID, token: str, answers: Sequence[Answer], at: datetime) -> Row:
+        """Locks the attempt, so answers never slip in while it is being graded."""
+        ...
+
+    def writer_token(self, attempt_id: UUID) -> str | None: ...
+
+    def outcome(self, attempt_id: UUID) -> Row:
+        """Its status and when it was finished. Asks only that it is the student's own."""
+        ...
+
+
+BeginAttempt = Callable[[Identity], AbstractContextManager[AttemptStore]]
+SignUrl = Callable[[str, int], str]  # storage key and seconds
+
+
+class SettlingWork(Protocol):
+    """One system transaction, without an identity: it reads the answer key, so no student may run it."""
+
+    def due(self, cutoff: datetime, limit: int) -> list[UUID]: ...
+
+    def lock(self, attempt_id: UUID) -> OpenAttempt | None:
+        """None when it is already finished. Until the transaction ends nobody else can save to it or
+        settle it, and its answer key cannot be corrected."""
+        ...
+
+    def store(
+        self, attempt_id: UUID, by: FinishedBy, at: datetime, sheet: AnswerSheet, run: GradingRun
+    ) -> None: ...
+
+
+BeginSettling = Callable[[], AbstractContextManager[SettlingWork]]

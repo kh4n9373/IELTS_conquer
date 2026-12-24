@@ -1,13 +1,14 @@
 """Grades finished attempts again after a key correction, and reads back what each correction changed."""
 
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Any
 from uuid import UUID
 
+from ..delivery.domain.attempt import grace_cutoff
+from ..delivery.infrastructure.settling import run_json, sheet_of
 from ..shared.infrastructure.db import Conn
 from .domain.run import grade_attempt
 from .release import facts_of, is_released
-from .settle import GRACE_SECONDS, run_json, sheet_of
 
 
 def regrade_test(tx: Conn, plain: Conn, test_id: UUID, version_id: UUID, now: datetime) -> tuple[int, int]:
@@ -37,7 +38,7 @@ def regrade_test(tx: Conn, plain: Conn, test_id: UUID, version_id: UUID, now: da
     ).fetchall()
     facts = plain.execute(
         "select app.attempt_result_row(id, %s) as row from unnest(%s::uuid[]) as id",
-        (now - timedelta(seconds=GRACE_SECONDS), [a["id"] for a in attempts]),
+        (grace_cutoff(now), [a["id"] for a in attempts]),
     ).fetchall()
     released = {f["row"]["attemptId"]: is_released(facts_of(f["row"]), now) for f in facts}
     changed = 0
