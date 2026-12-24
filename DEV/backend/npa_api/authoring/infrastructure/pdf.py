@@ -1,6 +1,7 @@
 """PDF inspection with pypdfium2. Runs on untrusted files, so it only reads structure and text."""
 
 import hashlib
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -13,6 +14,9 @@ from ..application.ports import PdfInfo, PdfRejected
 
 MAX_PAGES = 100
 MAGIC = b"%PDF-"
+# PDFium crashes the process when two threads are inside it, even with different files. Hold this from
+# opening a document until it and its pages are closed, and never wait for a database connection inside.
+PDFIUM_LOCK = threading.Lock()
 
 
 def _digest(path: Path) -> str:
@@ -59,10 +63,8 @@ def _leaf_pages(path: Path) -> tuple[int, int | None]:
     return leaves, None if declared is None else int(declared)
 
 
-def inspect_pdf(path: Path) -> PdfInfo:
-    with path.open("rb") as f:
-        if f.read(len(MAGIC)) != MAGIC:
-            raise PdfRejected("not_pdf")
+def _read_pdf(path: Path) -> tuple[int, bool]:
+    """The page count and whether any page has text. The caller holds PDFIUM_LOCK."""
     try:
         document = pdfium.PdfDocument(str(path))
     except pdfium.PdfiumError as err:
@@ -94,4 +96,13 @@ def inspect_pdf(path: Path) -> PdfInfo:
             raise PdfRejected("corrupt_pdf") from err
     finally:
         document.close()
+    return count, has_text
+
+
+def inspect_pdf(path: Path) -> PdfInfo:
+    with path.open("rb") as f:
+        if f.read(len(MAGIC)) != MAGIC:
+            raise PdfRejected("not_pdf")
+    with PDFIUM_LOCK:
+        count, has_text = _read_pdf(path)
     return PdfInfo(count, has_text, _digest(path))
