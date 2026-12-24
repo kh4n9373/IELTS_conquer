@@ -64,7 +64,11 @@ class PostgresSettling:
         data = row["data"]
         if data is None:
             return None
-        return OpenAttempt(deadline_at=datetime.fromisoformat(data["deadlineAt"]), sheet=sheet_of(data))
+        return OpenAttempt(
+            student_id=UUID(data["studentId"]),
+            deadline_at=datetime.fromisoformat(data["deadlineAt"]),
+            sheet=sheet_of(data),
+        )
 
     def store(
         self, attempt_id: UUID, by: FinishedBy, at: datetime, sheet: AnswerSheet, run: GradingRun

@@ -20,7 +20,7 @@ DEV/
       server.py, cli.py     run the API, migrate, create an admin
       bootstrap.py          connects use cases to the database and to each other
       shared/               identity, errors, clock, database access
-      delivery/             assignments, in 4 layers: domain, application, infrastructure, api
+      delivery/             assignments and attempts, in 4 layers: domain, application, infrastructure, api
       tutoring/             AI explanations (being moved)
       core/                 request guard, security, mail (being moved, see ../docs/adr/0001)
       routes/               old API areas, one file each (being moved)

@@ -32,7 +32,7 @@ class ClaimAttempt:
     settling: SettleAttempts
 
     def __call__(self, identity: Identity, attempt_id: UUID) -> str:
-        self.settling.settle_if_due(attempt_id)
+        self.settling.settle_if_due(attempt_id, asked_by=identity.user_id)
         with self.begin(identity) as attempts:
             return attempts.claim(attempt_id, self.now())
 
@@ -44,7 +44,7 @@ class SaveAnswers:
     settling: SettleAttempts
 
     def __call__(self, identity: Identity, attempt_id: UUID, token: str, answers: Sequence[Answer]) -> Row:
-        self.settling.settle_if_due(attempt_id)
+        self.settling.settle_if_due(attempt_id, asked_by=identity.user_id)
         now = self.now()
         with self.begin(identity) as attempts:
             result = attempts.save(attempt_id, token, answers, now)
@@ -81,7 +81,7 @@ class AttemptQueries:
     sign_url: SignUrl | None  # None: no file storage is set up
 
     def room(self, identity: Identity, attempt_id: UUID) -> Row:
-        self.settling.settle_if_due(attempt_id)
+        self.settling.settle_if_due(attempt_id, asked_by=identity.user_id)
         with self.begin(identity) as attempts:
             return attempts.room(attempt_id, self.now())
 

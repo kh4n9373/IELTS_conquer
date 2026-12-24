@@ -375,6 +375,24 @@ def test_the_first_request_after_the_end_settles_the_attempt(h: Harness, room: R
         assert (stored(h, attempt)["status"], stored(h, attempt)["runs"]) == ("auto_submitted", 1)
 
 
+def test_a_stranger_gets_404_and_settles_nothing(
+    h: Harness, room: Room, opened: tuple[StudentRef, str, str]
+) -> None:
+    _, attempt, token = opened
+    before = stored(h, attempt)
+    with h.later(**OVER):
+        for stranger in (room.students[1], room.outsiders[0]):
+            for res in (
+                claim(h, stranger, attempt),
+                look(h, stranger, attempt),
+                look(h, stranger, attempt, "/pdf-url"),
+                save(h, stranger, attempt, token, item(1, "x", 9)),
+                submit_with(h, stranger, attempt, token),
+            ):
+                assert answer(res) == error(404, "not_found")
+                assert stored(h, attempt) == before
+
+
 # Grading fails
 
 

@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Literal
+from uuid import UUID
 
 from ...grading.domain.run import AnswerSheet
 from ...shared.domain.errors import DomainError
@@ -19,6 +20,7 @@ def grace_cutoff(now: datetime) -> datetime:
 
 @dataclass(frozen=True)
 class OpenAttempt:
+    student_id: UUID
     deadline_at: datetime
     sheet: AnswerSheet
 
