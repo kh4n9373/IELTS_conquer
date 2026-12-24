@@ -1,4 +1,4 @@
-"""LLM providers for explanations: Groq first, Gemini as fallback.
+"""LLM providers for explanations and the chat: Groq first, Gemini as fallback.
 
 Only question text goes in. Prompts and replies are never logged.
 """
@@ -7,31 +7,21 @@ import json
 import logging
 import os
 from collections.abc import Callable
-from typing import Any, Literal
+from typing import Any
 
 import httpx
 
-from ..shared.infrastructure.gemini import DEFAULT_MODEL as GEMINI_MODEL
-from ..shared.infrastructure.gemini import URL as GEMINI_URL
+from ...shared.infrastructure.gemini import DEFAULT_MODEL as GEMINI_MODEL
+from ...shared.infrastructure.gemini import URL as GEMINI_URL
+from ..application.ports import Chat, Llm, LlmError
 
 log = logging.getLogger("npa.explain")
-
-Code = Literal["rate_limited", "provider_error", "bad_reply", "quota_exceeded"]
-Llm = Callable[[str, dict[str, Any]], dict[str, Any]]
-# (system prompt, [{"role": "user" | "assistant", "content": text}]) -> plain-text reply.
-Chat = Callable[[str, list[dict[str, str]]], str]
 
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 # llama-3.3-70b-versatile is no longer served (404 model_not_found, 2026-12).
 GROQ_MODEL = "openai/gpt-oss-120b"
 # Seconds per provider. A chat request holds a server thread while it waits.
 CHAT_TIMEOUT = 20
-
-
-class LlmError(Exception):
-    def __init__(self, code: Code) -> None:
-        super().__init__(code)
-        self.code: Code = code
 
 
 def _post(client: httpx.Client, url: str, headers: dict[str, str], body: Any, timeout: float) -> Any:

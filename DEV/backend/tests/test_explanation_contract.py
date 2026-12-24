@@ -22,8 +22,8 @@ from test_manual_tests import create
 from test_ocr_worker import Clock
 
 from conftest import Harness
-from npa_api.explain import llm as providers
-from npa_api.explain.batch import (
+from npa_api.tutoring.application.ports import LlmError
+from npa_api.tutoring.domain.explanations import (
     REPLY_SCHEMA,
     Explanation,
     Item,
@@ -32,8 +32,9 @@ from npa_api.explain.batch import (
     content_hash,
     parse_reply,
 )
-from npa_api.explain.llm import LlmError
-from npa_api.explain.worker import run_loop, run_once
+from npa_api.tutoring.infrastructure import llm as providers
+from npa_api.worker import explain_loop as run_loop
+from npa_api.worker import explain_once as run_once
 
 ONE = UUID(int=1)
 

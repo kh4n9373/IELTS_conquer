@@ -14,9 +14,10 @@ from test_worker_contract import SpyCursor
 
 from conftest import Harness
 from npa_api.app import build_app
-from npa_api.explain.llm import LlmError, chat_from_env
 from npa_api.shared.api.http import RateLimiter
 from npa_api.shared.infrastructure import db
+from npa_api.tutoring.application.ports import LlmError
+from npa_api.tutoring.infrastructure.llm import chat_from_env
 
 SYSTEM = (
     "You are the IELTS study assistant of PANXG English, helping Vietnamese students. Answer briefly and "

@@ -9,8 +9,8 @@ import pytest
 from test_explain_db import call, new_key, typed_test
 
 from conftest import Harness
-from npa_api.explain.llm import LlmError
-from npa_api.explain.worker import run_once
+from npa_api.tutoring.application.ports import LlmError
+from npa_api.worker import explain_once as run_once
 
 QUESTIONS = [
     {"number": n, "questionType": "multiple_choice", "prompt": f"Q{n}?", "options": ["x", "y"]}

@@ -1,4 +1,5 @@
 from collections.abc import Iterator
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -7,8 +8,8 @@ from m3_helpers import StudentRef, make_class_with_students, publish_test
 from test_attempts import DUE, OPEN, enter, submit_with
 
 from conftest import Harness
-from npa_api.explain.llm import LlmError
 from npa_api.shared.api.http import RateLimiter
+from npa_api.tutoring.application.ports import LlmError
 
 HELLO = {"messages": [{"role": "user", "text": "Hi, what is IELTS?"}]}
 
@@ -40,7 +41,7 @@ def student(h: Harness, teacher: Any) -> str:
 
 
 def use(h: Harness, chat: Any) -> Any:
-    h.app.state.ctx.chat = chat
+    h.app.state.chat = replace(h.app.state.chat, chat=chat)
     return chat
 
 

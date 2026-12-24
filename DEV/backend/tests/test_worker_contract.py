@@ -32,9 +32,8 @@ from npa_api.authoring.application.ocr_ports import OcrJobExpired, OcrStatus
 from npa_api.authoring.application.structure import StructureBody
 from npa_api.authoring.domain.key_import import KeyLine
 from npa_api.authoring.domain.ocr import OcrError, OcrLine, OcrPage
-from npa_api.explain import worker as explain
-from npa_api.explain.llm import LlmError
 from npa_api.testing import url_for
+from npa_api.tutoring.application.ports import LlmError
 
 SECRET = "https://result.example.test/x?signature=sig-value invented-text"
 TRUE_FALSE = [{"number": n, "questionType": "tfng", "prompt": f"Q{n}"} for n in (1, 2)]
@@ -773,7 +772,7 @@ def test_explanation_retry_times(
         raise LlmError(code)
 
     with caplog.at_level(logging.DEBUG):
-        assert explain.run_once(h.db.app_pool, llm, clock) is True
+        assert worker.explain_once(h.db.app_pool, llm, clock) is True
     [job] = h.owner_rows("select * from explain_jobs where test_id = %s", (tid,))
     h.owner_rows("delete from explain_jobs")
     assert (job["state"], job["attempts"], job["error_code"]) == (state, attempt, code)

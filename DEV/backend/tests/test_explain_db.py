@@ -12,9 +12,9 @@ from test_attempts import enter
 from test_manual_tests import create
 
 from conftest import Harness
-from npa_api.explain.worker import run_once
 from npa_api.shared.domain.identity import Identity
 from npa_api.shared.infrastructure.db import Conn, migrate, with_identity
+from npa_api.worker import explain_once as run_once
 
 
 def typed_test(

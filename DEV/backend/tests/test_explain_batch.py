@@ -1,7 +1,8 @@
 from dataclasses import replace
 from uuid import uuid4
 
-from npa_api.explain.batch import (
+from npa_api.shared.domain.answers import chosen_reason, marked_choices
+from npa_api.tutoring.domain.explanations import (
     Explanation,
     Item,
     batches,
@@ -9,7 +10,6 @@ from npa_api.explain.batch import (
     content_hash,
     parse_reply,
 )
-from npa_api.shared.domain.answers import chosen_reason, marked_choices
 
 
 def item(number: int, passage: str = "P", **kw: object) -> Item:

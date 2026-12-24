@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
-from ..shared.domain.answers import LETTERS, canon, choices, key_values, lettered
+from ...shared.domain.answers import LETTERS, canon, choices, key_values, lettered
 
 BATCH_SIZE = 20
 MAX_TEXT = 600
@@ -30,9 +30,33 @@ class Explanation:
     options: dict[str, str]  # canonical answer value -> why it is wrong
 
 
+@dataclass(frozen=True)
+class Stored:
+    """What is already saved for a question, enough to tell whether it still fits."""
+
+    content_hash: str
+    source: str  # 'ai' or 'teacher'
+
+
 def content_hash(item: Item) -> str:
     data = [item.passage, item.prompt, item.options, sorted(item.accepted), item.question_type]
     return hashlib.sha256(json.dumps(data, ensure_ascii=False).encode()).hexdigest()
+
+
+def outdated(items: list[Item], stored: dict[UUID, Stored]) -> list[Item]:
+    """Items with no explanation, or an AI one written for different content. Teacher rows stay."""
+    out = []
+    for i in items:
+        row = stored.get(i.question_id)
+        if row is None or (row.source == "ai" and row.content_hash != content_hash(i)):
+            out.append(i)
+    return out
+
+
+def key_changed(items: list[Item], before: list[Item]) -> bool:
+    """Whether a key changed for one of `items` since `before` was read. Unanswered questions do not count."""
+    accepted = {i.question_id: set(i.accepted) for i in before}
+    return any(set(i.accepted) != accepted.get(i.question_id) for i in items)
 
 
 def batches(items: list[Item], size: int = BATCH_SIZE) -> list[list[Item]]:
