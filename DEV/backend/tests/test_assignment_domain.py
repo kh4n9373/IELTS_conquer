@@ -10,6 +10,7 @@ import pytest
 from npa_api.delivery.domain.assignment import (
     Assignment,
     Settings,
+    check_can_assign,
     choose_recipients,
     default_release,
     status_at,
@@ -84,6 +85,26 @@ def test_default_release() -> None:
 def test_status_changes_exactly_at_opening_and_due(now: datetime, status: str) -> None:
     assert status_at(now, opens_at=OPENS, due_at=DUE, cancelled_at=None) == status
     assert status_at(now, opens_at=OPENS, due_at=DUE, cancelled_at=OPENS) == "cancelled"
+
+
+@pytest.mark.parametrize(
+    ("test_status", "class_status", "code"),
+    [
+        ("published", "active", None),
+        ("draft", "active", "test_not_published"),
+        ("archived", "active", "test_not_published"),
+        ("published", "archived", "class_archived"),
+        ("draft", "archived", "class_archived"),
+    ],
+)
+def test_only_a_published_test_goes_to_an_active_class(
+    test_status: str, class_status: str, code: str | None
+) -> None:
+    if code is None:
+        check_can_assign(test_status=test_status, class_status=class_status)
+        return
+    with pytest.raises(DomainError, match=code):
+        check_can_assign(test_status=test_status, class_status=class_status)
 
 
 def test_recipients_are_the_class_or_a_part_of_it() -> None:

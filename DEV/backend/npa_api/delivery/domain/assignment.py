@@ -63,6 +63,13 @@ def default_release(max_attempts: int) -> ReleasePolicy:
     return "after_submit" if max_attempts == 1 else "after_last"
 
 
+def check_can_assign(*, test_status: str, class_status: str) -> None:
+    if class_status != "active":
+        raise DomainError("class_archived")
+    if test_status != "published":
+        raise DomainError("test_not_published")
+
+
 def choose_recipients(members: set[UUID], chosen: Collection[UUID] | None) -> set[UUID]:
     """The whole class when the teacher chose nobody in particular."""
     recipients = members if chosen is None else set(chosen)

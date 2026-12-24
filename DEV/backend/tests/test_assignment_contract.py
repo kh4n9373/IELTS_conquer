@@ -10,6 +10,7 @@ from uuid import uuid4
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
+from m3_helpers import StudentRef, make_class_with_students
 from test_assignments import DUE, OPEN, Room, create, start_attempt
 
 from conftest import Harness, Result
@@ -151,6 +152,32 @@ def test_the_first_failing_check_decides_the_error_on_create(h: Harness, room: R
     assert made(studentIds=outsider) == error(400, "invalid_student")
     assert made() == error(400, "invalid_input")
     assert made(dueAt=DUE) == error(409, "invalid_release")
+
+
+@pytest.fixture
+def left(h: Harness, room: Room) -> tuple[str, StudentRef, StudentRef]:
+    """A class, a student still in it and one the teacher removed."""
+    class_id, (stays, gone) = make_class_with_students(h, room.cookie, 2)
+    assert h.call(room.cookie, "DELETE", f"/api/classes/{class_id}/members/{gone.id}").status == 204
+    return class_id, stays, gone
+
+
+def test_the_whole_class_leaves_out_a_removed_student(
+    h: Harness, room: Room, left: tuple[str, StudentRef, StudentRef]
+) -> None:
+    class_id, stays, _ = left
+    made = create(h, room, classId=class_id)
+    assert (made.status, made.json["recipientCount"]) == (201, 1)
+    one = h.call(room.cookie, "GET", f"/api/assignments/{made.json['id']}").json
+    assert [s["id"] for s in one["students"]] == [str(stays.id)]
+
+
+def test_a_removed_student_cannot_be_chosen(
+    h: Harness, room: Room, left: tuple[str, StudentRef, StudentRef]
+) -> None:
+    class_id, stays, gone = left
+    res = create(h, room, classId=class_id, studentIds=[str(stays.id), str(gone.id)])
+    assert answer(res) == error(400, "invalid_student")
 
 
 def test_the_first_failing_check_decides_the_error_on_change(h: Harness, room: Room) -> None:

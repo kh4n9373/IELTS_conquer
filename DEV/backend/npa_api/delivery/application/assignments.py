@@ -8,7 +8,14 @@ from uuid import UUID
 from ...shared.domain.clock import Clock
 from ...shared.domain.errors import DomainError
 from ...shared.domain.identity import Identity
-from ..domain.assignment import Mode, ReleasePolicy, Settings, choose_recipients, default_release
+from ..domain.assignment import (
+    Mode,
+    ReleasePolicy,
+    Settings,
+    check_can_assign,
+    choose_recipients,
+    default_release,
+)
 from .assignment_queries import load
 from .ports import Begin, Row
 
@@ -39,10 +46,7 @@ class CreateAssignment:
             class_status = work.assignments.lock_class(new.class_id)
             if class_status is None:
                 raise DomainError("not_found")
-            if class_status != "active":
-                raise DomainError("class_archived")
-            if test_status != "published":
-                raise DomainError("test_not_published")
+            check_can_assign(test_status=test_status, class_status=class_status)
             recipients = choose_recipients(work.assignments.class_members(new.class_id), new.student_ids)
             settings = Settings(
                 opens_at=new.opens_at,
