@@ -121,7 +121,7 @@ Nhóm học viên của một giáo viên. Lớp đã lưu trữ không nhận B
 _Avoid_: khóa, course
 
 **Mã mời**:
-Mã giáo viên phát để học viên vào Lớp; có hạn và tắt được.
+Mã giáo viên phát để học viên vào Lớp; có hạn và tắt được, và không dùng được khi giáo viên đang bị khóa.
 
 ## Người dùng (identity)
 
