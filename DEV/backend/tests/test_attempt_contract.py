@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 from m3_helpers import StudentRef, sweep_once
 from test_assignment_contract import answer, broken, error, while_locked
 from test_attempts import SECRETS, Room, answers, enter, item, save, start, submit_with
+from test_key_corrections import World
 
 from conftest import Harness, Result
 from npa_api.app import build_app
@@ -373,6 +374,29 @@ def test_the_first_request_after_the_end_settles_the_attempt(h: Harness, room: R
             got = act(attempt, token)
         assert (answer(got) if isinstance(got, Result) else got) == expected
         assert (stored(h, attempt)["status"], stored(h, attempt)["runs"]) == ("auto_submitted", 1)
+
+
+def test_an_open_attempt_holds_the_results_back_until_its_grace_ends(h: Harness) -> None:
+    w = World(h, count=2)
+    aid = w.assign(dueAt=f"{DEADLINE}Z")
+    done = w.do(aid, {1: "alpha"})
+    still_open = w.do(aid, {}, who=1, submit=False)
+    assert w.result(done, **LAST_MOMENT)["released"] is False
+    assert w.result(done, **OVER)["released"] is True
+    assert stored(h, still_open)["status"] == "in_progress"  # over, though nobody settled it
+
+
+@pytest.mark.parametrize(("moment", "released"), [(LAST_MOMENT, False), (OVER, True)])
+def test_a_correction_marks_the_score_as_changed_only_once_released(
+    h: Harness, moment: dict[str, float], released: bool
+) -> None:
+    w = World(h, count=2)
+    aid = w.assign(dueAt=f"{DEADLINE}Z")
+    done = w.do(aid, {1: "one"})
+    w.do(aid, {}, who=1, submit=False)
+    with h.later(**(moment | {"hours": 0})):  # `correct` adds the three hours
+        assert w.correct({1: ["one"]}).json == {"version": 2, "regraded": 1, "scoreChanged": 1}
+    assert ("scoreUpdatedAt" in w.result(done)) is released
 
 
 def test_a_stranger_gets_404_and_settles_nothing(
