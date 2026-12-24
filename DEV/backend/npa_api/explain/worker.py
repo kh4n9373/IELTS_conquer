@@ -1,4 +1,4 @@
-"""Explanation worker: one job per test, run inside the OCR worker process.
+"""Explanation worker: one job per test, run by `npa_api/worker.py`.
 
 Claims through definer functions, reads and writes under the owning teacher's identity.
 """
@@ -11,9 +11,9 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from uuid import UUID
 
-from ..ocr.worker import IDLE_SECONDS, MAX_ATTEMPTS, QUOTA_RETRY_SECONDS, RETRY_SECONDS
 from ..shared.domain.clock import Clock
 from ..shared.domain.identity import Identity
+from ..shared.domain.jobs import IDLE_SECONDS, after_failure
 from ..shared.infrastructure.db import Conn, Pool, with_identity
 from .batch import REPLY_SCHEMA, Explanation, Item, batches, build_prompt, content_hash, parse_reply
 from .llm import Llm, LlmError
@@ -152,11 +152,7 @@ def _finish(pool: Pool, job: Claim, loaded: list[Item], found: list[Explanation]
 
 
 def settle(pool: Pool, job: Claim, code: str, now: datetime) -> None:
-    if job.attempts >= MAX_ATTEMPTS:
-        state, retry_at = "failed", None
-    else:
-        delay = QUOTA_RETRY_SECONDS if code == "quota_exceeded" else RETRY_SECONDS[job.attempts]
-        state, retry_at = "queued", now + timedelta(seconds=delay)
+    state, retry_at = after_failure(job.attempts, code, now)
     with pool.connection() as conn:
         conn.execute(
             "select app.explain_finish(%s, %s, %s, %s, %s, %s)",

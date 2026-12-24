@@ -19,7 +19,7 @@ dependencies = [
 npa-api = "npa_api.server:main"
 npa-migrate = "npa_api.cli:migrate_command"
 npa-create-admin = "npa_api.cli:create_admin_command"
-npa-worker = "npa_api.ocr.worker:main"
+npa-worker = "npa_api.worker:main"
 
 [dependency-groups]
 dev = [

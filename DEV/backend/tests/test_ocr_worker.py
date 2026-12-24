@@ -14,9 +14,10 @@ from fakes import make_pdf
 from test_exam_keys import fill, structure
 
 from conftest import Harness
-from npa_api.ocr import worker
-from npa_api.ocr.provider import OcrError, OcrJobExpired, OcrLine, OcrPage, OcrStatus
-from npa_api.ocr.worker import LEASE, run_once
+from npa_api import worker
+from npa_api.authoring.application.ocr_ports import OcrJobExpired, OcrStatus
+from npa_api.authoring.domain.ocr import OcrError, OcrLine, OcrPage
+from npa_api.worker import LEASE, run_once
 
 SECRET_TEXT = "invented-ocr-passage"
 

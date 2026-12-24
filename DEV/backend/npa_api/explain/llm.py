@@ -11,8 +11,8 @@ from typing import Any, Literal
 
 import httpx
 
-from ..ocr.gemini import DEFAULT_MODEL as GEMINI_MODEL
-from ..ocr.gemini import URL as GEMINI_URL
+from ..shared.infrastructure.gemini import DEFAULT_MODEL as GEMINI_MODEL
+from ..shared.infrastructure.gemini import URL as GEMINI_URL
 
 log = logging.getLogger("npa.explain")
 

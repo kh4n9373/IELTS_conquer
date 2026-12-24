@@ -205,6 +205,15 @@ def test_the_new_version_is_a_copy_with_the_corrected_answers(h: Harness) -> Non
     }
 
 
+def test_the_audit_lists_the_corrected_questions_in_order(h: Harness) -> None:  # #164
+    w = World(h)
+    assert fix(w, {3: ["x"], 1: ["y"]}).status == 200
+    [log] = h.owner_rows(
+        "select after from audit_log where action = 'key.correct' and entity_id = %s", (w.test_id,)
+    )
+    assert log["after"]["questions"] == [1, 3]
+
+
 # ---- grading again ----
 
 

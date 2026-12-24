@@ -99,12 +99,13 @@ try:
         import httpx
 
         from npa_api.authoring.application.structure import StructureBody
-        from npa_api.ocr.gemini import GeminiParser
-        from npa_api.ocr.worker import run_once
+        from npa_api.authoring.infrastructure.gemini import GeminiParser
+        from npa_api.worker import run_once
 
         body = await request.json()
 
-        from npa_api.ocr.provider import OcrPage, OcrStatus
+        from npa_api.authoring.application.ocr_ports import OcrStatus
+        from npa_api.authoring.domain.ocr import OcrPage
 
         with db.owner_pool.connection() as conn:
             row = conn.execute(
