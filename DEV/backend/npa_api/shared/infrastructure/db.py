@@ -1,10 +1,9 @@
-"""Database access: per-transaction identity, audit writes and migrations."""
+"""Database access: per-transaction identity, SQL error names, audit writes and migrations."""
 
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any
 from uuid import UUID
 
 import psycopg
@@ -12,11 +11,13 @@ from psycopg.rows import DictRow, dict_row
 from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
 
-Role = Literal["student", "teacher", "admin"]
+from ..domain.errors import DomainError
+from ..domain.identity import Identity
+
 Conn = psycopg.Connection[DictRow]
 Pool = ConnectionPool[Conn]
 
-MIGRATIONS_DIR = Path(__file__).parents[1] / "migrations"
+MIGRATIONS_DIR = Path(__file__).parents[2] / "migrations"
 # Arbitrary constant: serializes concurrent migration runs.
 MIGRATION_LOCK = 727401
 
@@ -26,13 +27,6 @@ SET_ROLE: dict[str, Any] = {
     "teacher": "set local role npa_teacher",
     "admin": "set local role npa_admin",
 }
-
-
-@dataclass(frozen=True)
-class Identity:
-    user_id: UUID
-    role: Role
-    teacher_id: UUID | None
 
 
 def open_pool(url: str, max_size: int = 20) -> Pool:
@@ -49,7 +43,7 @@ def open_pool(url: str, max_size: int = 20) -> Pool:
 
 @contextmanager
 def with_identity(pool: Pool, identity: Identity) -> Iterator[Conn]:
-    """Runs a transaction under the caller's database role and identity.
+    """The unit of work: runs a transaction under the caller's database role and identity.
 
     Settings are transaction-local, so they cannot leak through the pool. The pool
     commits on clean exit, rolls back on an exception, and discards broken connections.
@@ -64,6 +58,15 @@ def with_identity(pool: Pool, identity: Identity) -> Iterator[Conn]:
         )
         conn.execute(set_role)
         yield conn
+
+
+@contextmanager
+def domain_errors() -> Iterator[None]:
+    """Turns the fixed error names raised by SQL functions into `DomainError`."""
+    try:
+        yield
+    except psycopg.errors.RaiseException as err:
+        raise DomainError(err.diag.message_primary or "") from err
 
 
 def write_audit(

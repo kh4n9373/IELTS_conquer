@@ -11,8 +11,10 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from uuid import UUID
 
-from ..core.db import Conn, Identity, Pool, with_identity
-from ..ocr.worker import IDLE_SECONDS, MAX_ATTEMPTS, QUOTA_RETRY_SECONDS, RETRY_SECONDS, Clock
+from ..ocr.worker import IDLE_SECONDS, MAX_ATTEMPTS, QUOTA_RETRY_SECONDS, RETRY_SECONDS
+from ..shared.domain.clock import Clock
+from ..shared.domain.identity import Identity
+from ..shared.infrastructure.db import Conn, Pool, with_identity
 from .batch import REPLY_SCHEMA, Explanation, Item, batches, build_prompt, content_hash, parse_reply
 from .llm import Llm, LlmError
 

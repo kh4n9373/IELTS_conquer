@@ -8,7 +8,8 @@ import pytest
 from m3_helpers import make_class_with_students, publish_test
 
 from conftest import Harness
-from npa_api.core.db import Identity, with_identity
+from npa_api.shared.domain.identity import Identity
+from npa_api.shared.infrastructure.db import with_identity
 from npa_api.testing import TestDb
 
 NOW = datetime(2026, 11, 23, 3, tzinfo=UTC)

@@ -12,7 +12,7 @@ import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_c
 from psycopg.types.json import Jsonb
 
-from ..core.db import Conn
+from ..shared.infrastructure.db import Conn
 from .keys import NUMBERED, Origin, draft_version, normalize_answers, upsert_items
 from .pdf import PdfRejected
 from .regions import BBox, fraction_box

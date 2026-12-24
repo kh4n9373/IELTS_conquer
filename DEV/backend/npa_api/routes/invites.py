@@ -5,7 +5,6 @@ from uuid import UUID
 from fastapi import APIRouter
 from pydantic import Field
 
-from ..core.db import Role, with_identity, write_audit
 from ..core.http import (
     Body,
     CtxDep,
@@ -17,10 +16,11 @@ from ..core.http import (
     NameField,
     PasswordField,
     access,
-    domain_errors,
     not_found,
 )
 from ..core.security import hash_password, new_invite_code
+from ..shared.domain.identity import Role
+from ..shared.infrastructure.db import domain_errors, with_identity, write_audit
 from .classes import lock_active_class
 from .consent import TERMS_VERSION
 

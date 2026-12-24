@@ -4,7 +4,6 @@ from uuid import UUID
 from fastapi import APIRouter
 from pydantic import model_validator
 
-from ..core.db import Conn, Role, with_identity, write_audit
 from ..core.http import (
     Body,
     CtxDep,
@@ -17,6 +16,8 @@ from ..core.http import (
 )
 from ..exams.readiness import readiness
 from ..exams.structure import Minutes, StructureBody, write_structure
+from ..shared.domain.identity import Role
+from ..shared.infrastructure.db import Conn, with_identity, write_audit
 
 router = APIRouter(route_class=GuardedRoute)
 TEACHER: tuple[Role, ...] = ("teacher",)

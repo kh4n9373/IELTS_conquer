@@ -1,6 +1,5 @@
 import logging
 import re
-from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 
@@ -10,9 +9,8 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from .core.db import Pool
 from .core.google import GoogleVerifier
-from .core.http import Access, Ctx, GuardedRoute, HttpError, RateLimiter
+from .core.http import DOMAIN_ERRORS, Access, Ctx, GuardedRoute, HttpError, RateLimiter
 from .core.mailer import Mailer
 from .core.storage import FileStore
 from .explain.llm import Chat
@@ -31,6 +29,9 @@ from .routes import (
     test_keys,
     tests,
 )
+from .shared.domain.clock import Clock
+from .shared.domain.errors import DomainError
+from .shared.infrastructure.db import Pool
 
 log = logging.getLogger("npa.api")
 BODY_LIMIT = 64 * 1024
@@ -92,7 +93,7 @@ def build_app(
     mailer: Mailer,
     public_url: str,
     secure_cookies: bool,
-    now: Callable[[], datetime] | None = None,
+    now: Clock | None = None,
     rate_limit: bool = True,
     lifespan: Any = None,
     store: FileStore | None = None,
@@ -117,6 +118,13 @@ def build_app(
     @app.exception_handler(HttpError)
     async def on_http_error(_: Request, err: HttpError) -> JSONResponse:
         return _error(err.status, err.code)
+
+    @app.exception_handler(DomainError)
+    async def on_domain_error(_: Request, err: DomainError) -> JSONResponse:
+        known = DOMAIN_ERRORS.get(err.code)
+        if known is None:
+            raise err  # an internal fault: logged and answered as 500 below
+        return _error(*known)
 
     @app.exception_handler(RequestValidationError)
     async def on_invalid(_: Request, __: RequestValidationError) -> JSONResponse:

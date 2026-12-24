@@ -75,6 +75,7 @@ Agent push nhánh dở và để bình luận `## Bàn giao` trên issue: Đã x
 | Yêu cầu sản phẩm, kế hoạch MVP | `BA/` |
 | Thiết kế tính năng lớn | `docs/specs/` |
 | Kế hoạch triển khai | `docs/plans/` |
-| Quyết định kiến trúc | `docs/adr/` (khi có) |
+| Từ điển sản phẩm | `CONTEXT.md` |
+| Quyết định kiến trúc | `docs/adr/` |
 | Quy trình, thuật ngữ, chuẩn code, tiến độ | `docs/process/` |
 | Kiến trúc, design system của code | `DEV/docs/` |

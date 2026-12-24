@@ -5,8 +5,8 @@ from collections.abc import Mapping, Sequence
 from typing import Any, Literal
 from uuid import UUID
 
-from ..core.db import Conn
 from ..core.http import storable
+from ..shared.infrastructure.db import Conn
 
 Origin = Literal["manual", "text_layer", "scan"]
 MAX_ANSWER_LENGTH = 100

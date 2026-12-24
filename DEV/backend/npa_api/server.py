@@ -8,12 +8,12 @@ import uvicorn
 from fastapi import FastAPI
 
 from .app import build_app
-from .core.db import open_pool
 from .core.google import GoogleVerifier, TokenInfoVerifier
 from .core.mailer import ConsoleMailer
 from .core.storage import FileStore, S3FileStore
 from .explain.llm import chat_from_env
 from .grading.settle import SweepThread
+from .shared.infrastructure.db import open_pool
 
 
 def is_production() -> bool:

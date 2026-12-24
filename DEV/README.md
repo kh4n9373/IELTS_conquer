@@ -18,7 +18,8 @@ DEV/
     npa_api/
       app.py                builds the FastAPI app
       server.py, cli.py     run the API, migrate, create an admin
-      core/                 database, request guard, security, mail
+      shared/               identity, errors, clock, database access
+      core/                 request guard, security, mail (being moved, see ../docs/adr/0001)
       routes/               one file per API area
       migrations/           SQL schema changes, applied in order
       testing.py            throwaway test databases

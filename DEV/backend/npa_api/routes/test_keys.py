@@ -7,12 +7,12 @@ from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 from pydantic import Field, model_validator
 
-from ..core.db import Conn, with_identity, write_audit
 from ..core.http import Body, CtxDep, GuardedRoute, HttpError, IdentityDep, access, not_found
 from ..exams.key_import import KeyLine, apply_drafts, parse_key_lines, pdf_lines
 from ..exams.keys import draft_version, normalize_answers, parse_pasted_key, upsert_items
 from ..exams.pdf import PdfRejected
 from ..grading.regrade import key_history, regrade_test
+from ..shared.infrastructure.db import Conn, with_identity, write_audit
 from .tests import TEACHER, TEST_COLUMNS, VISIBLE_JOB, blockers_of, lock_test, public
 
 router = APIRouter(route_class=GuardedRoute)

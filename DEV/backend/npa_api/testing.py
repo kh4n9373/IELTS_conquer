@@ -8,7 +8,7 @@ from uuid import UUID
 
 import psycopg
 
-from .core.db import Pool, migrate, open_pool
+from .shared.infrastructure.db import Pool, migrate, open_pool
 
 ADMIN_URL = os.environ.get("TEST_DATABASE_URL", "postgres://npa_owner@127.0.0.1:54329/postgres")
 

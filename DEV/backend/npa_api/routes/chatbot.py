@@ -5,10 +5,10 @@ from typing import Literal
 
 from fastapi import APIRouter
 
-from ..core.db import with_identity
 from ..core.http import Body, CtxDep, GuardedRoute, HttpError, IdentityDep, access, storable
 from ..explain.llm import LlmError
 from ..grading.settle import GRACE_SECONDS
+from ..shared.infrastructure.db import with_identity
 from .consent import has_consent
 
 router = APIRouter(route_class=GuardedRoute)
