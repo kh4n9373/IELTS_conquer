@@ -12,6 +12,7 @@ from npa_api.authoring.domain import test as rules
 from npa_api.authoring.domain.answer_key import (
     AnswerKey,
     StoredAnswer,
+    changed_answers,
     require_as_seen,
     require_questions,
     split_sent,
@@ -301,3 +302,35 @@ def stored(answers: list[str], origin: Any = "scan", *, reviewed: bool = False) 
 def test_what_a_file_changes_in_the_key(draft: KeyDraft, held: StoredAnswer | None, decision: str) -> None:
     questions: dict[int, Shape] = {1: ("short_answer", 2, []), 2: ("tfng", None, [])}
     assert decide(draft, questions, held) == decision
+
+
+@pytest.mark.parametrize(
+    ("status", "code"), [("draft", "test_not_published"), ("published", None), ("archived", None)]
+)
+def test_a_key_is_corrected_once_its_test_was_published(status: Any, code: str | None) -> None:
+    assert code_of(rules.Test(uuid4(), uuid4(), "manual", status).require_correctable) == code
+
+
+def test_a_correction_starts_from_the_version_the_teacher_saw() -> None:
+    key = AnswerKey(uuid4(), 2, datetime.now(UTC))
+    assert code_of(lambda: key.require_version(2)) is None
+    assert [code_of(lambda n=n: key.require_version(n)) for n in (1, 3)] == ["key_changed"] * 2
+
+
+@pytest.mark.parametrize(
+    ("sent", "changed"),
+    [
+        ({1: ["moss", "fern"], 2: ["oak"]}, [2]),
+        ({1: ["fern", "moss"]}, [1]),  # another order
+        ({1: ["Moss", "fern"]}, [1]),
+        ({1: ["moss"]}, [1]),
+        ({3: ["elm"], 2: ["ash"]}, [3]),  # nothing was stored
+        ({1: ["moss", "fern"], 2: ["ash"]}, []),
+    ],
+)
+def test_which_answers_a_correction_really_changes(sent: dict[int, list[str]], changed: list[int]) -> None:
+    stored = {1: StoredAnswer(["moss", "fern"], "scan", True), 2: StoredAnswer(["ash"], "manual", True)}
+    if changed:
+        assert changed_answers(stored, sent) == {n: sent[n] for n in changed}
+    else:
+        assert code_of(lambda: changed_answers(stored, sent)) == "key_unchanged"

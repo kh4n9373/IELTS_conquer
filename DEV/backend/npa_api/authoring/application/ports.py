@@ -74,6 +74,10 @@ class KeyStore(Protocol):
         row keeps two requests from both creating it."""
         ...
 
+    def add_next(self, test_id: UUID, teacher_id: UUID, key: AnswerKey) -> AnswerKey:
+        """The version after `key`: the same answers with their reviews, not approved yet."""
+        ...
+
     def answers(self, version_id: UUID) -> dict[int, StoredAnswer]: ...
 
     def upsert(self, version_id: UUID, items: Mapping[int, Sequence[str]], origin: Origin) -> None:
@@ -203,7 +207,7 @@ class KeyRows(Protocol):
 
     def hold(self, test_id: UUID) -> bool:
         """Until the transaction ends no file swap or key change can happen, so the rows below describe the
-        same file. False: there is no such test."""
+        same moment. False: there is no such test."""
         ...
 
     def items(self, version_id: UUID) -> list[Row]: ...
@@ -214,6 +218,18 @@ class KeyRows(Protocol):
 
     def source(self, test_id: UUID) -> Row | None:
         """What the page needs about the file. `revision` is the asset id; the storage key stays here."""
+        ...
+
+    def history_head(self, test_id: UUID) -> Row:
+        """The approved version in use and how many attempts are finished."""
+        ...
+
+    def history_versions(self, test_id: UUID) -> list[Row]:
+        """Every approved version after the first, newest first, with the questions it changed."""
+        ...
+
+    def history_regrades(self, test_id: UUID) -> list[Row]:
+        """Every grading that followed a correction: the key version, the attempt, its old and new score."""
         ...
 
 
@@ -231,3 +247,19 @@ class Work:
 
 
 Begin = Callable[[Identity], AbstractContextManager[Work]]
+
+
+@dataclass(frozen=True)
+class CorrectionWork:
+    """One transaction under the teacher's identity (docs/adr/0003): the new version and every new score are
+    written, or nothing."""
+
+    tests: TestStore
+    keys: KeyStore
+    # Test, approved version, time. Returns (attempts graded again, scores changed).
+    regrade: Callable[[UUID, UUID, datetime], tuple[int, int]]
+    rewrite_explanations: Callable[[UUID], None]  # takes the test id; written later, in the background
+    audit: Audit
+
+
+BeginCorrection = Callable[[Identity], AbstractContextManager[CorrectionWork]]

@@ -11,7 +11,9 @@ from .authoring.api.tests import TestUseCases
 from .authoring.application.answer_keys import ImportKey, KeyQueries, ReviewAnswers, ScanKey, TypeAnswers
 from .authoring.application.files import FileUrl, RetryOcr, UploadFile
 from .authoring.application.import_questions import ImportQuestions
+from .authoring.application.key_corrections import CorrectAnswerKey, CorrectionHistory
 from .authoring.application.ports import Begin as BeginAuthoring
+from .authoring.application.ports import CorrectionWork
 from .authoring.application.ports import Work as AuthoringWork
 from .authoring.application.test_queries import TestQueries
 from .authoring.application.tests import ArchiveTest, CreateTest, PublishTest, SaveStructure, UpdateTest
@@ -49,10 +51,12 @@ from .delivery.application.attempts import (
     SubmitAttempt,
 )
 from .delivery.application.ports import AttemptStore, SettlingWork, Work
+from .delivery.application.regrade import regrade_test
 from .delivery.application.settling import SettleAttempts
 from .delivery.infrastructure.assignment_rows import PostgresAssignmentRows
 from .delivery.infrastructure.assignments import PostgresAssignments
 from .delivery.infrastructure.attempts import PostgresAttempts
+from .delivery.infrastructure.regrade import PostgresRegrade
 from .delivery.infrastructure.settling import PostgresSettling
 from .identity.api.admin import TeacherUseCases
 from .identity.api.auth import AuthUseCases
@@ -89,7 +93,11 @@ from .shared.application.files import FileStore
 from .shared.domain.clock import Clock
 from .shared.domain.identity import Identity
 from .shared.infrastructure.db import Pool, domain_errors, with_identity, write_audit
-from .tutoring.infrastructure.explanation_jobs import queue_explanations, queue_explanations_as_system
+from .tutoring.infrastructure.explanation_jobs import (
+    queue_explanations,
+    queue_explanations_as_system,
+    queue_rewritten_explanations,
+)
 
 
 def session_lookup(pool: Pool, now: Clock) -> Callable[[str], Identity | None]:
@@ -236,12 +244,28 @@ def file_use_cases(pool: Pool, now: Clock, store: FileStore | None) -> FileUseCa
 
 def key_use_cases(pool: Pool, now: Clock, store: FileStore | None) -> KeyUseCases:
     begin = authoring_begin(pool)
+
+    @contextmanager
+    def begin_correction(identity: Identity) -> Iterator[CorrectionWork]:
+        # The second connection is taken before any lock: submits waiting for the test row hold connections,
+        # so asking the pool for one later could wait forever.
+        with pool.connection() as plain, with_identity(pool, identity) as tx:
+            yield CorrectionWork(
+                tests=PostgresTests(tx),
+                keys=PostgresAnswerKeys(tx),
+                regrade=partial(regrade_test, PostgresRegrade(tx, plain)),
+                rewrite_explanations=partial(queue_rewritten_explanations, tx, identity.user_id),
+                audit=partial(write_audit, tx),
+            )
+
     return KeyUseCases(
         type_answers=TypeAnswers(begin),
         review=ReviewAnswers(begin, now),
         import_file=ImportKey(begin, store, pdf_lines),
         scan=ScanKey(begin, now),
         queries=KeyQueries(begin),
+        correct=CorrectAnswerKey(begin_correction, now),
+        history=CorrectionHistory(begin),
     )
 
 

@@ -37,6 +37,22 @@ class PostgresAnswerKeys:
             ).fetchone()
         return AnswerKey(**row) if row else None
 
+    def add_next(self, test_id: UUID, teacher_id: UUID, key: AnswerKey) -> AnswerKey:
+        [row] = self.tx.execute(
+            """insert into keys.answer_key_versions (test_id, teacher_id, version)
+               values (%s, %s, %s) returning id, version, approved_at""",
+            (test_id, teacher_id, key.version + 1),
+        ).fetchall()
+        self.tx.execute(
+            """insert into keys.answer_key_items (version_id, teacher_id, question_number, answers, origin,
+                 flagged, note, source_page, source_bbox, reviewed_at, reviewed_by)
+               select %s, teacher_id, question_number, answers, origin,
+                 flagged, note, source_page, source_bbox, reviewed_at, reviewed_by
+               from keys.answer_key_items where version_id = %s""",
+            (row["id"], key.id),
+        )
+        return AnswerKey(**row)
+
     def answers(self, version_id: UUID) -> dict[int, StoredAnswer]:
         rows = self.tx.execute(
             """select question_number, answers, origin, reviewed_at is not null as reviewed

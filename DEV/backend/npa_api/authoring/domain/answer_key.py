@@ -31,6 +31,11 @@ class AnswerKey:
         if self.approved_at is not None:
             raise DomainError("test_locked")
 
+    def require_version(self, seen: int) -> None:
+        """A correction starts from the version the teacher saw."""
+        if self.version != seen:
+            raise DomainError("key_changed")
+
 
 @dataclass(frozen=True)
 class StoredAnswer:
@@ -53,6 +58,16 @@ def require_as_seen(stored: Mapping[int, StoredAnswer], seen: Mapping[int, list[
         raise DomainError("invalid_input")
     if any(stored[number].answers != answers for number, answers in seen.items()):
         raise DomainError("key_changed")
+
+
+def changed_answers(
+    stored: Mapping[int, StoredAnswer], sent: Mapping[int, list[str]]
+) -> dict[int, list[str]]:
+    """What a correction really changes. The same answers in another order are a change."""
+    changes = {n: answers for n, answers in sent.items() if n not in stored or stored[n].answers != answers}
+    if not changes:
+        raise DomainError("key_unchanged")
+    return changes
 
 
 def split_sent(sent: Mapping[int, list[str] | None]) -> tuple[dict[int, list[str]], list[int]]:

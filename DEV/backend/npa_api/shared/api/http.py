@@ -180,6 +180,7 @@ DOMAIN_ERRORS: dict[str, tuple[int, str]] = {
     "key_has_text_layer": (409, "key_has_text_layer"),
     "ocr_in_progress": (409, "ocr_in_progress"),
     "key_changed": (409, "key_changed"),
+    "key_unchanged": (409, "key_unchanged"),
     "ocr_not_retryable": (409, "ocr_not_retryable"),
     "import_invalid": (400, "import_invalid"),
     "not_manual": (409, "not_manual"),

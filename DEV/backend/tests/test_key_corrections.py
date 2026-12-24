@@ -16,9 +16,9 @@ from test_explain_db import typed_test
 from test_explain_review import explain, review, states
 
 from conftest import Harness, Result
+from npa_api import bootstrap
+from npa_api.delivery.application import regrade
 from npa_api.delivery.application import settling as settle
-from npa_api.grading import regrade
-from npa_api.routes import test_keys as key_routes
 from npa_api.shared.domain.identity import Identity
 from npa_api.shared.infrastructure.db import with_identity
 
@@ -384,7 +384,7 @@ def during_correction(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[Callable
             f()
         return real(*args)
 
-    monkeypatch.setattr(key_routes, "regrade_test", held)
+    monkeypatch.setattr(bootstrap, "regrade_test", held)
     yield work
 
 
