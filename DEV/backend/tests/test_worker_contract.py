@@ -993,7 +993,9 @@ def paddle_result(*pages: str) -> bytes:
 def network(
     h: Harness, monkeypatch: pytest.MonkeyPatch, signals_restored: None
 ) -> Iterator[list[httpx.Request]]:
-    """The settings `main` needs, the throwaway database and a fake network. Gives the requests sent."""
+    """The settings `main` needs, the throwaway database and a fake network. Gives the requests sent.
+
+    A worker that nothing stops is stopped after 45 seconds, so a broken one fails its test and never hangs."""
     monkeypatch.setenv("DATABASE_URL", url_for(h.db.name, "npa_app"))
     for name in ("S3_ENDPOINT", "S3_PUBLIC_ENDPOINT", "S3_BUCKET", "S3_ACCESS_KEY", "S3_SECRET_KEY"):
         monkeypatch.setenv(name, "http://store.test")
@@ -1031,7 +1033,10 @@ def network(
 
     monkeypatch.setattr(httpx, "Client", partial(httpx.Client, transport=httpx.MockTransport(answer)))
     levels = {name: logging.getLogger(name).level for name in ("httpx", "httpcore")}
+    too_long = threading.Timer(45, os.kill, (os.getpid(), signal.SIGTERM))
+    too_long.start()
     yield sent
+    too_long.cancel()
     for name, level in levels.items():
         logging.getLogger(name).setLevel(level)
 
@@ -1072,6 +1077,31 @@ def test_the_worker_does_both_jobs_and_stops_after_the_ones_in_progress(
     assert len(network) == 6  # submit, poll, result and questions; Groq, then Gemini, for the explanation
     logged = [(r.name, r.getMessage()) for r in caplog.records]
     assert logged == [("npa.explain", "llm provider groq failed: provider_error")]
+
+
+def test_a_stop_while_the_ai_writes_waits_until_the_explanations_are_saved(
+    h: Harness, network: list[httpx.Request], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    question = [{"number": 1, "questionType": "short_answer", "prompt": "Name it", "options": []}]
+    _, tid, _ = typed_test(h, "wk-stop@test.local", question, [{"number": 1, "answers": ["x"]}])
+    h.owner_rows("delete from ocr_jobs where state = 'queued'")
+    call(h, "select app.explain_enqueue(%s)", tid)
+    main_ended = threading.Event()
+
+    def slow_answer(request: httpx.Request) -> httpx.Response:
+        assert request.url.host == "api.groq.com"
+        os.kill(os.getpid(), signal.SIGTERM)
+        assert not main_ended.wait(1)  # paid for, so it must still be saved
+        content = json.dumps({"items": [{"number": 1, "correct": "why", "options": []}]})
+        return httpx.Response(200, json={"choices": [{"message": {"content": content}}]})
+
+    monkeypatch.setattr(httpx, "Client", partial(httpx.Client, transport=httpx.MockTransport(slow_answer)))
+    worker.main()
+    main_ended.set()
+    jobs = h.owner_rows("select state, attempts from explain_jobs where test_id = %s", (tid,))
+    assert jobs == [{"state": "done", "attempts": 1}]
+    saved = h.owner_rows("select correct from keys.question_explanations where test_id = %s", (tid,))
+    assert saved == [{"correct": "why"}]
 
 
 def test_incomplete_storage_settings_stop_the_worker(
