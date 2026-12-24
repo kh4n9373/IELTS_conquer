@@ -9,8 +9,15 @@ import pytest
 
 from npa_api.authoring.application.structure import RangeBody
 from npa_api.authoring.domain import test as rules
-from npa_api.authoring.domain.answer_key import AnswerKey, split_sent
+from npa_api.authoring.domain.answer_key import (
+    AnswerKey,
+    StoredAnswer,
+    require_as_seen,
+    require_questions,
+    split_sent,
+)
 from npa_api.authoring.domain.asset import MAX_BYTES, Asset, OcrJob, accepts, require_size, starts_ocr
+from npa_api.authoring.domain.key_import import KeyDraft, decide
 from npa_api.authoring.domain.readiness import readiness
 from npa_api.authoring.domain.structure import changed_questions, ranges_of, require_room
 from npa_api.shared.domain.errors import DomainError
@@ -223,3 +230,74 @@ def test_reasons_keep_their_order_and_appear_once() -> None:
         "no_sections",
         "ielts_shape",
     ]
+
+
+# ---- the draft answer key ----
+
+
+@pytest.mark.parametrize(
+    ("has_text_layer", "as_import", "as_scan"),
+    [
+        (True, None, "key_has_text_layer"),
+        (False, "key_no_text_layer", None),
+        (None, "key_no_text_layer", "key_has_text_layer"),
+    ],
+)
+def test_a_file_is_imported_or_scanned_and_an_unknown_one_neither(
+    has_text_layer: bool | None, as_import: str | None, as_scan: str | None
+) -> None:
+    file = Asset(uuid4(), "key", None, has_text_layer)
+    assert code_of(file.require_text_layer) == as_import
+    assert code_of(file.require_no_text_layer) == as_scan
+
+
+def test_an_answer_belongs_to_a_question_of_the_test() -> None:
+    assert code_of(lambda: require_questions({1: ["A"], 2: ["B"]}, {1, 2, 3})) is None
+    assert code_of(lambda: require_questions({1: ["A"], 4: ["B"]}, {1, 2, 3})) == "invalid_input"
+
+
+@pytest.mark.parametrize(
+    ("seen", "code"),
+    [
+        ({1: ["Moss", "fern"]}, None),
+        ({1: ["Moss", "fern"], 2: ["ash"]}, None),
+        ({1: ["fern", "Moss"], 2: ["ash"]}, "key_changed"),
+        ({1: ["moss", "fern"]}, "key_changed"),
+        ({1: ["Moss"]}, "key_changed"),
+        ({1: ["changed"], 3: ["ash"]}, "invalid_input"),
+    ],
+)
+def test_a_review_holds_only_for_the_answers_seen(seen: dict[int, list[str]], code: str | None) -> None:
+    stored = {1: StoredAnswer(["Moss", "fern"], "scan", False), 2: StoredAnswer(["ash"], "manual", True)}
+    assert code_of(lambda: require_as_seen(stored, seen)) == code
+
+
+def stored(answers: list[str], origin: Any = "scan", *, reviewed: bool = False) -> StoredAnswer:
+    return StoredAnswer(answers, origin, reviewed)
+
+
+@pytest.mark.parametrize(
+    ("draft", "held", "decision"),
+    [
+        (KeyDraft(9, ["A"], False, 1, None), None, "unmatched"),
+        (KeyDraft(1, ["moss"], False, 1, None), None, "fill"),
+        (KeyDraft(1, ["moss"], False, 1, None), stored(["fern"]), "fill"),
+        (KeyDraft(1, ["moss"], False, 1, None), stored(["fern"], "import"), "fill"),
+        (KeyDraft(1, ["moss"], True, 1, None), None, "fill_flagged"),
+        (KeyDraft(1, ["one two three"], False, 1, None), None, "fill_flagged"),
+        (KeyDraft(2, ["moss"], False, 1, None), None, "fill_flagged"),
+        (KeyDraft(1, ["moss"], False, 1, None, frozenset({1, 2})), None, "fill"),
+        (KeyDraft(1, ["moss"], False, 1, None, frozenset({1, 9})), None, "fill_flagged"),
+        (KeyDraft(1, [], True, 1, None), None, "empty"),
+        (KeyDraft(1, [], True, 1, None), stored(["fern"]), "empty"),
+        (KeyDraft(1, ["moss"], False, 1, None), stored(["fern"], "manual"), "keep"),
+        (KeyDraft(1, [], True, 1, None), stored(["fern"], "manual"), "keep"),
+        (KeyDraft(1, ["moss"], True, 1, None), stored(["moss"], reviewed=True), "keep"),
+        (KeyDraft(1, ["Moss"], False, 1, None), stored(["moss"], reviewed=True), "conflict"),
+        (KeyDraft(1, ["moss"], False, 1, None), stored(["fern"], "manual", reviewed=True), "conflict"),
+        (KeyDraft(1, [], True, 1, None), stored(["fern"], reviewed=True), "conflict"),
+    ],
+)
+def test_what_a_file_changes_in_the_key(draft: KeyDraft, held: StoredAnswer | None, decision: str) -> None:
+    questions: dict[int, Shape] = {1: ("short_answer", 2, []), 2: ("tfng", None, [])}
+    assert decide(draft, questions, held) == decision

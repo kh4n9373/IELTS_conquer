@@ -9,7 +9,7 @@ from test_ocr_worker import Clock, FakeProvider
 
 from conftest import Harness
 from npa_api.authoring.domain.answer_key import parse_pasted_key
-from npa_api.exams.key_import import KeyDraft, KeyLine, fits_question, parse_key_lines
+from npa_api.authoring.domain.key_import import KeyDraft, KeyLine, fits_question, parse_key_lines
 from npa_api.ocr.provider import OcrLine, OcrPage
 from npa_api.ocr.worker import run_once
 
@@ -211,6 +211,10 @@ def test_headings_take_a_roman_numeral() -> None:
 def test_word_limit_is_enforced() -> None:
     assert fits_question(["two words"], "sentence_completion", 2)
     assert not fits_question(["three whole words"], "sentence_completion", 2)
+
+
+def test_no_answer_never_fits() -> None:
+    assert not fits_question([], "short_answer", None)
 
 
 # ---- import route ----

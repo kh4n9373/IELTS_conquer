@@ -14,7 +14,8 @@ class PostgresAssets:
 
     def find(self, test_id: UUID, kind: AssetKind) -> Asset | None:
         row = self.tx.execute(
-            "select id, storage_key, ocr_approved_at from test_assets where test_id = %s and kind = %s",
+            """select id, storage_key, ocr_approved_at, has_text_layer from test_assets
+               where test_id = %s and kind = %s""",
             (test_id, kind),
         ).fetchone()
         return Asset(**row) if row else None
@@ -57,6 +58,21 @@ class PostgresOcrJobs:
 
     def delete(self, job_id: UUID) -> None:
         self.tx.execute("delete from ocr_jobs where id = %s", (job_id,))
+
+    def delete_all(self, asset_id: UUID) -> None:
+        self.tx.execute("delete from ocr_jobs where asset_id = %s", (asset_id,))
+
+    def scanning_key(self, test_id: UUID) -> bool:
+        return (
+            self.tx.execute(
+                """select 1 from ocr_jobs j join test_assets a on a.id = j.asset_id
+                   where a.test_id = %s and a.kind = 'key_source' and a.ocr_approved_at is not null
+                     and j.state in ('queued', 'running')
+                   limit 1""",
+                (test_id,),
+            ).fetchone()
+            is not None
+        )
 
     def add(self, asset_id: UUID, teacher_id: UUID) -> None:
         self.tx.execute(

@@ -9,7 +9,7 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from .authoring.api import exam_import, files, tests
+from .authoring.api import answer_keys, exam_import, files, tests
 from .bootstrap import (
     assignment_use_cases,
     attempt_use_cases,
@@ -17,6 +17,7 @@ from .bootstrap import (
     file_use_cases,
     identity_use_cases,
     import_questions,
+    key_use_cases,
     review_use_cases,
     session_lookup,
     test_use_cases,
@@ -106,7 +107,7 @@ def build_app(
     # Docs routes are off: they would be endpoints without an access rule.
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     now = now or (lambda: datetime.now(UTC))
-    app.state.ctx = Ctx(pool=pool, now=now, store=store, chat=chat)
+    app.state.ctx = Ctx(pool=pool, now=now, chat=chat)
     app.state.guard = Guard(RateLimiter() if rate_limit else None, session_lookup(pool, now))
     identity = identity_use_cases(pool, now, mailer, google, public_url, secure_cookies)
     app.state.auth = identity.auth
@@ -116,6 +117,7 @@ def build_app(
     app.state.classes, app.state.invites = classroom_use_cases(pool, now)
     app.state.tests = test_use_cases(pool, now)
     app.state.files = file_use_cases(pool, now, store)
+    app.state.answer_keys = key_use_cases(pool, now, store)
     app.state.import_questions = import_questions(pool)
     app.state.assignments = assignment_use_cases(pool, now)
     attempts = attempt_use_cases(pool, now, store)
@@ -157,6 +159,7 @@ def build_app(
         consent,
         tests,
         exam_import,
+        answer_keys,
         test_keys,
         files,
         delivery_assignments,

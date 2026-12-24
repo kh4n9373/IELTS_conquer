@@ -16,12 +16,14 @@ from uuid import UUID
 
 import httpx
 
+from ..authoring.application.apply_drafts import apply_drafts
 from ..authoring.application.ports import PdfRejected
 from ..authoring.application.structure import StructureBody
 from ..authoring.application.write_structure import write_structure
+from ..authoring.domain.key_import import KeyLine, parse_key_lines
 from ..authoring.infrastructure.answer_keys import PostgresAnswerKeys
+from ..authoring.infrastructure.pdf_lines import pdf_lines
 from ..authoring.infrastructure.tests import PostgresTests
-from ..exams.key_import import KeyLine, apply_drafts, parse_key_lines, pdf_lines
 from ..shared.application.files import FileStore
 from ..shared.domain.clock import Clock
 from ..shared.domain.identity import Identity
@@ -223,7 +225,7 @@ def store_key_result(pool: Pool, job: Claim, test_id: UUID, lines: list[KeyLine]
         ).rowcount
         if updated != 1:
             return
-        counts, _ = apply_drafts(tx, test_id, drafts, "scan")
+        counts, _ = apply_drafts(PostgresTests(tx), PostgresAnswerKeys(tx), test_id, drafts, "scan")
         if not (counts["filled"] or counts["flagged"] or counts["kept"]):
             # Final, not retried: another paid call on the same file would read the same nothing.
             tx.execute(
