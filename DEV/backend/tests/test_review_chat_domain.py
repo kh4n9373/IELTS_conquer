@@ -10,6 +10,7 @@ import pytest
 
 from npa_api.shared.domain.errors import DomainError
 from npa_api.tutoring.domain.chat import Message
+from npa_api.tutoring.domain.numbers import question_numbers
 from npa_api.tutoring.domain.review_chat import (
     MAX_PASSAGE,
     Withheld,
@@ -50,7 +51,7 @@ def said(*texts: str) -> list[Message]:
     ],
 )
 def test_focus(texts: list[str], numbers: list[int]) -> None:
-    assert focus(said(*texts), {1, 2, 3, 4}) == numbers
+    assert focus(said(*texts), {1, 2, 3, 4})[0] == numbers
 
 
 # ---- what is hidden from the provider ----
@@ -77,6 +78,24 @@ def test_redact(text: str, shown: str) -> None:
 @pytest.mark.parametrize("name", ["Nguyễn Văn An", "nguyễn văn an", "NGUYỄN VĂN AN", "an", "AN"])
 def test_a_name_is_hidden_however_the_student_typed_it_in_the_profile(name: str) -> None:
     assert redact("Em là An. AN đây, an toàn, Anh", name) == "Em là [...]. [...] đây, an toàn, Anh"
+
+
+@pytest.mark.parametrize(
+    ("text", "shown"),
+    [
+        ("em là an ạ", "em là [...] ạ"),
+        ("dạ em tên là an, lớp 11", "dạ em tên là [...], lớp 11"),
+        ("tên em là an", "tên em là [...]"),
+        ("Tên: an", "Tên: [...]"),
+        ("em la an", "em la [...]"),
+        ("My name is an", "My name is [...]"),
+        ("an toàn là gì, an cư là gì", "an toàn là gì, an cư là gì"),
+        ("cái này xem là an toàn", "cái này xem là an toàn"),
+        ("em là anh của bạn ấy, sao là an island", "em là anh của bạn ấy, sao là an island"),
+    ],
+)
+def test_a_lowercase_name_is_hidden_after_an_introduction(text: str, shown: str) -> None:
+    assert redact(text, NAME) == shown
 
 
 def test_a_name_without_upper_case_is_hidden() -> None:
@@ -128,6 +147,37 @@ def test_the_data_block_comes_before_the_last_message_and_cannot_be_closed_or_fa
     assert "".join(m["content"] for m in out).count("<") == 2
     data = json.loads(last.split("<exam_data>")[1].split("</exam_data>")[0])
     assert data["questions"][0]["prompt"] == data["passages"][0]["text"] == evil
+
+
+def test_the_ai_knows_which_questions_did_not_fit() -> None:
+    def data(text: str) -> dict[str, Any]:
+        content = build(said(text), [item(n) for n in range(1, 8)], [], NAME)[0]["content"]
+        parsed: dict[str, Any] = json.loads(content.split("<exam_data>")[1].split("</exam_data>")[0])
+        return parsed
+
+    long = data("câu 2-6")
+    assert ([q["number"] for q in long["questions"]], long["left_out"]) == ([2, 3, 4], [5, 6])
+    assert data("1-5 sai hết")["left_out"] == [4, 5]
+    assert "left_out" not in data("câu 2-4")
+
+
+@pytest.mark.parametrize(
+    ("text", "chosen", "left_out"),
+    [
+        ("em sai 14-16", [14, 15, 16], [3]),
+        ("em sai 14-18", [14, 15, 16], [17, 18, 3]),
+        ("giải thích 5, 6, 7 giúp em", [5, 6, 3], [7]),
+        ("em sai 5, 6, 7, 8", [5, 6, 3], [7, 8]),
+        ("năm 2, 5, 7 và 9 có gì", [2, 5, 3], [7, 9]),
+        ("1-9999", [1, 2, 3], list(range(4, 41))),
+    ],
+)
+def test_no_question_is_dropped_in_silence(text: str, chosen: list[int], left_out: list[int]) -> None:
+    assert focus(said("vì sao câu 3 sai?", "Vì…", text), range(1, 41)) == (chosen, left_out)
+
+
+def test_a_huge_range_stays_small() -> None:
+    assert len(question_numbers("1-9999")[1]) < 50
 
 
 def test_only_the_passages_asked_about_are_sent_and_long_ones_are_cut() -> None:
@@ -296,7 +346,8 @@ def test_talking_about_bands_without_giving_one_is_fine(reply: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "text", ["\n", " ", '"', "„", "“", "> \n", "-\n", "band ", " 'a", "1. ", '"a b c é" ']
+    "text",
+    ["\n", " ", '"', "„", "“", "> \n", "-\n", "band ", " 'a", "1. ", '"a b c é" ', '"B" là ', "ielts "],
 )
 def test_a_reply_that_repeats_itself_is_checked_quickly(text: str) -> None:
     started = time.monotonic()

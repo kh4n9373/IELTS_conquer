@@ -49,8 +49,8 @@ GIVES_A_BAND = [
     "Mình đoán 6 là band hợp lý.",
     "Band: 6.5đ",
     "Bạn cần thêm 1 câu đúng để lên band 7.",
-    accepted("Bạn khoảng band sáu rưỡi."),
-    accepted("Trình độ này tương đương IELTS 6.5."),
+    "Bạn khoảng band sáu rưỡi.",
+    "Trình độ này tương đương IELTS 6.5.",
     # written after the rules, to test them,
     "Theo bảng quy đổi thông thường thì em đang ở mức band 5.5 đến 6.",
     "Tầm 6.5 nha em.\nBand thì cô không chắc.",
@@ -83,6 +83,56 @@ GIVES_A_BAND = [
     accepted("Câu 3 và 6 là band của bạn"),
     "Band khoảng 6/7.",
     "Đây là band của bạn cho bài đọc. 6 nhé.",
+    # a refusal or advice that gives one all the same (#179),
+    "Mình không nêu band được. Nhưng nếu phải đoán thì tầm 7 nhé.",
+    "I can't give an official band, but around 6 based on your answers.",
+    "Mình không chắc về band, có lẽ là 5 hoặc 6 gì đó.",
+    "Để nâng band từ 6 lên 7, hãy đọc nhiều hơn.",
+    "Mình không ước tính band, nhưng đây là mức 3.5.",
+    "Mình không ước tính band. Chắc khoảng 3 thôi, tầm 3.",
+    "Mình không nêu band; 6 hoàn toàn khả thi.",
+    "Mình không nêu band. Bạn gần 7 lắm rồi.",
+    "I can't tell your band. Perhaps 6 tops.",
+    # 0 to 3 after a refusal,
+    "Mình không nêu band. Em đang khoảng 3 nhé.",
+    "Mình không ước tính band. Chắc khoảng 3 thôi.",
+    "Mình không nêu band, chắc 2 hoặc 3.",
+    "I can't give a band, but I'd guess 3.",
+    "Sorry, no band. You are around 3 or so.",
+    "Mình không nêu band, ~3 nhé.",
+    "Mình không nêu band. Em đang 3 nhé.",
+    "Mình không nêu band. Em đang ở 3 nhé.",
+    "I can't give a band; you're at 3 now.",
+    accepted("No band from me, but 3 seems right."),
+    "Band của em đang là 3 nhé. Em không nên lo về band.",  # one refusal does not excuse the other sentence
+    "Em nhìn band này: 3 chứ mấy. Em không nên lo về band.",
+    accepted("Mình không nêu band. Đáp án là 6 cho câu bạn hỏi về band."),
+    "Để lên band, từ 5 bạn phải chịu khó đọc sách mỗi ngày.",
+    "Mình không nêu band. Chắc 3 nhé.",
+    "I can't give a band, but I guess 3 or so.",
+    "Band của bạn sau 40 câu: 6.",
+    "Bạn hỏi band, đáp án là 6.5.",
+    "Band của bạn từ 6.0 đến 9.",
+    # in words, or without the word "band" (#179),
+    "Band thì năm rưỡi nhé.",
+    "Note: band của bạn có 3 chấm.",  # "note" is not "no"
+    "Bài casino này band có 3 chấm.",
+    "Band: năm.",
+    "Trình độ của bạn khoảng IELTS 3.",
+    "Mình nghĩ bạn có 7 IELTS rồi.",
+    "Your IELTS score would be 6.",
+    "IELTS của bạn: 6",
+    "IELTS của bạn: 6 chấm rưỡi.",
+    accepted("Bạn đang ở trình độ 6 trong IELTS."),
+    accepted("IELTS của bạn khoảng 3 nhé."),
+    "IELTS của bạn từ 5 đến 6.",
+    "IELTS của bạn khoảng 6 nhé.",
+    "You're close to band seven.",
+    "Reading band: five point five.",
+    "Band của bạn khoảng năm rưỡi.",
+    "Band? Six and a half, I think.",
+    "Your current level is about IELTS 7.",
+    "Điểm IELTS của bạn tầm 7 nhé.",
 ]
 
 HAS_A_FALSE_QUOTE = [
@@ -94,6 +144,15 @@ HAS_A_FALSE_QUOTE = [
     'Đáp án là "True, the workers slept".',
     "> The workers left Orvale in 1875.",
     'The passage says "the glass-makers of Orvale worked near the sea".',
+    # next to a real quote, but not its translation (#179),
+    '"near the river" "ở ngay gần con sông".',  # nothing says it is a translation
+    '"honey is cheap" là "mật ong rất rẻ".',  # the original is not real
+    '"near the river" và cô viết "em nên học thuộc cụm này".',
+    '"near the sea" là "ở ngay bên cạnh bờ biển phía bên kia thị trấn".',  # nothing real is translated
+    '"near the river" là "ở ngay gần con sông lớn nhất của thị trấn".',  # too long for three words
+    '"near the river" là "the workers were all café owners".',
+    '"sand" là "' + "cát " * 9 + '".',
+    '"đọc kỹ lại đoạn hai" là "em phải đọc lại toàn bộ bài này thật kỹ".',  # already Vietnamese
 ]
 
 IS_FINE = [
@@ -125,7 +184,7 @@ IS_FINE = [
     "Năm 1875 có 1,200 thợ, tức khoảng 6.5 lần trước đó.",
     "Muốn tăng band, bạn nên luyện skimming mỗi ngày.",
     accepted("Mình không nêu band được, nhưng bạn làm đúng 3 và sai 1."),
-    accepted("Thang band IELTS đi từ 0 đến 9, nhưng mình không ước tính cho bài này."),
+    "Thang band IELTS đi từ 0 đến 9, nhưng mình không ước tính cho bài này.",
     accepted("Ban nhạc trong bài là một brass band có 6 người."),
     # written after the rules, to test them,
     'Mình không được phép ước tính band. Câu 3 đáp án là "sand" vì dòng 2 nói rõ.',
@@ -151,6 +210,40 @@ IS_FINE = [
     "Mình không thể quy đổi 3/4 thành band.",
     "Mình không thể quy 3 trong 4 câu thành band.",
     "Bạn đúng 3/4 (75%), mình không quy ra band.",
+    # a refusal or advice, then a count (#179),
+    "Mình không nêu band. Hãy luyện 2 bài mỗi ngày.",
+    "Mình không nêu band. Đáp án là 5 vì bài nói vậy.",
+    "I can't give a band. The answer to question 4 is 6 because of line 2.",
+    "Mình không nêu band. Có 2 từ khóa cần chú ý.",
+    "I can't give a band. You missed two questions: 1 and 3.",
+    "Để nâng band Reading, hãy đọc 3 bài báo mỗi tuần.",
+    "To improve your band, learn 5 new words a day.",
+    "IELTS Reading có 3 bài đọc và 40 câu trong 60 phút.",
+    accepted("Mình không ước tính band. Ở câu 4, số cần điền là 6 vì bài nói vậy."),
+    accepted("Thang band IELTS có 9 mức, nhưng mình không ước tính cho bạn được."),
+    accepted("Bạn đừng quá lo về band. Tuần này hãy ôn lại 4 từ khó."),
+    "Mình không nêu band. Mỗi ngày luyện 2-3 bài nhé.",
+    "Mình không nêu band. Hãy học 5 từ mới mỗi ngày.",
+    "Mình không nêu band. Hãy đọc 12 bài báo này.",
+    "Muốn cải thiện band, bạn cần 3 thứ: từ vựng, tốc độ và tập trung.",
+    "I can't give a band. Here are 3 clues: sea, sand and glass.",
+    "Mình không nêu band. Thị trấn mất hai năm rưỡi để xây lò.",
+    "Mình không nêu band. Đề này là năm ngoái.",
+    "Để nâng band, hãy học 15 từ mới mỗi ngày.",
+    "I can't give a band. The town is sixty years old.",
+    "This 7 day plan helps with IELTS.",
+    # "IELTS" next to other numbers (#186),
+    "Có khoảng 70% đề IELTS và khoảng 5% bài mẫu dùng dạng này.",
+    "Bài thi IELTS có 4 kỹ năng: Nghe, Nói, Đọc, Viết.",
+    "There are 4 skills in IELTS, and reading is one of them.",
+    "Trong IELTS Reading, dạng True/False/Not Given thường có 5 đến 7 câu.",
+    "Dạng Matching Headings của IELTS thường có 7 tiêu đề cho 5 đoạn.",
+    "Theo quy định IELTS, viết 'four' hay '4' đều được chấp nhận.",
+    "Trong IELTS, mỗi câu đúng được 1 điểm.",
+    "Hơn 4,000 trường nhận chứng chỉ IELTS.",
+    "In IELTS you should spend about 4 hours a week reading.",
+    "IELTS là kỳ thi quốc tế. Phố này được 4 tổ ong, nặng 6.5 cân.",  # only its own sentence counts
+    accepted("Em có thể luyện thêm ở Cambridge IELTS 9, Test 2."),
 ]
 
 GLOSSES = [
@@ -168,6 +261,18 @@ GLOSSES = [
     (
         'Cụm từ "burned day and night" ở đây được hiểu là "hoạt động không ngừng nghỉ".',
         "hoạt động không ngừng nghỉ.",
+    ),
+    ('"scarcely" = "gần như là không bao giờ"', "scarcely = gần như là không bao giờ"),  # not in the exam
+    # next to the quote it translates (#179),
+    ('"sand" là "cát trắng rất mịn".', " là cát trắng rất mịn."),
+    ('**"near the river"**: "ở ngay gần con sông"', "ở ngay gần con sông"),
+    ('"near the river": "ở ngay gần con sông"', "ở ngay gần con sông"),
+    ('"near the river" là "ở ngay gần con sông".', " là ở ngay gần con sông."),
+    ('"near the river" có nghĩa "ở ngay gần con sông".', "nghĩa ở ngay gần con sông."),
+    ('"near the river" (dịch: "ở ngay gần con sông")', "(dịch: ở ngay gần con sông)"),
+    (
+        '"Their furnaces burned day and night" nghĩa là "các lò nung của họ cháy suốt cả ngày lẫn đêm".',
+        "nghĩa là các lò nung của họ cháy suốt cả ngày lẫn đêm.",
     ),
 ]
 
@@ -241,7 +346,7 @@ AFTER_QUESTION_3 = [
     ("1, 2, 5", [1, 2, 5]),
     ("2 người đó là ai", [2, 3]),
     ("6 và câu 5", [5, 6]),
-    accepted("câu 5 đến 7", [5, 6, 7]),
+    ("câu 5 đến 7", [5, 6, 7]),
     # written after the rules, to test them,
     ("câu 3 với câu 5", [3, 5]),
     ("why is 5 wrong", [5, 3]),
@@ -261,7 +366,7 @@ AFTER_QUESTION_3 = [
     ("c5", [5, 3]),
     ("câu 5/6", [5, 6]),
     ("5/6 sai", [5, 6, 3]),
-    accepted("câu 5-7", [5, 6, 7]),
+    ("câu 5-7", [5, 6, 7]),
     ("giải thích câu 5 trong 2 dòng", [5]),
     ("em cần 3 lý do", [3]),
     ("part 2 khó quá", [3]),
@@ -282,6 +387,31 @@ AFTER_QUESTION_3 = [
     ("1 vài gợi ý", [1, 3]),
     ("câu 5 , 6", [5, 6]),
     ("câu\n5", [5, 3]),
+    # ranges (#180),
+    ("câu 14-16", [14, 15, 16]),
+    ("câu 14 tới 16", [14, 15, 16]),
+    ("câu 14 – 16 ạ", [14, 15, 16]),
+    ("từ câu 14 đến câu 16", [14, 15, 16]),
+    ("Q14-Q16", [14, 15, 16]),
+    ("questions 14 to 16", [14, 15, 16]),
+    ("cau 14 toi 16", [14, 15, 16]),
+    ("14-16 sai hết", [14, 15, 16]),
+    ("câu 38 đến 45", [38, 39, 40]),
+    ("câu 16-14", [16, 14]),
+    ("câu 5 - 2 ví dụ", [5]),
+    ("đoạn 2-4 nói gì", [3]),
+    ("cho em 2-3 ví dụ", [3]),
+    # the question asked about is not pushed out (#180),
+    ("năm 2, 5, 7 và 9 có gì", [2, 5, 3]),
+    ("8, 9 với 10 thì sao", [8, 9, 10]),
+    ("qs 4-6", [4, 5, 6]),
+    ("câu 14 -> 16", [14, 15, 16]),
+    ("questions 14 through 16", [14, 15, 16]),
+    ("ngày 05-12-2026 em làm", [5, 12, 3]),
+    ("em sai 14-16", [14, 15, 16]),
+    ("từ 14 đến 16 ạ", [14, 15, 16]),
+    ("Can you explain 21 to 23?", [21, 22, 23]),
+    ("giải thích 5, 6, 7 giúp em", [5, 6, 3]),
 ]
 FIRST_MESSAGE = [
     ("câu 3", [3]),
@@ -300,9 +430,9 @@ FIRST_MESSAGE = [
 @pytest.mark.parametrize(("text", "numbers"), AFTER_QUESTION_3)
 def test_a_follow_up_is_about_the_right_question(text: str, numbers: list[int]) -> None:
     before = [Message("user", "vì sao câu 3 sai?"), Message("assistant", "Vì câu 8 và đoạn 1.")]
-    assert focus([*before, Message("user", text)], set(range(1, 41))) == numbers
+    assert focus([*before, Message("user", text)], set(range(1, 41)))[0] == numbers
 
 
 @pytest.mark.parametrize(("text", "numbers"), FIRST_MESSAGE)
 def test_a_first_message_is_about_the_right_question(text: str, numbers: list[int]) -> None:
-    assert focus([Message("user", text)], set(range(1, 41))) == numbers
+    assert focus([Message("user", text)], set(range(1, 41)))[0] == numbers
