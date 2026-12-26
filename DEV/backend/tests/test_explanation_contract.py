@@ -94,6 +94,8 @@ Với mỗi câu hỏi:
 - "correct": vì sao đáp án đúng là đúng, dẫn chứng từ bài đọc nếu có.
 - "options": với MỖI lựa chọn sai trong "Choices", một mục {"answer": giá trị lựa chọn y như trong
   Choices, "reason": vì sao sai}. Không có Choices thì để [].
+Chỉ đặt trong ngoặc kép chữ chép y nguyên từng chữ từ bài đọc, câu hỏi, lựa chọn hoặc đáp án: không có dấu
+  ba chấm bên trong, không dùng ngoặc kép cho lời dịch hay ví dụ. Câu nào trích sai sẽ bị bỏ.
 Viết bằng tiếng Việt, giữ nguyên thuật ngữ ngữ pháp tiếng Anh, mỗi giải thích 1–3 câu.
 Trả về JSON {"items": [{"number", "correct", "options"}]} cho đủ mọi câu.
 

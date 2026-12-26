@@ -27,7 +27,7 @@ DEV/
       migrations/           SQL schema changes, applied in order
       app.py                builds the FastAPI app
       bootstrap.py          connects use cases to the database and to each other
-      server.py, cli.py     run the API, migrate, create an admin
+      server.py, cli.py     run the API, migrate, create an admin, write the AI gate page
       worker.py             runs OCR and explanation jobs in the background
       testing.py            throwaway test databases
       pilot_check.py        readiness count of the pilot test, never an answer
@@ -78,7 +78,7 @@ docker compose --env-file .env --profile storage up -d
 (cd backend && uv run npa-worker)
 ```
 
-`AI_REVIEW_CHAT` lets students ask the AI about their own released result, on the Result page. It is off by default: the page then says that this part is not open yet. **Set it to `1` only after the AI gate is passed** (section 7 of [BA/MVP_PLAN.md](../BA/MVP_PLAN.md)). It also needs `GROQ_API_KEY` or `GEMINI_API_KEY`. The API reads these settings at start, so load `.env` again and restart it after a change.
+`AI_REVIEW_CHAT` lets students ask the AI about their own released result, on the Result page. It is off by default: the page then says that this part is not open yet. **Set it to `1` only after the AI gate is passed** (section [Cổng AI](#cổng-ai) below). It also needs `GROQ_API_KEY` or `GEMINI_API_KEY`. The API reads these settings at start, so load `.env` again and restart it after a change.
 
 When it is on, each question a student asks sends this to Groq, or to Gemini when Groq is not set or fails:
 
@@ -91,6 +91,32 @@ When the reply has a false quote or a band, the student does not see it. The ser
 Nothing of it is stored here. The student must have agreed to AI use and have no attempt in progress.
 
 In development, password and activation links are printed in the API log. Set `APP_ENV=production` to turn on secure cookies and trust forwarded headers from `FORWARDED_ALLOW_IPS`.
+
+## Cổng AI
+
+CEO chấm Lời giải thích của cả Đề pilot trước khi bật Hỏi AI cho học viên (mục 7 của [BA/MVP_PLAN.md](../BA/MVP_PLAN.md)). Làm theo thứ tự:
+
+1. **CEO quyết định có gửi nội dung đề thật cho AI hay không.** Viết Lời giải thích là gửi bài đọc, câu hỏi và đáp án cho Groq hoặc Gemini. Các câu chưa có lời đáp nằm ở mục "When data leaves the machine" và "Unconfirmed" của [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Chưa quyết thì dừng ở đây.
+2. Xuất bản Đề và giao cho một Lớp. Việc giao Đề xếp hàng viết Lời giải thích.
+3. Chạy `npa-worker` để AI viết. Bước này tốn tiền.
+4. Tạo trang chấm. Mã Đề là phần sau `/tests/` trên thanh địa chỉ khi mở Đề. Lệnh chỉ đọc dữ liệu, không gọi AI.
+
+   ```bash
+   set -a; source .env; set +a
+   (cd backend && uv run npa-ai-gate <mã Đề>)
+   ```
+
+5. Mở file mà lệnh in ra bằng trình duyệt, đọc và chấm từng câu. Trang tự báo Đạt, hoặc còn thiếu điều kiện nào.
+6. Bấm **Chép kết quả** rồi dán vào issue. Kết quả chỉ có số lượng và số câu.
+7. **Đạt rồi vẫn phải đo Groq trước** (issue #196).
+8. Chỉ sau đó mới đặt `AI_REVIEW_CHAT=1` trong `.env`, nạp lại `.env` và khởi động lại API.
+
+Cần biết:
+
+- **Bài chấm chỉ nằm trong trình duyệt đã dùng, trên máy đó.** Đổi trình duyệt hoặc xóa dữ liệu trình duyệt là mất. Kết quả đã chép là bản lưu duy nhất ở nơi khác.
+- File có đề và đáp án, nằm trong `DEV/exam/ai-gate/` mà git bỏ qua. Không gửi file này cho ai.
+- Câu "chưa có": AI chưa viết, đáp án đã sửa sau khi viết, hoặc bản AI viết có trích dẫn sai nên không được lưu. Để viết lại, khi worker đang chạy, mở trang Chi tiết của một bài đã có kết quả (tối đa một lần mỗi giờ) hoặc giao Đề thêm một lần. Sau đó chạy lại lệnh ở bước 4.
+- Chạy lại lệnh thì phần chấm cũ còn nguyên, trừ câu có nội dung, đáp án hoặc Lời giải thích đã đổi.
 
 ## Test
 

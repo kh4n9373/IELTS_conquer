@@ -10,6 +10,12 @@ from ..application.ports import Claim
 from ..domain.explanations import Explanation, Item, Stored, content_hash
 from .explanation_jobs import queue_explanations
 
+# SQL for the text of section `s`: the typed body, else the OCR text of its passage pages.
+PASSAGE = """coalesce(nullif(s.body, ''), (
+    select string_agg(p.text, E'\\n' order by p.page) from page_texts p
+    join test_assets a on a.id = p.asset_id and a.kind = 'student_pdf'
+    where a.test_id = s.test_id and p.page = any(s.passage_pages)), '')"""
+
 
 def claim_job(conn: Conn, now: datetime, lease_until: datetime) -> Claim | None:
     row = conn.execute("select * from app.explain_claim(%s, %s)", (now, lease_until)).fetchone()
@@ -31,13 +37,9 @@ class PostgresClaimedJob:
         self.job = job
 
     def questions(self) -> list[Item]:
-        """Passage: the typed section body, else the OCR text of its passage pages."""
         found = self.tx.execute(
             f"""select q.id, q.number, q.question_type, q.prompt, q.options,
-                      coalesce(nullif(s.body, ''), (
-                        select string_agg(p.text, E'\n' order by p.page) from page_texts p
-                        join test_assets a on a.id = p.asset_id and a.kind = 'student_pdf'
-                        where a.test_id = q.test_id and p.page = any(s.passage_pages)), '') as passage,
+                      {PASSAGE} as passage,
                       coalesce((select i.answers from keys.answer_key_items i
                                 where i.question_number = q.number
                                   and i.version_id = {approved_version("q.test_id")}),

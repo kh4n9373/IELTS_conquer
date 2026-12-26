@@ -1,6 +1,8 @@
 from dataclasses import replace
 from uuid import uuid4
 
+import pytest
+
 from npa_api.shared.domain.answers import chosen_reason, marked_choices
 from npa_api.tutoring.domain.explanations import (
     Explanation,
@@ -70,6 +72,37 @@ def test_parse_canonicalises_and_drops_key_and_unknown_choices() -> None:
     q = item(1, question_type="tfng", options=[], accepted=["TRUE"])
     out = parse_reply([q], reply((1, "ok", [("F", "no"), ("TRUE", "key"), ("maybe", "?")])))
     assert out[0].options == {"false": "no"}
+
+
+PASSAGE = "Bees build hexagonal\ncells from wax. They dance to share news."
+TRUE_QUOTE = 'Bài viết "Bees build hexagonal cells from wax".'
+FALSE_QUOTE = 'Bài viết "bees always sleep in winter".'
+
+
+@pytest.mark.parametrize(
+    ("text", "kept"),
+    [
+        (TRUE_QUOTE, True),  # across a line break
+        ("Xem “They dance to share news” (chúng nhảy để báo tin).", True),
+        ('"B. dark blue wax candle" là đáp án.', True),  # an option as the prompt lists it
+        ('"Bees never dance" thì trái với bài.', True),  # three words
+        (FALSE_QUOTE, False),
+        ('Bài viết "Bees build ... to share news".', False),
+        ('Ví dụ: "The cat sat on the mat".', False),
+        ('Bài viết "Bees build hexagonal', False),  # never closed
+    ],
+)
+def test_an_explanation_with_a_false_quote_is_dropped(text: str, kept: bool) -> None:
+    q = item(1, PASSAGE, options=["red", "dark blue wax candle"])
+    other = item(2, PASSAGE)
+    out = parse_reply([q, other], reply((1, text, []), (2, "ok", [])))
+    assert [e.correct for e in out] == ([text] if kept else []) + ["ok"]
+
+
+def test_only_the_reason_with_a_false_quote_is_dropped() -> None:
+    q = item(1, PASSAGE, options=["a", "b", "c"])
+    [out] = parse_reply([q], reply((1, TRUE_QUOTE, [("A", FALSE_QUOTE), ("C", TRUE_QUOTE)])))
+    assert (out.correct, out.options) == (TRUE_QUOTE, {"c": TRUE_QUOTE})
 
 
 def test_parse_survives_garbage() -> None:

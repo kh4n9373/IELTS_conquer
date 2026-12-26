@@ -255,8 +255,8 @@ def _paragraphs(text: str) -> list[str]:
     return re.split(r"(\n[^\S\n]*\n)", text)
 
 
-def false_quotes(text: str, sources: list[str]) -> list[str]:
-    """Quotes of `QUOTE_WORDS` words or more that no source holds, and what follows an unpaired mark."""
+def checked_quotes(text: str, sources: list[str]) -> list[tuple[str, bool]]:
+    """Quotes of `QUOTE_WORDS` words or more, and whether a source holds them. An unpaired mark is false."""
     plain = _plain_sources(sources)
     found = []
     last = ""
@@ -265,12 +265,16 @@ def false_quotes(text: str, sources: list[str]) -> list[str]:
             continue
         rest = _QUOTE.sub("", paragraph)
         if mark := _MARK.search(rest):
-            found.append(rest[mark.start() :])
+            found.append((rest[mark.start() :], False))
         claims = _claims(paragraph, _QUOTE, plain, last) + _claims(_QUOTE.sub('"', paragraph), _SINGLE, plain)
-        found += [q for q in claims if not _is_real(q, plain)]
+        found += [(q, _is_real(q, plain)) for q in claims]
         *_, final = [None, *_QUOTE.finditer(paragraph)]
         last = final[0] if final and not re.search(r"\w", paragraph[final.end() :]) else ""
     return found
+
+
+def false_quotes(text: str, sources: list[str]) -> list[str]:
+    return [quote for quote, real in checked_quotes(text, sources) if not real]
 
 
 _CORRECTION = {

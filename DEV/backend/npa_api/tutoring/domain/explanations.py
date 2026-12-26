@@ -7,6 +7,7 @@ from typing import Any
 from uuid import UUID
 
 from ...shared.domain.answers import LETTERS, canon, choices, key_values, lettered
+from .review_chat import false_quotes
 
 BATCH_SIZE = 20
 MAX_TEXT = 600
@@ -100,14 +101,27 @@ Với mỗi câu hỏi:
 - "correct": vì sao đáp án đúng là đúng, dẫn chứng từ bài đọc nếu có.
 - "options": với MỖI lựa chọn sai trong "Choices", một mục {"answer": giá trị lựa chọn y như trong
   Choices, "reason": vì sao sai}. Không có Choices thì để [].
+Chỉ đặt trong ngoặc kép chữ chép y nguyên từng chữ từ bài đọc, câu hỏi, lựa chọn hoặc đáp án: không có dấu
+  ba chấm bên trong, không dùng ngoặc kép cho lời dịch hay ví dụ. Câu nào trích sai sẽ bị bỏ.
 Viết bằng tiếng Việt, giữ nguyên thuật ngữ ngữ pháp tiếng Anh, mỗi giải thích 1–3 câu.
 Trả về JSON {"items": [{"number", "correct", "options"}]} cho đủ mọi câu."""
+
+
+def _options(item: Item) -> list[str]:
+    if lettered(item.question_type):
+        return [f"{LETTERS[n]}. {o}" for n, o in enumerate(item.options)]
+    return item.options
+
+
+def quotable(item: Item) -> list[str]:
+    """What an explanation may quote."""
+    return [item.passage, item.prompt, *_options(item), *item.accepted]
 
 
 def _question(item: Item) -> str:
     lines = [f"Question {item.number} ({item.question_type}): {item.prompt}"]
     if lettered(item.question_type):
-        lines += [f"{LETTERS[n]}. {o}" for n, o in enumerate(item.options)]
+        lines += _options(item)
     picks = choices(item.question_type, item.options)
     if picks:
         lines.append("Choices: " + " | ".join(picks))
@@ -126,7 +140,7 @@ def _text(value: Any) -> str:
 
 
 def parse_reply(batch: list[Item], reply: dict[str, Any]) -> list[Explanation]:
-    """Untrusted reply: keeps only this batch's numbers and known wrong choices."""
+    """Untrusted reply: keeps this batch's numbers, known wrong choices and texts without a false quote."""
     wanted = {i.number: i for i in batch}
     entries = reply.get("items")
     out: dict[int, Explanation] = {}
@@ -137,6 +151,9 @@ def parse_reply(batch: list[Item], reply: dict[str, Any]) -> list[Explanation]:
         correct = _text(entry.get("correct"))
         if item is None or item.number in out or not correct:
             continue
+        sources = quotable(item)
+        if false_quotes(correct, sources):
+            continue
         allowed = {canon(item.question_type, c) for c in choices(item.question_type, item.options)}
         allowed -= key_values(item.question_type, item.accepted)
         reasons: dict[str, str] = {}
@@ -145,7 +162,7 @@ def parse_reply(batch: list[Item], reply: dict[str, Any]) -> list[Explanation]:
             if not isinstance(opt, dict) or not isinstance(opt.get("answer"), str):
                 continue
             answer, reason = canon(item.question_type, opt["answer"]), _text(opt.get("reason"))
-            if answer in allowed and reason:
+            if answer in allowed and reason and not false_quotes(reason, sources):
                 reasons.setdefault(answer, reason)
         out[item.number] = Explanation(item.question_id, correct, reasons)
     return list(out.values())
