@@ -644,6 +644,29 @@ def test_a_question_changes_nothing_and_leaves_no_text_in_the_log(
         assert str(secret).encode() not in sent
 
 
+@pytest.mark.parametrize(
+    ("second", "reason"),
+    [(' Có câu "zorb zorb zorb zorb".', "quote"), (" Bài này band 7.", "band"), (" Em xem đoạn A.", "")],
+)
+def test_the_second_part_of_a_reply_is_checked_too(
+    h: Harness,
+    one: tuple[StudentRef, str],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    second: str,
+    reason: str,
+) -> None:
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    monkeypatch.setenv("GEMINI_API_KEY", "gemini-key")
+    reply = {"candidates": [{"content": {"parts": [{"text": "Đáp án là B."}, {"text": second}]}}]}
+    with httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(200, json=reply))) as client:
+        use(h, chat_from_env(client))
+        got = answer(ask(h, one[0].cookie, one[1]))
+    assert got == (WITHHELD if reason else (200, {"reply": f"Đáp án là B.{second}"}))
+    ours = [r.getMessage() for r in caplog.records if r.name.startswith("npa")]
+    assert ours == ([f"review chat withheld: {reason}"] if reason else [])
+
+
 # ---- the SQL function ----
 
 

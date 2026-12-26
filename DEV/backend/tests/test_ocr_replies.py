@@ -7,8 +7,9 @@ from typing import Any
 
 import httpx
 import pytest
+from test_explanation_contract import USELESS
 from test_ocr_provider import Handler, done, pdf, provider, served
-from test_pdf_parse import gemini_reply
+from test_pdf_parse import PARSED, gemini_reply
 
 from npa_api.authoring.domain.ocr import OcrError
 from npa_api.authoring.infrastructure import paddle
@@ -127,6 +128,21 @@ def test_a_parser_that_does_not_answer_is_a_failed_parse(handler: Handler) -> No
     with pytest.raises(OcrError) as caught:
         gemini(handler)([(1, "text")])
     assert (caught.value.code, caught.value.__cause__) == ("parse_failed", None)
+
+
+def test_every_part_of_a_parsed_test_is_read() -> None:
+    whole = PARSED.model_dump_json()
+    cut = whole.index("Zorbs") + 2
+    parts = [{"text": "Hm", "thought": True}, {"text": whole[:cut]}, {"text": whole[cut:]}]
+    reply = {"candidates": [{"content": {"parts": parts}}]}
+    assert gemini(lambda _: httpx.Response(200, json=reply))([(1, "text")]) == PARSED
+
+
+@pytest.mark.parametrize("content", USELESS)
+def test_a_parser_reply_without_usable_text_is_a_failed_parse(content: Any) -> None:
+    with pytest.raises(OcrError) as caught:
+        gemini(lambda _: httpx.Response(200, json={"candidates": [{"content": content}]}))([(1, "text")])
+    assert caught.value.code == "parse_failed"
 
 
 @pytest.mark.parametrize("reply", [[], {"sections": [7]}, {"sections": [{"title": "P", "questions": [7]}]}])

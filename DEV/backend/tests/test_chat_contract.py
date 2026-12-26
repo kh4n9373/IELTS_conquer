@@ -339,3 +339,15 @@ def test_a_chat_is_neither_logged_nor_stored(
     assert len(tables) > 20
     for table in tables:
         assert h.owner_rows(f"select 1 from {table['name']} t where t::text ilike '%zorb%'") == []
+
+
+def test_a_reply_in_two_parts_is_shown_in_full(
+    h: Harness, student: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    monkeypatch.setenv("GEMINI_API_KEY", "gemini-key")
+    parts = [{"text": "Chào bạn, ở"}, {"text": " đoạn B, seldom là hiếm khi."}]
+    reply = {"candidates": [{"content": {"parts": parts}, "finishReason": "STOP"}]}
+    with httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(200, json=reply))) as client:
+        use(h, chat_from_env(client))
+        assert talk(h, student) == (200, {"reply": "Chào bạn, ở đoạn B, seldom là hiếm khi."})

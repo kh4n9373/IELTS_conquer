@@ -290,6 +290,48 @@ def test_an_explanation_reply_must_be_an_object(name: str, text: str) -> None:
         provider("the-key", client, "m")(*args)
 
 
+THOUGHT = {"text": "Để xem", "thought": True}
+
+
+@pytest.mark.parametrize("name", ["gemini", "gemini chat"])
+@pytest.mark.parametrize(
+    "parts",
+    [
+        [{"text": '{"ok": "đú'}, {"text": 'ng  "}'}],
+        [THOUGHT, {"text": '{"ok": '}, {"inlineData": {}}, {"text": None}, {"text": '"đúng  "}'}],
+        [{"text": '{"ok": "đúng  "}', "thought": False, "thoughtSignature": "x"}],
+    ],
+)
+def test_every_part_of_a_gemini_reply_is_read(name: str, parts: list[Any]) -> None:
+    provider, args, _, _ = PROVIDERS[name]
+    client = network(lambda _: httpx.Response(200, json={"candidates": [{"content": {"parts": parts}}]}))
+    reply = provider("the-key", client, "m")(*args)
+    assert reply == ('{"ok": "đúng  "}' if "chat" in name else {"ok": "đúng  "})
+
+
+# Under "content". Without usable text, or in another form.
+USELESS: list[Any] = [
+    None,
+    {},
+    {"parts": None},
+    {"parts": 7},
+    {"parts": {"text": "{}"}},
+    {"parts": []},
+    {"parts": [None, 7, "text", []]},
+    {"parts": [{"text": 7}, {"text": ["{}"]}]},
+    {"parts": [THOUGHT, {"text": " "}, {"functionCall": {}}]},
+]
+
+
+@pytest.mark.parametrize("name", ["gemini", "gemini chat"])
+@pytest.mark.parametrize("content", USELESS)
+def test_a_gemini_reply_without_usable_text_is_a_bad_reply(name: str, content: Any) -> None:
+    provider, args, _, _ = PROVIDERS[name]
+    client = network(lambda _: httpx.Response(200, json={"candidates": [{"content": content}]}))
+    with pytest.raises(LlmError, match="bad_reply"):
+        provider("the-key", client, "m")(*args)
+
+
 @pytest.mark.parametrize(
     ("build", "args", "groq_key", "hosts", "logged"),
     [
