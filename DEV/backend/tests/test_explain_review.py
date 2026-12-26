@@ -1,6 +1,7 @@
 import json
 from datetime import timedelta
 from typing import Any
+from uuid import uuid4
 
 import pytest
 from m3_helpers import StudentRef, publish_test
@@ -8,6 +9,8 @@ from test_attempts import enter, item, save, submit_with
 from test_explain_db import MCQ, MCQ_KEY, assign, new_key, typed_test
 
 from conftest import Harness
+from npa_api.tutoring.domain.explanations import Item, content_hash
+from npa_api.worker import explain_once
 
 TWO = [*MCQ, {"number": 2, "questionType": "multiple_choice", "prompt": "Pick two", "options": ["c", "d"]}]
 TWO_KEY = [*MCQ_KEY, {"number": 2, "answers": ["A"]}]
@@ -250,3 +253,40 @@ def test_changed_answer_reveals_nothing_before_release(h: Harness) -> None:
     before = review(h, students[0], attempt)
     new_key(h, tid, {1: ["A"]})
     assert before["released"] is False and review(h, students[0], attempt) == before
+
+
+def test_a_dropped_explanation_is_written_again_after_the_cooldown(h: Harness) -> None:
+    """Only that one is asked for. Texts stored before, and the teacher's, stay even with a false quote."""
+    three = [*TWO, {"number": 3, "questionType": "short_answer", "prompt": "Name it", "options": []}]
+    cookie, tid, _ = typed_test(h, "xr-t30@test.local", three, [*TWO_KEY, {"number": 3, "answers": ["wax"]}])
+    asg, students = assign(h, cookie, tid)
+    explain(h, tid, 2, 'cũ "words that nobody ever wrote"', {})
+    h.owner_rows(
+        "update keys.question_explanations e set content_hash = %s from questions q"
+        " where q.id = e.question_id and q.number = 2 and e.test_id = %s",
+        (content_hash(Item(uuid4(), 2, "multiple_choice", "Pick two", ["c", "d"], ["A"], "Passage.")), tid),
+    )
+    explain(h, tid, 3, 'thầy "words that nobody ever wrote"', {}, source="teacher")
+    prompts: list[str] = []
+
+    def llm(prompt: str, schema: dict[str, Any]) -> dict[str, Any]:
+        prompts.append(prompt)
+        text = 'Bài viết "bees always sleep in winter".' if len(prompts) == 1 else "Vì B đúng."
+        return {"items": [{"number": 1, "correct": text, "options": []}]}
+
+    def write() -> bool:
+        return explain_once(h.db.app_pool, llm, lambda: h.now)
+
+    assert write()
+    attempt = submit(h, students[0], asg, {1: "A"})
+    job_finished(h, tid)
+    assert states(review(h, students[0], attempt)) == ["none", "ready", "ready"]
+    assert not write()  # within the hour nothing is asked
+
+    h.owner_rows("update explain_jobs set created_at = %s where test_id = %s", (h.now, tid))
+    assert states(review(h, students[0], attempt)) == ["pending", "ready", "ready"]
+    assert write()
+    texts = [i["explanation"]["correct"] for i in review(h, students[0], attempt)["items"]]
+    assert texts[0] == "Vì B đúng."
+    assert all("words that nobody ever wrote" in t for t in texts[1:])
+    assert len(prompts) == 2 and all("Pick two" not in p and "Name it" not in p for p in prompts)
