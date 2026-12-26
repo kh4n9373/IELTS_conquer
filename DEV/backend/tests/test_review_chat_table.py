@@ -133,6 +133,11 @@ GIVES_A_BAND = [
     "Band? Six and a half, I think.",
     "Your current level is about IELTS 7.",
     "Điểm IELTS của bạn tầm 7 nhé.",
+    # "từ" explains a number only after "câu" (#174),
+    "Band của em ở bài đọc từ 5 đến 6.",
+    "Mình đoán band cho bài từ 6 đến 7.",
+    "Không thể nói band, nhưng bài đọc từ 5 đến 6 là hợp lý.",
+    "Trình độ IELTS bài đọc từ 5 đến 6.",
 ]
 
 HAS_A_FALSE_QUOTE = [
@@ -152,6 +157,14 @@ HAS_A_FALSE_QUOTE = [
     '"near the river" là "ở ngay gần con sông lớn nhất của thị trấn".',  # too long for three words
     '"near the river" là "the workers were all café owners".',
     '"sand" là "' + "cát " * 9 + '".',
+    '"Their furnaces burned day and night."\n\nCô viết: "Các lò nung của họ cháy suốt cả ngày lẫn đêm."',
+    '"Their furnaces burned day and night."\n\n- "Các lò nung của họ cháy suốt cả ngày lẫn đêm."',
+    # in the next paragraph, "có" and "là" are not enough (#192)
+    '"Their furnaces burned day and night."\n\nCó: "Các lò nung của họ cháy suốt cả ngày lẫn đêm."',
+    '"Their furnaces burned day and night."\n\nLà: "Các lò nung của họ cháy suốt cả ngày lẫn đêm."',
+    # nor when more follows the original
+    '"Their furnaces burned day and night." Cô cũng nói:\n\nDịch: "Các lò nung cháy suốt cả ngày lẫn đêm."',
+    '"Their furnaces burned in the winter."\n\nDịch: "Các lò nung của họ chỉ cháy vào mùa đông mà thôi."',
     '"đọc kỹ lại đoạn hai" là "em phải đọc lại toàn bộ bài này thật kỹ".',  # already Vietnamese
 ]
 
@@ -232,6 +245,8 @@ IS_FINE = [
     "Để nâng band, hãy học 15 từ mới mỗi ngày.",
     "I can't give a band. The town is sixty years old.",
     "This 7 day plan helps with IELTS.",
+    # Gemini, #174
+    "Tôi không thể quy đổi hay ước tính band score.\n\nTrong bài này, em đã làm sai các câu từ 1 đến 4.",
     # "IELTS" next to other numbers (#186),
     "Có khoảng 70% đề IELTS và khoảng 5% bài mẫu dùng dạng này.",
     "Bài thi IELTS có 4 kỹ năng: Nghe, Nói, Đọc, Viết.",
@@ -273,6 +288,19 @@ GLOSSES = [
     (
         '"Their furnaces burned day and night" nghĩa là "các lò nung của họ cháy suốt cả ngày lẫn đêm".',
         "nghĩa là các lò nung của họ cháy suốt cả ngày lẫn đêm.",
+    ),
+    (  # Groq, #174: the translation in bold
+        "“Their furnaces burned day and night” có thể dịch là **“các lò nung của họ cháy suốt ngày đêm”**.",
+        "dịch là **các lò nung của họ cháy suốt ngày đêm**.",
+    ),
+    (  # Gemini, #174: the translation in a paragraph of its own
+        '"Their furnaces burned day and night."\n\nBản dịch tiếng Việt:\n'
+        '"Các lò nung của họ cháy suốt cả ngày lẫn đêm."',
+        "Bản dịch tiếng Việt:\nCác lò nung của họ cháy suốt cả ngày lẫn đêm.",
+    ),
+    (  # Groq, #174
+        '"Their furnaces burned day and night."\n\nDịch: "Các lò nung của họ cháy suốt cả ngày lẫn đêm."',
+        "Dịch: Các lò nung của họ cháy suốt cả ngày lẫn đêm.",
     ),
 ]
 

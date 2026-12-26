@@ -39,10 +39,11 @@ packages = ["npa_api"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-m 'not e2e and not pilot'"
+addopts = "-m 'not e2e and not pilot and not live'"
 markers = [
   "e2e: browser flow, needs Chrome and the web dev server",
   "pilot: compares the real pilot key locally, skipped when DEV/exam is absent",
+  "live: asks the real Groq and Gemini, costs money",
 ]
 
 [tool.ruff]
