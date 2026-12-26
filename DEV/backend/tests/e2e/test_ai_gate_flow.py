@@ -1,0 +1,143 @@
+"""The PO grades the explanations of one test in the file that `npa-ai-gate` writes. Invented content only."""
+
+from pathlib import Path
+
+import pytest
+from playwright.sync_api import Browser, Page, expect, sync_playwright
+from test_explain_db import typed_test
+from test_explain_review import explain
+
+from conftest import Harness
+from npa_api import cli
+
+HTML = "<img src=x onerror=\"document.title='hacked'\"></script><script>document.title='hacked'</script>"
+QUESTIONS = [
+    {"number": 1, "questionType": "tfng", "prompt": f"Bees sleep. {HTML}", "options": []},
+    {"number": 2, "questionType": "multiple_choice", "prompt": "Pick PROMPT-TWO", "options": ["wax", "mud"]},
+    {"number": 3, "questionType": "short_answer", "prompt": "Name it", "options": [], "wordLimit": 2},
+]
+KEY = [
+    {"number": 1, "answers": ["NOT GIVEN"]},
+    {"number": 2, "answers": ["A"]},
+    {"number": 3, "answers": ["wax"]},
+]
+
+
+def card(page: Page, number: int):  # type: ignore[no-untyped-def]
+    return page.get_by_role("article", name=f"Câu {number}", exact=True)
+
+
+def result(page: Page) -> str:
+    return page.get_by_label("Kết quả để dán vào issue").input_value()
+
+
+@pytest.mark.e2e
+def test_the_po_grades_a_test_offline(h: Harness, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _, tid, _ = typed_test(h, "gate-e2e@test.local", QUESTIONS, KEY, body="Bees build cells from wax.")
+    explain(h, tid, 1, f"WHY-ONE {HTML}", {"true": "NO-TRUE"})
+    explain(h, tid, 2, 'WHY-TWO "Bees build cells from wax".', {"b": "NO-MUD"})
+    monkeypatch.setenv("DATABASE_OWNER_URL", h.db.url)
+    monkeypatch.setattr(cli, "AI_GATE_DIR", tmp_path)
+    monkeypatch.setattr("sys.argv", ["npa-ai-gate", tid])
+    with sync_playwright() as p:
+        browser: Browser = p.chromium.launch(channel="chrome", headless=True)
+        try:
+            grade(browser, h, tid, (tmp_path / f"{tid}.html").as_uri())
+        finally:
+            browser.close()
+
+
+def grade(browser: Browser, h: Harness, tid: str, url: str) -> None:
+    context = browser.new_context(viewport={"width": 1280, "height": 800}, offline=True)
+    page = context.new_page()
+    requests: list[str] = []
+    errors: list[str] = []
+    page.on("request", lambda r: requests.append(r.url))
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    verdict = page.locator("#verdict")
+
+    # A question without an explanation is on the list and holds the result back.
+    cli.ai_gate_command()
+    page.goto(url)
+    expect(page.get_by_role("article")).to_have_count(3)
+    expect(card(page, 3)).to_contain_text("Chưa có. AI chưa viết")
+    expect(card(page, 3).get_by_role("radio")).to_have_count(0)
+    expect(card(page, 1)).to_contain_text(f"Bees sleep. {HTML}")
+    expect(card(page, 1)).to_contain_text(f"WHY-ONE {HTML}")
+    expect(card(page, 2)).to_contain_text('Có trong đề: "Bees build cells from wax"')
+    card(page, 2).get_by_text("Mở bài đọc").click()
+    expect(card(page, 2).get_by_text("Bees build cells from wax.", exact=True)).to_be_visible()
+    expect(page.get_by_text("Đã chấm 0/3 câu")).to_be_visible()
+
+    # By mouse and by keyboard, each grade in one step.
+    card(page, 1).get_by_text("Đúng", exact=True).click()
+    card(page, 2).get_by_role("radio", name="Đúng").focus()
+    page.keyboard.press("Space")
+    expect(page.get_by_text("Đã chấm 2/3 câu")).to_be_visible()
+    expect(page.get_by_text("Câu có đáp án Not Given: đã chấm 1/1")).to_be_visible()
+    expect(verdict).to_have_text("Chưa đạt")
+    expect(page.locator("#conditions")).to_have_text("Chưa có Lời giải thích (1 câu): 3")
+
+    # The explanation arrives: the file is written again and the grades stay.
+    explain(h, tid, 3, "WHY-THREE", {})
+    cli.ai_gate_command()
+    page.reload()
+    expect(page.locator("#conditions")).to_have_text("Chưa chấm (1 câu): 3")
+    card(page, 3).get_by_text("Sai nhẹ").click()
+    expect(verdict).to_have_text("Đạt")
+    page.reload()
+    expect(verdict).to_have_text("Đạt")
+    expect(card(page, 3).get_by_role("radio", name="Sai nhẹ")).to_be_checked()
+
+    # The copied result: counts and question numbers. The test must not touch the real clipboard.
+    page.evaluate(
+        """addEventListener('copy', (e) => {
+             const box = document.activeElement;
+             window.copiedText = box.value.slice(box.selectionStart, box.selectionEnd);
+             e.preventDefault();
+           })"""
+    )
+    page.get_by_role("button", name="Chép kết quả").click()
+    expect(page.get_by_text("Đã chép")).to_be_visible()
+    assert (
+        page.evaluate("window.copiedText")
+        == result(page)
+        == (
+            "Cổng AI: ĐẠT\nĐã chấm 3/3 câu\nCâu có đáp án Not Given: đã chấm 1/1\n"
+            "Đúng: 2\nSai nhẹ: 1 (câu 3)\n"
+            "Có trích dẫn không có trong đề: 0\nSai nghiêm trọng: 0\nMâu thuẫn với đáp án: 0\nChưa chấm: 0\n"
+            "Chưa có Lời giải thích: 0"
+        )
+    )
+
+    # One serious error or one contradiction is enough to fail.
+    card(page, 2).get_by_text("Sai nghiêm trọng").click()
+    expect(verdict).to_have_text("Chưa đạt")
+    expect(page.locator("#conditions")).to_have_text("Sai nghiêm trọng (1 câu): 2")
+    card(page, 2).get_by_text("Đúng", exact=True).click()
+    expect(verdict).to_have_text("Đạt")
+    card(page, 1).get_by_role("checkbox", name="Mâu thuẫn với đáp án").check()
+    page.reload()
+    expect(verdict).to_have_text("Chưa đạt")
+    assert "Mâu thuẫn với đáp án: 1 (câu 1)" in result(page)
+    card(page, 1).get_by_role("checkbox", name="Mâu thuẫn với đáp án").uncheck()
+
+    # A changed explanation loses its grade, and a false quote fails whatever the grade.
+    h.owner_rows(
+        "update keys.question_explanations set correct = 'WHY-TWO \"bees never build any nest\"'"
+        " where test_id = %s and correct like 'WHY-TWO%%'",
+        (tid,),
+    )
+    cli.ai_gate_command()
+    page.reload()
+    expect(page.get_by_text("Đã chấm 2/3 câu")).to_be_visible()
+    expect(card(page, 2).locator("input:checked")).to_have_count(0)
+    card(page, 2).get_by_text("Đúng", exact=True).click()
+    expect(page.locator("#conditions")).to_have_text("Có trích dẫn không có trong đề (1 câu): 2")
+    expect(card(page, 2)).to_contain_text("KHÔNG có trong đề")
+
+    assert page.title() == "Chấm cổng AI"
+    assert errors == [] and set(requests) == {url}
+    for width in (1280, 390):
+        page.set_viewport_size({"width": width, "height": 800})
+        assert page.evaluate("document.documentElement.scrollWidth") <= width
