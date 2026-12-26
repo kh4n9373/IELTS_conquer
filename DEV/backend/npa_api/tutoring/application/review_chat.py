@@ -2,6 +2,7 @@
 
 import logging
 from dataclasses import dataclass
+from datetime import timedelta
 from uuid import UUID
 
 from ...shared.domain.clock import Clock
@@ -9,11 +10,15 @@ from ...shared.domain.errors import DomainError
 from ...shared.domain.identity import Identity
 from ...shared.domain.text import storable
 from ..domain.chat import Message, check_conversation
-from ..domain.review_chat import SYSTEM, Withheld, build, check_reply, quotable
+from ..domain.review_chat import SYSTEM, Withheld, ask_again, build, check_reply, quotable
 from .chat import check_may_chat, check_no_open_attempt
 from .ports import BeginChat, Chat, LlmError, ReadReview
 
 log = logging.getLogger("npa.chat")
+
+# Asking may take 40 seconds: 20 for each provider. After a slow first reply there is no second one, so a
+# student waits up to 55 seconds, and a proxy or browser that gives up after 60 does not cut in.
+ASK_AGAIN_WITHIN = timedelta(seconds=15)
 
 
 @dataclass(frozen=True)
@@ -42,14 +47,35 @@ class AnswerReviewChat:
         with self.begin(identity) as work:
             passages, name = work.passages(attempt_id), work.display_name()
         # No connection is held here: the provider may take long.
-        reply = self._ask(self.chat, build(messages, review["items"], passages, name))
+        asked = build(messages, review["items"], passages, name)
+        reply = self._answer(self.chat, asked, quotable(review["items"], passages, name))
         with self.begin(identity) as work:
             check_no_open_attempt(work, self.now())  # one may have started meanwhile
+        if isinstance(reply, Withheld):
+            raise reply
+        return reply
+
+    def _answer(self, chat: Chat, messages: list[dict[str, str]], sources: list[str]) -> str | Withheld:
+        """The reply as the student may see it. One that is withheld is asked for once more."""
+        started = self.now()
+        reply = self._ask(chat, messages)
         try:
-            return check_reply(reply, quotable(review["items"], passages, name))
+            return check_reply(reply, sources)
         except Withheld as err:
-            log.warning("review chat withheld: %s", err.reason)
-            raise
+            withheld = err
+        if self.now() - started > ASK_AGAIN_WITHIN:
+            log.warning("review chat withheld: %s; no time to ask again", withheld.reason)
+            return withheld
+        shown, result = None, "shown"
+        try:
+            again = self._ask(chat, ask_again(messages, reply, withheld.reason, sources))
+            shown = check_reply(again, sources)
+        except Withheld as err:
+            result = err.reason
+        except DomainError as err:
+            result = err.code
+        log.warning("review chat withheld: %s; asked again: %s", withheld.reason, result)
+        return withheld if shown is None else shown
 
     def _ask(self, chat: Chat, messages: list[dict[str, str]]) -> str:
         try:

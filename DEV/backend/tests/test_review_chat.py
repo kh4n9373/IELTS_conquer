@@ -5,6 +5,7 @@ import logging
 import threading
 from collections.abc import Callable, Iterator
 from dataclasses import replace
+from datetime import timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -28,8 +29,9 @@ from npa_api.shared.domain.identity import Identity
 from npa_api.shared.infrastructure.db import with_identity
 from npa_api.testing import url_for
 from npa_api.tutoring.application.ports import LlmError
+from npa_api.tutoring.application.review_chat import ASK_AGAIN_WITHIN
 from npa_api.tutoring.domain.review_chat import SYSTEM
-from npa_api.tutoring.infrastructure.llm import at_most, chat_from_env
+from npa_api.tutoring.infrastructure.llm import CHAT_TIMEOUT, at_most, chat_from_env
 from npa_api.tutoring.infrastructure.passages import attempt_passages
 
 PASSAGE = (
@@ -67,6 +69,7 @@ OFF = (503, {"error": "review_chat_off"})
 OPEN_ATTEMPT = (409, {"error": "exam_in_progress"})
 NOT_FOUND = (404, {"error": "not_found"})
 WITHHELD = (502, {"error": "reply_withheld"})
+FALSE_QUOTE = 'Có câu "the zorb king was very rich".'
 
 
 class World:
@@ -148,6 +151,11 @@ class Provider(FakeChat):
         last = self.calls[-1][1][-1]["content"]
         parsed: dict[str, Any] = json.loads(last.removeprefix("<exam_data>").split("</exam_data>")[0])
         return parsed
+
+
+def in_turn(*replies: str) -> Provider:
+    """Each call gets the next reply. One call more than that fails."""
+    return Provider(iter(replies).__next__)
 
 
 def use(h: Harness, chat: Any, enabled: bool = True) -> Any:
@@ -283,8 +291,9 @@ def test_teachers_and_admins_may_not_ask(h: Harness, w: World, one: tuple[Studen
     assert fake.calls == []
 
 
+@pytest.mark.parametrize(("calls", "last"), [(1, "Vì B đúng."), (2, "Vì B đúng."), (2, FALSE_QUOTE)])
 def test_an_attempt_started_during_the_call_drops_the_reply(
-    h: Harness, w: World, one: tuple[StudentRef, str]
+    h: Harness, w: World, one: tuple[StudentRef, str], calls: int, last: str
 ) -> None:
     student, attempt = one
     assignment, [other] = w.assign()
@@ -294,12 +303,14 @@ def test_an_attempt_started_during_the_call_drops_the_reply(
     h.owner_rows("""update class_members set student_id = %s where student_id = %s""", (student.id, other.id))
 
     def reply() -> str:
+        if len(fake.calls) < calls:
+            return FALSE_QUOTE
         enter(h, student, assignment)
-        return "Vì B đúng."
+        return last
 
     fake = use(h, Provider(reply))
     assert answer(ask(h, student.cookie, attempt)) == OPEN_ATTEMPT
-    assert len(fake.calls) == 1
+    assert len(fake.calls) == calls
 
 
 # ---- what the AI is told ----
@@ -434,10 +445,93 @@ def test_the_teachers_comment_may_be_quoted_and_the_student_or_the_explanation_m
         assert ask(h, student.cookie, attempt).status == status, quote
 
 
-@pytest.mark.parametrize("reply", ['Có câu "the zorb king was very rich".', "Em được khoảng band 6.5."])
+@pytest.mark.parametrize("reply", [FALSE_QUOTE, "Em được khoảng band 6.5."])
 def test_a_withheld_reply_tells_nothing(h: Harness, one: tuple[StudentRef, str], reply: str) -> None:
-    use(h, Provider(reply))
+    fake = use(h, Provider(reply))
     assert answer(ask(h, one[0].cookie, one[1])) == WITHHELD
+    assert len(fake.calls) == 2  # never a third time
+
+
+@pytest.mark.parametrize(
+    ("first", "told"),
+    [
+        (FALSE_QUOTE, '["the zorb king was very rich"]'),
+        ("Em được khoảng band 6.5.", "without the number of any band"),
+        ("Mình không ước tính band. Em làm sai các câu từ 1 đến 4.", "without the number of any band"),
+    ],
+)
+def test_a_withheld_reply_is_asked_for_once_more(
+    h: Harness, one: tuple[StudentRef, str], caplog: pytest.LogCaptureFixture, first: str, told: str
+) -> None:
+    fake = use(h, in_turn(first, 'Bài viết "Zorb town made glass".'))
+    res = ask(h, one[0].cookie, one[1])
+    assert answer(res) == (200, {"reply": 'Bài viết "Zorb town made glass".'})
+    [(system, asked), (system_again, again)] = fake.calls
+    assert system == system_again == SYSTEM
+    assert again[:-2] == asked and again[-2] == {"role": "assistant", "content": first}
+    assert again[-1]["role"] == "user" and told in again[-1]["content"]
+    reason = "quote" if first == FALSE_QUOTE else "band"
+    ours = [r.getMessage() for r in caplog.records if r.name.startswith("npa")]
+    assert ours == [f"review chat withheld: {reason}; asked again: shown"]
+
+
+def test_a_good_reply_is_asked_for_once(h: Harness, one: tuple[StudentRef, str]) -> None:
+    fake = use(h, in_turn("Vì đáp án là B."))
+    assert ask(h, one[0].cookie, one[1]).status == 200
+    assert len(fake.calls) == 1
+
+
+@pytest.mark.parametrize(
+    ("second", "result"),
+    [
+        (LlmError("rate_limited"), "rate_limited"),
+        (LlmError("provider_error"), "provider_error"),
+        (LlmError("bad_reply"), "bad_reply"),
+        (RuntimeError("SECRET"), "provider_error"),
+        ("half an emoji \ud83d", "provider_error"),
+        ("Em được band 7.", "band"),
+    ],
+)
+def test_a_second_attempt_that_fails_leaves_the_reply_withheld(
+    h: Harness,
+    one: tuple[StudentRef, str],
+    caplog: pytest.LogCaptureFixture,
+    second: str | Exception,
+    result: str,
+) -> None:
+    def reply() -> str:
+        if len(fake.calls) == 1:
+            return FALSE_QUOTE
+        if isinstance(second, str):
+            return second
+        raise second
+
+    fake = use(h, Provider(reply))
+    assert answer(ask(h, one[0].cookie, one[1])) == WITHHELD
+    assert len(fake.calls) == 2
+    ours = [r.getMessage() for r in caplog.records if r.name.startswith("npa")]
+    assert ours[-1] == f"review chat withheld: quote; asked again: {result}"
+    assert "zorb king" not in caplog.text and "SECRET" not in caplog.text and "band 7" not in caplog.text
+
+
+@pytest.mark.parametrize(("seconds", "calls"), [(15, 2), (16, 1)])
+def test_a_slow_first_reply_leaves_no_time_to_ask_again(
+    h: Harness, one: tuple[StudentRef, str], seconds: int, calls: int
+) -> None:
+    def reply() -> str:
+        if len(fake.calls) == 1:
+            h.now += timedelta(seconds=seconds)
+            return FALSE_QUOTE
+        return "Vì B đúng."
+
+    fake = use(h, Provider(reply))
+    assert ask(h, one[0].cookie, one[1]).status == (200 if calls == 2 else 502)
+    assert len(fake.calls) == calls
+
+
+def test_the_longest_wait_stays_under_a_minute() -> None:
+    """A browser or proxy commonly gives up after 60 seconds. Both providers may time out in one ask."""
+    assert ASK_AGAIN_WITHIN.total_seconds() + 2 * CHAT_TIMEOUT < 60
 
 
 def test_a_short_false_quote_only_loses_its_marks(h: Harness, one: tuple[StudentRef, str]) -> None:
@@ -471,10 +565,12 @@ def test_an_unexpected_failure_is_502(h: Harness, one: tuple[StudentRef, str], b
 def test_no_connection_is_held_while_the_provider_answers(h: Harness, one: tuple[StudentRef, str]) -> None:
     pool = SpyPool(h.db.app_pool, lambda text: None)  # it also refuses a second connection at a time
 
+    replies = iter([FALSE_QUOTE, "Vì B đúng."])
+
     def reply() -> str:
         assert not pool.connected
         pool.events.append("provider")
-        return "Vì B đúng."
+        return next(replies)
 
     app = build_app(
         pool=pool,  # type: ignore[arg-type]
@@ -489,20 +585,55 @@ def test_no_connection_is_held_while_the_provider_answers(h: Harness, one: tuple
     with h.later(hours=3):
         client, headers = TestClient(app), {"cookie": one[0].cookie}
         assert client.post(f"/api/attempts/{one[1]}/chat", json=WHY, headers=headers).status_code == 200
-    assert pool.events[-4:] == ["provider", "connect", "npa_student", "commit"]
+    assert pool.events[-5:] == ["provider", "provider", "connect", "npa_student", "commit"]
 
 
 # ---- limits ----
 
 
 def test_ten_questions_a_minute_for_each_student(h: Harness, one: tuple[StudentRef, str]) -> None:
-    fake = use(h, Provider())
+    """Asking the AI again does not count as another question."""
+    fake = use(h, in_turn(*[FALSE_QUOTE, "Vì B đúng."] * 10))
     h.app.state.guard.limiter = RateLimiter(clock=lambda: 0.0)
     try:
         statuses = [ask(h, one[0].cookie, one[1]).status for _ in range(11)]
     finally:
         h.app.state.guard.limiter = None
-    assert statuses == [200] * 10 + [429] and len(fake.calls) == 10
+    assert statuses == [200] * 10 + [429] and len(fake.calls) == 20
+
+
+def test_each_call_takes_one_place_and_a_full_server_stops_the_second(
+    h: Harness, one: tuple[StudentRef, str]
+) -> None:
+    use(h, at_most(in_turn(FALSE_QUOTE, "Vì B đúng."), 1))  # the first call frees its place for the second
+    assert ask(h, one[0].cookie, one[1]).status == 200
+    entered, leave = threading.Event(), threading.Event()
+
+    def reply() -> str:
+        if threading.current_thread() is other:
+            entered.set()
+            leave.wait(5)
+        return FALSE_QUOTE
+
+    fake = Provider(reply)
+    shared = at_most(fake, 1)
+    other = threading.Thread(target=shared, args=("", []))
+
+    def first_call_then_full(system: str, messages: list[dict[str, str]]) -> str:
+        if other.ident is None:
+            text = shared(system, messages)
+            other.start()
+            assert entered.wait(5)
+            return text
+        return shared(system, messages)
+
+    use(h, first_call_then_full)
+    try:
+        assert answer(ask(h, one[0].cookie, one[1])) == WITHHELD
+        assert len(fake.calls) == 2  # the first one, and the other chat
+    finally:
+        leave.set()
+        other.join(5)
 
 
 def test_a_call_over_the_limit_is_refused_at_once_and_every_end_frees_its_place() -> None:
@@ -607,7 +738,8 @@ def test_a_question_changes_nothing_and_leaves_no_text_in_the_log(
     student, attempt = one
     w.feedback(attempt, 1, "zorb comment")
     explain(h, w.test_id, 1, "zorb explanation", {})
-    replies = iter(["Vì zorb.", 'Có câu "zorb zorb zorb zorb".', "zorb band 7"])
+    false = 'Có câu "zorb zorb zorb zorb".'
+    replies = iter(["Vì zorb.", false, "zorb band 7", "zorb band 7", false, false, "Vì zorb."])
 
     def respond(request: httpx.Request) -> httpx.Response:
         network.append(request)
@@ -626,18 +758,22 @@ def test_a_question_changes_nothing_and_leaves_no_text_in_the_log(
         assert ask(h, student.cookie, attempt, question).status == 200
         for _ in range(2):
             assert answer(ask(h, student.cookie, attempt, question)) == WITHHELD
+        assert ask(h, student.cookie, attempt, question).status == 200
         use(h, Provider(crash))
         assert ask(h, student.cookie, attempt, question).status == 502
     assert snapshot(h) == before
     ours = [r.getMessage() for r in caplog.records if r.name.startswith("npa")]
     failed = "llm provider groq failed: provider_error"
     assert ours == [
-        *[failed, failed, "review chat withheld: quote", failed, "review chat withheld: band"],
+        failed,
+        *[failed, failed, "review chat withheld: quote; asked again: band"],
+        *[failed, failed, "review chat withheld: band; asked again: quote"],
+        *[failed, failed, "review chat withheld: quote; asked again: shown"],
         "review chat provider crashed: RuntimeError",
     ]
     assert "zorb" not in caplog.text.lower()
     hosts = [r.url.host for r in network]
-    assert hosts == ["api.groq.com", "generativelanguage.googleapis.com"] * 3
+    assert hosts == ["api.groq.com", "generativelanguage.googleapis.com"] * 7
     sent = b"".join(r.content for r in network)
     who = h.owner_rows("select id, email, teacher_id from users where id = %s", (student.id,))[0]
     for secret in (who["id"], who["email"], who["teacher_id"], attempt, w.test_id, "Nguyễn", "M3 class"):
@@ -664,7 +800,7 @@ def test_the_second_part_of_a_reply_is_checked_too(
         got = answer(ask(h, one[0].cookie, one[1]))
     assert got == (WITHHELD if reason else (200, {"reply": f"Đáp án là B.{second}"}))
     ours = [r.getMessage() for r in caplog.records if r.name.startswith("npa")]
-    assert ours == ([f"review chat withheld: {reason}"] if reason else [])
+    assert ours == ([f"review chat withheld: {reason}; asked again: {reason}"] if reason else [])
 
 
 # ---- the SQL function ----
