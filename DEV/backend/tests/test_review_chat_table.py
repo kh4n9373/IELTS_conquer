@@ -133,6 +133,11 @@ GIVES_A_BAND = [
     "Band? Six and a half, I think.",
     "Your current level is about IELTS 7.",
     "Điểm IELTS của bạn tầm 7 nhé.",
+    # "từ" explains a number only after "câu" (#174),
+    "Band của em ở bài đọc từ 5 đến 6.",
+    "Mình đoán band cho bài từ 6 đến 7.",
+    "Không thể nói band, nhưng bài đọc từ 5 đến 6 là hợp lý.",
+    "Trình độ IELTS bài đọc từ 5 đến 6.",
 ]
 
 HAS_A_FALSE_QUOTE = [
@@ -154,6 +159,11 @@ HAS_A_FALSE_QUOTE = [
     '"sand" là "' + "cát " * 9 + '".',
     '"Their furnaces burned day and night."\n\nCô viết: "Các lò nung của họ cháy suốt cả ngày lẫn đêm."',
     '"Their furnaces burned day and night."\n\n- "Các lò nung của họ cháy suốt cả ngày lẫn đêm."',
+    # in the next paragraph, "có" and "là" are not enough (#192)
+    '"Their furnaces burned day and night."\n\nCó: "Các lò nung của họ cháy suốt cả ngày lẫn đêm."',
+    '"Their furnaces burned day and night."\n\nLà: "Các lò nung của họ cháy suốt cả ngày lẫn đêm."',
+    # nor when more follows the original
+    '"Their furnaces burned day and night." Cô cũng nói:\n\nDịch: "Các lò nung cháy suốt cả ngày lẫn đêm."',
     '"Their furnaces burned in the winter."\n\nDịch: "Các lò nung của họ chỉ cháy vào mùa đông mà thôi."',
     '"đọc kỹ lại đoạn hai" là "em phải đọc lại toàn bộ bài này thật kỹ".',  # already Vietnamese
 ]

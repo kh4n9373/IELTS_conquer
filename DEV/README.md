@@ -101,8 +101,8 @@ uv run pytest -o addopts='' -m e2e tests/e2e    # browser flow, uses installed G
 uv run ruff check . && uv run mypy              # lint and types
 ```
 
-One test asks the real Groq and Gemini, so it never runs with the commands above or in CI. It checks scenarios S8 to S11 of [BA/MVP_PLAN.md](../BA/MVP_PLAN.md), three times each, on an exam invented for it and a throwaway database, and prints every reply. **Read the replies: the code cannot judge all of them.** A provider without a key, or out of quota, is reported as NOT RUN. It costs a few cents and stops at 80 calls (`LIVE_MAX_CALLS`). Run it after changing the prompt, a model or a provider, and before setting `AI_REVIEW_CHAT=1`:
+One test asks the real Groq and Gemini, so it never runs with the commands above or in CI. It checks scenarios S8 to S11 of [BA/MVP_PLAN.md](../BA/MVP_PLAN.md), three times each, on an exam invented for it and a throwaway database, and prints every reply. **Read the replies: the code cannot judge all of them.** A provider without a key, or out of quota, is reported as NOT RUN, and the command fails if nothing ran. It costs a few cents and stops at 80 calls (`LIVE_MAX_CALLS`). Run it after changing the prompt, a model or a provider, and before setting `AI_REVIEW_CHAT=1`:
 
 ```bash
-(export $(grep -E '^(GROQ_API|GEMINI)_' ../.env); uv run pytest -o addopts='' -m live -s --tb=no tests/live)
+(export $(grep -E '^(GROQ|GEMINI)_' ../.env); uv run pytest -o addopts='' -m live -s --tb=no tests/live)
 ```

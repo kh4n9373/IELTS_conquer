@@ -187,6 +187,8 @@ _LINK = re.compile(
     r"|means)[\s*:]+)*",
     re.I | re.S,
 )
+# One of these must be there when the translation starts a new paragraph: "Có:" could introduce anything.
+_TRANSLATES = re.compile(r"dịch|nghĩa|tiếng việt|hiểu|tức|means", re.I)
 _GLOSS_WORDS = 8
 
 
@@ -224,7 +226,7 @@ def _vietnamese(words: list[str]) -> bool:
 def _claims(text: str, pattern: re.Pattern[str], plain_sources: list[str], last: str = "") -> list[str]:
     """The quotes that say what the exam or the teacher wrote: not a word or two, and not a translation.
 
-    `last` is the last quote of the paragraph before. Only a word like "dịch" links to it, not a dash.
+    `last` is the quote that ends the paragraph before, if one does. Only a word like "dịch" links to it.
     """
     found = []
     end = 0
@@ -233,7 +235,7 @@ def _claims(text: str, pattern: re.Pattern[str], plain_sources: list[str], last:
         before = text[max(0, m.start() - 40) : m.start()]  # short, so that a long reply stays fast
         limit = _GLOSS_WORDS if _GLOSS.search(before) else 0
         between = text[end : m.start()]
-        near = _LINK.fullmatch(between) and (end or re.search(r"\w", between))
+        near = _LINK.fullmatch(between) and (end or _TRANSLATES.search(between))
         if near and not _vietnamese(original) and _is_real(last, plain_sources):
             limit = max(_GLOSS_WORDS, 3 * len(original))
         if len(words) >= QUOTE_WORDS and not (_vietnamese(words) and len(words) <= limit):
@@ -260,7 +262,8 @@ def false_quotes(text: str, sources: list[str]) -> list[str]:
             found.append(rest[mark.start() :])
         claims = _claims(paragraph, _QUOTE, plain, last) + _claims(_QUOTE.sub('"', paragraph), _SINGLE, plain)
         found += [q for q in claims if not _is_real(q, plain)]
-        last = (_QUOTE.findall(paragraph) or [""])[-1]
+        *_, final = [None, *_QUOTE.finditer(paragraph)]
+        last = final[0] if final and not re.search(r"\w", paragraph[final.end() :]) else ""
     return found
 
 

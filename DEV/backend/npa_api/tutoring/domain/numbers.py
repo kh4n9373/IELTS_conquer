@@ -9,10 +9,10 @@ import unicodedata
 
 # "3", "3, 5 và 6", "3-5". Stops before a decimal.
 _LIST = r"\d+(?:(?:-|\s*(?:,|&|(?:và|va|với|voi|and|đến|den|to)\s)\s*)\d+)*(?![.,]?\d)"
-_WHICH = r"(?: số| so| thứ| từ| number| no)?[ #]*"
+_WHICH = r"(?: số| so| thứ| number| no)?[ #]*"
 # After ":" only a list: "missed two questions: 1 and 3", but not "band sau 40 câu: 6".
 _COLON = r"(?::\s*(?=\d+(?:, | và | and )\d))?"
-_QUESTION = re.compile(rf"(?<!\w)(?:c[âa]u(?: h[ỏo]i)?|questions?|q\.?){_WHICH}{_COLON}({_LIST})")
+_QUESTION = re.compile(rf"(?<!\w)(?:c[âa]u(?: h[ỏo]i)?(?: từ)?|questions?|q\.?){_WHICH}{_COLON}({_LIST})")
 _PLACE = re.compile(
     r"(?<!\w)(?:đoạn(?: văn)?|doan|dòng|dong|phần|phan|bài(?: đọc)?|bai|trang|ý|cách|bước|ví dụ|vi du"
     r"|paragraphs?|passages?|lines?|sections?|parts?|pages?|steps?|options?|examples?)"
