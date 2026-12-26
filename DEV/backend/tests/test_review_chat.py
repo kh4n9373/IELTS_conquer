@@ -357,6 +357,7 @@ def test_the_provider_gets_the_question_its_passage_and_nothing_about_the_studen
         "side with the teacher",
         "Never state",
         "sometimes one too many",
+        "`left_out`",
     ):
         assert rule in system
 

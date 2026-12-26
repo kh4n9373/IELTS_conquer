@@ -21,6 +21,12 @@ _NOUN = (
     r"|questions?|paragraphs?|passages?|lines?|mistakes?|errors?|minutes?|words?|examples?|reasons?"
     r"|things?|ways?|steps?|tips?|options?)\b"
 )
+# "14-16", "14 tới 16", "câu 14 đến câu 16". Not a date, a time or "2-3 ví dụ".
+_RANGE = re.compile(
+    r"(?<![\w.,:/-])(c[âa]u |questions? |q)?(\d{1,4})\s*(?:[-–—~→]|->|(?:đến|den|tới|toi|to|through)\s)"
+    rf"\s*(?:c[âa]u |questions? |q)?(\d{{1,4}})(?![\d:/-]|[.,]\d|\s+{_NOUN})"
+)
+_STARTS_WITH_LIST = re.compile(r"\s*\d+\s*(?:,|&|và|va|với|voi|and)\s*\d")
 _COUNT = re.compile(rf"(?<![\w.,])\d+(?:\s*[-–]\s*\d+)?(?=\s+{_NOUN})")
 # Only of the AI: "is 5 wrong?" asks about question 5.
 _RIGHT_OR_WRONG = re.compile(r"(?<![\w.,])\d+(?=\s+(?:correct|wrong)\b)")
@@ -35,10 +41,42 @@ _SHARE = re.compile(
 _BARE = re.compile(r"(?<!\d)(?<!\d\.)\d{1,4}(?!\d|\.\d)")
 
 _BAND = re.compile(r"(?<![^\W\d_])bands?(?![^\W\d_])")
+_IELTS = re.compile(r"(?<!\w)ielts(?!\w)")
 _BAND_THEN_NUMBER = re.compile(r"(?<![^\W\d_])bands?[\s:]*\d(?!\d)")
 _ONE_DIGIT = r"(?<![\w.,])\d"
 _MAYBE_BAND = re.compile(rf"{_ONE_DIGIT}(?:[.,]\d{{1,2}})?(?![\d%]|[.,]\d|(?:st|nd|rd|th)\b)")
 _DECIMAL = re.compile(rf"{_ONE_DIGIT}[.,]\d{{1,2}}(?![\d%]|[.,]\d)")
+# In a reply that refuses to give a band, or tells how to raise it, 0 to 3 count something ("2 bài"), and so
+# does a number a day. 4 to 9 stay a band: "không nêu band … 6 hoàn toàn khả thi" gives one all the same.
+_REFUSAL_OR_ADVICE = re.compile(
+    r"(?<!\w)(?:không|ko|chưa|đừng|no|not|cannot|sorry|unable|nâng|tăng|lên|cải thiện"
+    r"|improve|raise|increase|boost|higher|better)(?!\w)|n['’]t\b"
+)
+_ESTIMATE = (
+    r"(?<!\w)(?:khoảng|tầm|cỡ|chừng|mức|được|đạt|là|band|ielts|around|about|roughly|maybe|a|is)[\s:~]+"
+)
+_A_DAY = re.compile(
+    r"(?<![\w.,])\d(?=(?: [^\W\d]+){1,2} (?:(?:mỗi|một|1) (?:ngày|tuần)|(?:a|per|every|each) (?:day|week)))"
+)
+_SMALL = re.compile(r"(?<![\w.,])(?<!~)[0-3](?![\w%]|[.,]\d)")
+_SMALL_ESTIMATE = re.compile(rf"{_ESTIMATE}[0-3](?=\s*(?:[.,;:!?)]|$))", re.MULTILINE)
+_ANSWER = re.compile(
+    r"(?<!\w)(?:đáp án|answer)(?: (?:đúng|của|cho|to|for))*(?:\s+#)?\s+(?:là|is) \d(?![.,]?\d)"
+)
+_WHOLE_SCALE = re.compile(r"(?<![\w.,])[01]\s*(?:-|–|đến|tới|to)\s*9(?![.,]?\d)")
+
+_WORDS = {
+    "sáu": 6, "bảy": 7, "bẩy": 7, "tám": 8, "chín": 9, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9,
+    "bốn": 4, "four": 4, "năm": 5,
+}  # fmt: skip
+_WORD = re.compile(r"(?<!\w)(?:sáu|bảy|bẩy|tám|chín|five|six|seven|eight|nine)(?!\w)")
+# "năm" is also "year", and IELTS has four skills: these are a band only here.
+_UNSURE_WORD = re.compile(rf"({_ESTIMATE})(năm|bốn|four)(?!\w|\s+(?:nay|ngoái|sau|trước|\d))")
+_HALF = re.compile(
+    r"(?<![\w.,])(?<!một )(?<!hai )(?<!ba )(\d|năm|bốn|four)\s+"
+    r"(?:rưỡi|and a half|(?:chấm|phẩy|point)\s+(?:năm|rưỡi|5))(?!\w)"
+)
+
 _LIST_MARKER = re.compile(r"^[ \t]*\d+[.)]\s", re.MULTILINE)
 _SENTENCE_END = re.compile(r"(?<=[.!?…])\s+|\n+")
 
@@ -54,28 +92,56 @@ def _unexplained(text: str) -> str:
     return text
 
 
+def _every_number(match: re.Match[str]) -> str:
+    first, last = int(match[2]), int(match[3])
+    if first >= last:
+        return match[0]
+    return (match[1] or "") + ", ".join(map(str, range(first, min(last, first + 40) + 1)))  # a test has 40
+
+
 def question_numbers(text: str) -> tuple[list[int], list[int]]:
     """Numbers called a question ("câu 3", "Q3"), and those that stand alone and may be one ("3?")."""
-    text = _lower(text)
+    text = _RANGE.sub(_every_number, _lower(text))
     named = [int(n) for m in _QUESTION.finditer(text) for n in re.findall(r"\d+", m[1])]
     return named, [int(n) for n in _BARE.findall(_unexplained(text))]
 
 
-def gives_band(text: str) -> bool:
-    """Whether a text that says "band" also gives one.
+def starts_with_numbers(text: str) -> bool:
+    """ "1, 2 và 5 sai": the numbers are what the message is about."""
+    return bool(_STARTS_WITH_LIST.match(_RANGE.sub(_every_number, _lower(text))))
 
-    A decimal counts anywhere, a single digit only in the sentence with "band" and the ones next to it.
+
+def _digits(text: str) -> str:
+    """ "sáu rưỡi" and "six point five" as "6.5"."""
+    text = _WORD.sub(lambda m: str(_WORDS[m[0]]), text)
+    text = _HALF.sub(lambda m: f"{_WORDS.get(m[1], m[1])}.5", text)
+    return _UNSURE_WORD.sub(lambda m: f"{m[1]}{_WORDS[m[2]]}", text)
+
+
+def gives_band(text: str) -> bool:
+    """Whether a text that says "band" or "IELTS" also gives a band.
+
+    With "band", a decimal counts anywhere, and a single digit in the sentence with the word and the ones
+    next to it. With only "IELTS", both count in that sentence alone.
     """
     text = _LIST_MARKER.sub("", _lower(text))
-    if not _BAND.search(text):
+    word = _BAND if _BAND.search(text) else _IELTS
+    if not word.search(text):
         return False
+    text = _digits(text)
     if _BAND_THEN_NUMBER.search(text):
         return True
-    text = _RIGHT_OR_WRONG.sub(" # ", _unexplained(text))
-    if _DECIMAL.search(text):
+    text = _unexplained(text)
+    for pattern in (_ANSWER, _WHOLE_SCALE, _RIGHT_OR_WRONG):
+        text = pattern.sub(" # ", text)
+    if word is _BAND and _DECIMAL.search(text):
         return True
     sentences = [s for s in _SENTENCE_END.split(text) if s.strip()]
+    if word is _IELTS or all(_REFUSAL_OR_ADVICE.search(s) for s in sentences if word.search(s)):
+        sentences = [s if _SMALL_ESTIMATE.search(s) else _SMALL.sub(" # ", s) for s in sentences]
+        sentences = [_A_DAY.sub(" # ", s) for s in sentences]
+    near = 1 if word is _BAND else 0
     return any(
-        _BAND.search(s) and _MAYBE_BAND.search("\n".join(sentences[max(0, n - 1) : n + 2]))
+        word.search(s) and _MAYBE_BAND.search("\n".join(sentences[max(0, n - near) : n + near + 1]))
         for n, s in enumerate(sentences)
     )
