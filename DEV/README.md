@@ -94,11 +94,21 @@ In development, password and activation links are printed in the API log. Set `A
 
 ## Cổng AI
 
-CEO chấm Lời giải thích của cả Đề pilot trước khi bật Hỏi AI cho học viên (mục 7 của [BA/MVP_PLAN.md](../BA/MVP_PLAN.md)). Làm theo thứ tự:
+CEO chấm Lời giải thích của cả Đề pilot trước khi bật Hỏi AI cho học viên (mục 7 của [BA/MVP_PLAN.md](../BA/MVP_PLAN.md)). Làm theo thứ tự. Mọi lệnh chép vào Terminal đang mở ở thư mục `DEV/`, máy đã cài theo mục [Run locally](#run-locally).
+
+> **Đọc trước bước 2: học viên không phải chờ CEO chấm.** Học viên được giao Đề đọc được Lời giải thích trên trang Chi tiết ngay khi kết quả của họ được Công bố, dù CEO đã chấm hay chưa, Đạt hay chưa đạt. App chưa có chỗ tắt việc này. `AI_REVIEW_CHAT` chỉ bật hoặc tắt phần Hỏi AI. Muốn chấm trước khi có học viên thật đọc thì ở bước 2 chỉ giao cho một Lớp có tài khoản học viên thử.
 
 1. **CEO quyết định có gửi nội dung đề thật cho AI hay không.** Viết Lời giải thích là gửi bài đọc, câu hỏi và đáp án cho Groq hoặc Gemini. Các câu chưa có lời đáp nằm ở mục "When data leaves the machine" và "Unconfirmed" của [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Chưa quyết thì dừng ở đây.
-2. Xuất bản Đề và giao cho một Lớp. Việc giao Đề xếp hàng viết Lời giải thích.
-3. Chạy `npa-worker` để AI viết. Bước này tốn tiền.
+2. Xuất bản Đề và giao cho một Lớp có ít nhất một học viên. Việc giao Đề xếp hàng viết Lời giải thích. Trước khi xuất bản, xem câu nào chưa có nội dung chữ: xuất bản rồi thì không sửa câu hỏi được nữa.
+3. Chạy worker để AI viết. **Bước này tốn tiền**, và worker cũng gửi đi mọi file đề đang chờ đọc chữ. Trong `.env` phải có đủ các giá trị `S3_*`, `BAIDU_OCR_ACCESS_TOKEN` và `GEMINI_API_KEY`, thiếu thì worker dừng ngay và in tên giá trị còn thiếu.
+
+   ```bash
+   set -a; source .env; set +a
+   docker compose --env-file .env --profile storage up -d
+   (cd backend && uv run npa-worker)
+   ```
+
+   Worker chạy mãi và không báo khi viết xong. Để nó chạy, mở một Terminal khác ở `DEV/` để làm bước 4: số câu "chưa có" giảm dần, chạy lại lệnh ở bước 4 để xem số mới. Dừng worker bằng Ctrl+C.
 4. Tạo trang chấm. Mã Đề là phần sau `/tests/` trên thanh địa chỉ khi mở Đề. Lệnh chỉ đọc dữ liệu, không gọi AI.
 
    ```bash
@@ -107,16 +117,33 @@ CEO chấm Lời giải thích của cả Đề pilot trước khi bật Hỏi A
    ```
 
 5. Mở file mà lệnh in ra bằng trình duyệt, đọc và chấm từng câu. Trang tự báo Đạt, hoặc còn thiếu điều kiện nào.
-6. Bấm **Chép kết quả** rồi dán vào issue. Kết quả chỉ có số lượng và số câu.
+6. Bấm **Chép kết quả** rồi dán vào issue. Kết quả chỉ có mã Đề, số lượng và số câu, không có tên Đề.
 7. **Đạt rồi vẫn phải đo Groq trước** (issue #196).
-8. Chỉ sau đó mới đặt `AI_REVIEW_CHAT=1` trong `.env`, nạp lại `.env` và khởi động lại API.
+8. Chỉ sau đó mới sửa dòng `AI_REVIEW_CHAT=` trong `.env` thành `AI_REVIEW_CHAT=1`. Bấm Ctrl+C ở Terminal đang chạy API, rồi cũng ở đó nạp lại `.env` và chạy lại API:
+
+   ```bash
+   set -a; source .env; set +a
+   (cd backend && RELOAD=1 uv run npa-api)
+   ```
+
+### Khi trang báo "Chưa đạt"
+
+Giữ `AI_REVIEW_CHAT` trống, tức là chưa mở Hỏi AI. **App chưa có cách sửa, ẩn hay bắt AI viết lại một Lời giải thích đã lưu** (issue #204). Tùy lý do trang nêu:
+
+- **Chưa chấm:** chấm nốt.
+- **Chưa có Lời giải thích:** xem "Câu chưa có" ở dưới.
+- **Mâu thuẫn, vì đáp án đã duyệt sai:** mở Đề, vào bước "Duyệt đáp án", bấm **Sửa đáp án**. AI viết lại Lời giải thích của câu đó khi worker chạy. Các bài đã nộp được chấm lại, học viên đã có kết quả thấy điểm mới ngay. Đáp án đang đúng thì không đổi.
+- **Lời giải thích sai, mâu thuẫn hoặc trích dẫn không có trong đề, còn đáp án đúng:** hiện chưa xử lý được trong app. Giao thêm Đề hay chạy lại worker cũng không viết lại câu này. Dán kết quả vào issue và chờ có chức năng sửa.
+- **Học viên thật đang được giao Đề đó:** nếu chưa ai bắt đầu làm thì bấm **Hủy bài giao** được. Đã có người bắt đầu thì không hủy được, và họ đọc được cả Lời giải thích sai khi kết quả được Công bố.
 
 Cần biết:
 
 - **Bài chấm chỉ nằm trong trình duyệt đã dùng, trên máy đó.** Đổi trình duyệt hoặc xóa dữ liệu trình duyệt là mất. Kết quả đã chép là bản lưu duy nhất ở nơi khác.
 - File có đề và đáp án, nằm trong `DEV/exam/ai-gate/` mà git bỏ qua. Không gửi file này cho ai.
-- Câu "chưa có": AI chưa viết, đáp án đã sửa sau khi viết, hoặc bản AI viết có trích dẫn sai nên không được lưu. Để viết lại, khi worker đang chạy, mở trang Chi tiết của một bài đã có kết quả (tối đa một lần mỗi giờ) hoặc giao Đề thêm một lần. Sau đó chạy lại lệnh ở bước 4.
-- Chạy lại lệnh thì phần chấm cũ còn nguyên, trừ câu có nội dung, đáp án hoặc Lời giải thích đã đổi.
+- **Câu "chưa có" vì không có nội dung chữ:** trang ghi "Câu này chưa có nội dung chữ trong hệ thống". AI bỏ qua câu này, nên làm lại bao nhiêu lần vẫn "chưa có" và trang không thể báo Đạt cho tới khi câu có chữ. Đề còn là bản nháp thì điền ở bước "Câu hỏi". Đề đã xuất bản thì câu hỏi bị khóa, phải tạo Đề mới có đủ chữ.
+- **Câu "chưa có" vì lý do khác:** AI chưa viết, đáp án đã sửa sau khi viết, hoặc bản AI viết có trích dẫn sai nên không được lưu. Để viết lại, khi worker đang chạy, mở trang Chi tiết của một bài đã có kết quả (tối đa một lần mỗi giờ) hoặc giao Đề thêm một lần. Sau đó chạy lại lệnh ở bước 4.
+- Chạy lại lệnh thì phần chấm cũ còn nguyên, trừ câu có nội dung, bài đọc, đáp án hoặc Lời giải thích đã đổi.
+- Đề có ít hơn 40 câu, hoặc ít hơn 4 câu có đáp án Not Given, thì trang và kết quả ghi thêm một dòng cảnh báo. Cảnh báo không chặn Đạt.
 
 ## Test
 

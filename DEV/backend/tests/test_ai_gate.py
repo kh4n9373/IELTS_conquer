@@ -17,6 +17,7 @@ from test_manual_tests import create
 from conftest import Harness
 from npa_api import cli
 from npa_api.shared.infrastructure.db import Conn
+from npa_api.testing import create_test_db
 
 BODY = "Bees build hexagonal\ncells from wax. They dance to share news."
 QUESTIONS = [
@@ -156,6 +157,59 @@ def test_a_grade_is_dropped_only_when_its_question_changed(
     assert [a == b for a, b in zip(second, third, strict=True)] == [False, True, True]
 
 
+def test_a_grade_is_dropped_when_only_the_question_the_key_or_the_passage_changed(
+    h: Harness, gate_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tid = three(h, "gate-10@test.local")
+    explain_all(h, tid)
+
+    def kept(before: list[str]) -> tuple[list[bool], list[str]]:
+        page = make(h, monkeypatch, gate_dir, tid)
+        assert None not in [q["explanation"] for q in page["questions"]]
+        now = [q["hash"] for q in page["questions"]]
+        return [a == b for a, b in zip(before, now, strict=True)], now
+
+    _, first = kept(["", "", ""])
+    h.owner_rows("update questions set prompt = 'Bees rest.' where test_id = %s and number = 1", (tid,))
+    same, second = kept(first)
+    assert same == [False, True, True]
+    # The AI writes the very same words again for the new key.
+    new_key(h, tid, {2: ["B"]})
+    h.owner_rows(
+        "update keys.question_explanations set accepted = '{B}' where test_id = %s and correct = 'WHY-TWO'",
+        (tid,),
+    )
+    same, third = kept(second)
+    assert same == [True, False, True]
+    # The student file is read after the test was published.
+    h.owner_rows("update sections set body = body || ' More.' where test_id = %s", (tid,))
+    assert kept(third)[0] == [False, False, False]
+
+
+def test_an_explanation_for_an_answer_that_was_removed_is_missing(
+    h: Harness, gate_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tid = three(h, "gate-11@test.local")
+    explain_all(h, tid)
+    new_key(h, tid, {3: ["wax"]})  # "the wax" no longer counts
+    page = make(h, monkeypatch, gate_dir, tid)
+    assert [q["explanation"] is None for q in page["questions"]] == [False, False, True]
+
+
+def test_an_explanation_for_an_empty_answer_is_missing(
+    h: Harness, gate_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tid = three(h, "gate-12@test.local")
+    explain_all(h, tid)
+    new_key(h, tid, {2: []})
+    h.owner_rows(
+        "update keys.question_explanations set accepted = '{}' where test_id = %s and correct = 'WHY-TWO'",
+        (tid,),
+    )
+    page = make(h, monkeypatch, gate_dir, tid)
+    assert [q["explanation"] is None for q in page["questions"]] == [False, True, False]
+
+
 def test_text_cannot_leave_the_data_block(
     h: Harness, gate_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -253,4 +307,42 @@ def test_a_database_that_does_not_answer(gate_dir: Path, monkeypatch: pytest.Mon
         with pytest.raises(SystemExit, match="Không kết nối được cơ sở dữ liệu") as err:
             run(monkeypatch, str(uuid4()))
         assert "SECRET" not in str(err.value.code)
+    assert not gate_dir.exists()
+
+
+def test_a_folder_that_cannot_be_written(h: Harness, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    tid = three(h, "gate-13@test.local")
+    blocked = tmp_path / "blocked"
+    blocked.write_text("a file, not a folder")
+    monkeypatch.setattr(cli, "AI_GATE_DIR", blocked)
+    with pytest.raises(SystemExit, match="Không ghi được file") as err:
+        run(monkeypatch, tid)
+    assert str(blocked) in str(err.value.code)
+
+
+@pytest.mark.parametrize(
+    "older",
+    [
+        "drop schema public cascade; create schema public",  # nothing was ever migrated
+        "alter table keys.question_explanations drop column accepted cascade",  # one migration behind
+    ],
+)
+def test_a_database_that_is_not_migrated(gate_dir: Path, monkeypatch: pytest.MonkeyPatch, older: str) -> None:
+    db = create_test_db()
+    try:
+        teacher = db.insert_user("t@test.local", "teacher")
+        with db.owner_pool.connection() as conn:
+            row = conn.execute(
+                "insert into tests (teacher_id, title, test_type, source_type, duration_minutes)"
+                " values (%s, 'T', 'course', 'self_authored', 60) returning id",
+                (teacher,),
+            ).fetchone()
+            assert row is not None
+            conn.execute(older.encode())
+        monkeypatch.setenv("DATABASE_OWNER_URL", db.url)
+        with pytest.raises(SystemExit, match="npa-migrate") as err:
+            run(monkeypatch, str(row["id"]))
+        assert isinstance(err.value.code, str)  # printed on stderr, exit code 1
+    finally:
+        db.destroy()
     assert not gate_dir.exists()

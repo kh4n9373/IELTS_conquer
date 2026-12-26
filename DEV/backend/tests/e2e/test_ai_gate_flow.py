@@ -32,6 +32,41 @@ def result(page: Page) -> str:
 
 
 @pytest.mark.e2e
+def test_a_test_as_large_as_the_pilot_gate_has_no_warning(
+    h: Harness, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def made(email: str, count: int, not_given: int) -> str:
+        numbers = range(1, count + 1)
+        questions = [{"number": n, "questionType": "tfng", "prompt": "Bees.", "options": []} for n in numbers]
+        key = [{"number": n, "answers": ["NOT GIVEN" if n <= not_given else "TRUE"]} for n in numbers]
+        return typed_test(h, email, questions, key)[1]
+
+    monkeypatch.setenv("DATABASE_OWNER_URL", h.db.url)
+    monkeypatch.setattr(cli, "AI_GATE_DIR", tmp_path)
+    with sync_playwright() as p:
+        browser = p.chromium.launch(channel="chrome", headless=True)
+        try:
+            page = browser.new_page()
+            for email, count, not_given, warnings in [
+                ("gate-40-4@test.local", 40, 4, []),
+                ("gate-39-4@test.local", 39, 4, ["chỉ có 39 câu"]),
+                ("gate-40-3@test.local", 40, 3, ["chỉ có 3 câu có đáp án Not Given"]),
+            ]:
+                tid = made(email, count, not_given)
+                monkeypatch.setattr("sys.argv", ["npa-ai-gate", tid])
+                cli.ai_gate_command()
+                page.goto((tmp_path / f"{tid}.html").as_uri())
+                expect(page.get_by_role("article")).to_have_count(count)
+                expect(page.locator("#warnings li")).to_have_count(len(warnings))
+                assert result(page).count("Cảnh báo") == len(warnings)
+                for text in warnings:
+                    expect(page.locator("#warnings")).to_contain_text(text)
+                    assert text in result(page)
+        finally:
+            browser.close()
+
+
+@pytest.mark.e2e
 def test_the_po_grades_a_test_offline(h: Harness, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _, tid, _ = typed_test(h, "gate-e2e@test.local", QUESTIONS, KEY, body="Bees build cells from wax.")
     explain(h, tid, 1, f"WHY-ONE {HTML}", {"true": "NO-TRUE"})
@@ -89,6 +124,51 @@ def grade(browser: Browser, h: Harness, tid: str, url: str) -> None:
     expect(verdict).to_have_text("Đạt")
     expect(card(page, 3).get_by_role("radio", name="Sai nhẹ")).to_be_checked()
 
+    # The test is smaller than the pilot gate asks for: a warning, not a condition.
+    expect(page.locator("#warnings")).to_contain_text("ít hơn 40 câu")
+    expect(page.locator("#warnings")).to_contain_text("ít hơn 4 câu")
+
+    # A level that the page never writes is no grade, whatever the hash.
+    slot = f"npa-ai-gate:{tid}:3"
+    saved = page.evaluate("(slot) => localStorage.getItem(slot)", slot)
+    for level in ("bogus", 1, True, ["minor"], "toString", "constructor"):
+        page.evaluate(
+            """([slot, saved, level]) =>
+                 localStorage.setItem(slot, JSON.stringify({ ...JSON.parse(saved), level }))""",
+            [slot, saved, level],
+        )
+        page.reload()
+        expect(verdict).to_have_text("Chưa đạt")
+        expect(page.locator("#conditions")).to_have_text("Chưa chấm (1 câu): 3")
+    page.evaluate("([slot, saved]) => localStorage.setItem(slot, saved)", [slot, saved])
+    page.reload()
+    expect(verdict).to_have_text("Đạt")
+
+    # A second open tab follows the first, and the first follows it back.
+    other = context.new_page()
+    other.on("pageerror", lambda e: errors.append(str(e)))
+    other.goto(url)
+    expect(other.locator("#verdict")).to_have_text("Đạt")
+    card(page, 2).get_by_text("Sai nghiêm trọng").click()
+    expect(other.locator("#verdict")).to_have_text("Chưa đạt")
+    expect(card(other, 2).get_by_role("radio", name="Sai nghiêm trọng")).to_be_checked()
+    assert "Cổng AI: CHƯA ĐẠT" in result(other)
+    card(other, 2).get_by_text("Đúng", exact=True).click()
+    card(other, 1).get_by_role("checkbox").check()
+    expect(page.locator("#conditions")).to_have_text("Mâu thuẫn với đáp án (1 câu): 1")
+    expect(card(page, 1).get_by_role("checkbox")).to_be_checked()
+    card(other, 1).get_by_role("checkbox").uncheck()
+    expect(verdict).to_have_text("Đạt")
+    kept = other.evaluate("JSON.stringify(localStorage)")
+    other.evaluate("localStorage.clear()")
+    expect(page.get_by_text("Đã chấm 0/3 câu")).to_be_visible()
+    expect(page.locator("input:checked")).to_have_count(0)
+    other.evaluate(
+        "(kept) => Object.entries(JSON.parse(kept)).forEach((e) => localStorage.setItem(...e))", kept
+    )
+    expect(verdict).to_have_text("Đạt")
+    other.close()
+
     # The copied result: counts and question numbers. The test must not touch the real clipboard.
     page.evaluate(
         """addEventListener('copy', (e) => {
@@ -103,7 +183,10 @@ def grade(browser: Browser, h: Harness, tid: str, url: str) -> None:
         page.evaluate("window.copiedText")
         == result(page)
         == (
-            "Cổng AI: ĐẠT\nĐã chấm 3/3 câu\nCâu có đáp án Not Given: đã chấm 1/1\n"
+            f"Cổng AI: ĐẠT\nĐề: {tid}\n"
+            "Cảnh báo: Đề chỉ có 3 câu, ít hơn 40 câu của cổng pilot\n"
+            "Cảnh báo: Đề chỉ có 1 câu có đáp án Not Given, ít hơn 4 câu\n"
+            "Đã chấm 3/3 câu\nCâu có đáp án Not Given: đã chấm 1/1\n"
             "Đúng: 2\nSai nhẹ: 1 (câu 3)\n"
             "Có trích dẫn không có trong đề: 0\nSai nghiêm trọng: 0\nMâu thuẫn với đáp án: 0\nChưa chấm: 0\n"
             "Chưa có Lời giải thích: 0"

@@ -49,9 +49,16 @@ class GateTest:
 
 
 def _hash(q: GateQuestion) -> str:
-    """Changes with the question, its answers or its explanation, so that an old grade no longer counts."""
+    """Changes with all that the PO reads to grade it, so that an old grade no longer counts."""
     i, e = q.item, q.explanation
-    data = [i.question_type, i.prompt, i.options, sorted(set(i.accepted)), e and [e.correct, e.options]]
+    data = [
+        i.question_type,
+        i.passage,
+        i.prompt,
+        i.options,
+        sorted(set(i.accepted)),
+        e and [e.correct, e.options],
+    ]
     return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
 
 
@@ -175,11 +182,12 @@ _PAGE = r"""<!DOCTYPE html>
     <p class="muted" id="notgiven"></p>
     <p id="verdict" role="status"></p>
     <ul id="conditions"></ul>
+    <ul class="bad" id="warnings"></ul>
     <p class="bad" id="unsaved" role="alert"></p>
     <button type="button" id="copy">Chép kết quả</button>
     <p class="muted" id="copied" role="status"></p>
     <textarea id="result" readonly aria-label="Kết quả để dán vào issue"></textarea>
-    <p class="muted">Chỉ có số lượng và số câu, không có nội dung đề.</p>
+    <p class="muted">Chỉ có mã Đề, số lượng và số câu, không có nội dung đề.</p>
   </aside>
 </div>
 <script type="application/json" id="data">__DATA__</script>
@@ -190,6 +198,14 @@ const data = JSON.parse($('data').textContent);
 const LEVELS = { right: 'Đúng', minor: 'Sai nhẹ', serious: 'Sai nghiêm trọng' };
 const slot = (q) => 'npa-ai-gate:' + data.testId + ':' + q.number;
 const grades = new Map();
+const inputs = [];
+// The size that BA/MVP_PLAN.md, section 7, asks of the pilot. It does not decide "Đạt".
+const notGivenAll = data.questions.filter((q) => q.notGiven).length;
+const warnings = [];
+if (data.questions.length < 40)
+  warnings.push('Cảnh báo: Đề chỉ có ' + data.questions.length + ' câu, ít hơn 40 câu của cổng pilot');
+if (notGivenAll < 4)
+  warnings.push('Cảnh báo: Đề chỉ có ' + notGivenAll + ' câu có đáp án Not Given, ít hơn 4 câu');
 
 function add(parent, tag, className, text) {
   const node = document.createElement(tag);
@@ -201,8 +217,10 @@ function add(parent, tag, className, text) {
 function load(q) {
   let grade = null;
   try { grade = JSON.parse(localStorage.getItem(slot(q))); } catch { /* nothing saved that can be read */ }
-  // Another hash: the question, its answers or its explanation changed after it was graded.
-  return grade && grade.hash === q.hash ? grade : { hash: q.hash, level: null, clash: false };
+  // Another hash: the question, its passage, its answers or its explanation changed after it was graded.
+  if (!grade || grade.hash !== q.hash) return { hash: q.hash, level: null, clash: false };
+  const level = Object.keys(LEVELS).includes(grade.level) ? grade.level : null;
+  return { hash: q.hash, level, clash: Boolean(grade.clash) };
 }
 
 function save(q, change) {
@@ -217,10 +235,11 @@ function save(q, change) {
   update();
 }
 
-function pick(parent, q, type, text, checked, change) {
+function pick(parent, q, type, text, isOn, change) {
   const label = add(parent, 'label', type === 'checkbox' ? 'clash' : '');
   const input = add(label, 'input');
-  Object.assign(input, { type, name: type + q.number, checked, autocomplete: 'off' });
+  Object.assign(input, { type, name: type + q.number, checked: isOn(grades.get(q)), autocomplete: 'off' });
+  inputs.push({ q, input, isOn });
   input.addEventListener('change', () => save(q, change(input)));
   add(label, 'span', '', text);
 }
@@ -273,10 +292,9 @@ function show(q) {
   if (q.explanation === null) return;
   const form = add(card, 'fieldset');
   add(form, 'legend', '', 'Chấm câu ' + q.number);
-  const grade = grades.get(q);
   for (const [level, text] of Object.entries(LEVELS))
-    pick(form, q, 'radio', text, grade.level === level, () => ({ level }));
-  pick(form, q, 'checkbox', 'Mâu thuẫn với đáp án', grade.clash, (input) => ({ clash: input.checked }));
+    pick(form, q, 'radio', text, (g) => g.level === level, () => ({ level }));
+  pick(form, q, 'checkbox', 'Mâu thuẫn với đáp án', (g) => g.clash, (input) => ({ clash: input.checked }));
 }
 
 function update() {
@@ -294,7 +312,7 @@ function update() {
   const passed = unmet.every(([, found]) => !found.length);
   const count = 'Đã chấm ' + graded.length + '/' + all.length + ' câu';
   const notGiven = 'Câu có đáp án Not Given: đã chấm ' + graded.filter((q) => q.notGiven).length + '/'
-    + all.filter((q) => q.notGiven).length;
+    + notGivenAll;
 
   $('count').textContent = count;
   $('bar').max = all.length;
@@ -315,7 +333,8 @@ function update() {
 
   const line = (name, found) =>
     name + ': ' + found.length + (found.length ? ' (câu ' + found.map((q) => q.number).join(', ') + ')' : '');
-  $('result').value = ['Cổng AI: ' + (passed ? 'ĐẠT' : 'CHƯA ĐẠT'), count, notGiven,
+  $('result').value = ['Cổng AI: ' + (passed ? 'ĐẠT' : 'CHƯA ĐẠT'), 'Đề: ' + data.testId,
+    ...warnings, count, notGiven,
     'Đúng: ' + level('right').length, line('Sai nhẹ', level('minor')),
     ...unmet.slice().reverse().map(([name, found]) => line(name, found))].join('\n');
   $('copied').textContent = '';
@@ -324,7 +343,14 @@ function update() {
 $('title').textContent = data.title;
 for (const q of data.questions) grades.set(q, load(q));
 data.questions.forEach(show);
+for (const text of warnings) add($('warnings'), 'li', '', text);
 update();
+// The same file open in another tab was graded there. No key: all of it was cleared.
+addEventListener('storage', (event) => {
+  for (const q of data.questions) if (event.key === null || event.key === slot(q)) grades.set(q, load(q));
+  for (const { q, input, isOn } of inputs) input.checked = isOn(grades.get(q));
+  update();
+});
 $('copy').addEventListener('click', () => {
   // Works in a file opened from the disk in every browser, unlike navigator.clipboard.
   $('result').select();

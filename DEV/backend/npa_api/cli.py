@@ -62,7 +62,10 @@ def ai_gate_command() -> None:
     with conn:
         conn.read_only = True
         conn.isolation_level = psycopg.IsolationLevel.REPEATABLE_READ
-        test = read_test(conn, test_id)
+        try:
+            test = read_test(conn, test_id)
+        except (psycopg.errors.UndefinedTable, psycopg.errors.UndefinedColumn):
+            sys.exit("Cơ sở dữ liệu chưa được cập nhật. Chạy npa-migrate rồi chạy lại lệnh này.")
     if test is None:
         sys.exit("Không có Đề nào mang mã này.")
     if not test.approved:
@@ -70,11 +73,14 @@ def ai_gate_command() -> None:
     if not test.questions:
         sys.exit("Đề này không có câu nào.")
     data = gate_data(test_id, test)
-    AI_GATE_DIR.mkdir(parents=True, exist_ok=True)
     path = AI_GATE_DIR / f"{test_id}.html"
-    path.touch(mode=0o600)
-    path.chmod(0o600)  # also when the file was there before
-    path.write_text(render(data), encoding="utf-8")
+    try:
+        AI_GATE_DIR.mkdir(parents=True, exist_ok=True)
+        path.touch(mode=0o600)
+        path.chmod(0o600)  # also when the file was there before
+        path.write_text(render(data), encoding="utf-8")
+    except OSError:
+        sys.exit(f"Không ghi được file {path}. Kiểm tra quyền ghi của thư mục và dung lượng ổ đĩa.")
     questions = data["questions"]
     explained = sum(q["explanation"] is not None for q in questions)
     false = sum(any(not quote["real"] for quote in q["quotes"]) for q in questions)
