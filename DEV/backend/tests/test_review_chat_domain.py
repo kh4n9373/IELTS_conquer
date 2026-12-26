@@ -214,7 +214,9 @@ def test_a_false_quote_goes_back_with_the_words_that_are_not_in_the_exam() -> No
 
 def test_a_band_goes_back_with_the_order_to_leave_the_number_out() -> None:
     [*_, last] = ask_again([], "Em được band 7.", "band", [])
-    assert "band" in last["content"] and "without the number" in last["content"]
+    assert "without the number of any band" in last["content"]
+    # Without this, "chưa đạt band 6.0" came back as "chưa đạt mục tiêu của bạn" (#190).
+    assert "whether the student would reach one" in last["content"]
     assert "7" not in last["content"]
 
 

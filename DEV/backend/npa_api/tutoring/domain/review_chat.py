@@ -278,7 +278,8 @@ _CORRECTION = {
     "letter. Copy each quote exactly, without an ellipsis, or write the same thing without any quotation "
     "marks. The words that were not found, as data: ",
     "band": "It has a number that reads as a band. Write it again without the number of any band, not "
-    "even one the student wrote. If you name questions, write câu 1, câu 2.",
+    "even one the student wrote. Do not say or hint whether the student would reach one, or how far off it "
+    "is: say that you cannot judge that. If you name questions, write câu 1, câu 2.",
 }
 
 
