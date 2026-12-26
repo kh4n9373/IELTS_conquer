@@ -181,7 +181,7 @@ function ChatbotProject({ projectId }: { projectId?: string }) {
 
         <section id="cb-pane-chat" className={`cb-chat${on('chat')}`} aria-labelledby="cb-chat-title">
           <div className="cb-pane-head"><h2 id="cb-chat-title">{session?.title}</h2><span className="tag tag-live">AI</span></div>
-          {consents.isError ? (
+          {consents.isLoadingError ? (
             <p className="cb-state" role="status">{t.chatbot.aiDown}</p>
           ) : consents.data && !aiOn ? (
             <div className="cb-state" role="status">
