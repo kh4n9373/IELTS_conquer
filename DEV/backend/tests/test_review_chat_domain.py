@@ -10,6 +10,7 @@ import pytest
 
 from npa_api.shared.domain.errors import DomainError
 from npa_api.tutoring.domain.chat import Message
+from npa_api.tutoring.domain.numbers import question_numbers
 from npa_api.tutoring.domain.review_chat import (
     MAX_PASSAGE,
     Withheld,
@@ -89,6 +90,7 @@ def test_a_name_is_hidden_however_the_student_typed_it_in_the_profile(name: str)
         ("em la an", "em la [...]"),
         ("My name is an", "My name is [...]"),
         ("an toàn là gì, an cư là gì", "an toàn là gì, an cư là gì"),
+        ("cái này xem là an toàn", "cái này xem là an toàn"),
         ("em là anh của bạn ấy, sao là an island", "em là anh của bạn ấy, sao là an island"),
     ],
 )
@@ -157,6 +159,25 @@ def test_the_ai_knows_which_questions_did_not_fit() -> None:
     assert ([q["number"] for q in long["questions"]], long["left_out"]) == ([2, 3, 4], [5, 6])
     assert data("1-5 sai hết")["left_out"] == [4, 5]
     assert "left_out" not in data("câu 2-4")
+
+
+@pytest.mark.parametrize(
+    ("text", "chosen", "left_out"),
+    [
+        ("em sai 14-16", [14, 15, 16], [3]),
+        ("em sai 14-18", [14, 15, 16], [17, 18, 3]),
+        ("giải thích 5, 6, 7 giúp em", [5, 6, 3], [7]),
+        ("em sai 5, 6, 7, 8", [5, 6, 3], [7, 8]),
+        ("năm 2, 5, 7 và 9 có gì", [2, 5, 3], [7, 9]),
+        ("1-9999", [1, 2, 3], list(range(4, 41))),
+    ],
+)
+def test_no_question_is_dropped_in_silence(text: str, chosen: list[int], left_out: list[int]) -> None:
+    assert focus(said("vì sao câu 3 sai?", "Vì…", text), range(1, 41)) == (chosen, left_out)
+
+
+def test_a_huge_range_stays_small() -> None:
+    assert len(question_numbers("1-9999")[1]) < 50
 
 
 def test_only_the_passages_asked_about_are_sent_and_long_ones_are_cut() -> None:

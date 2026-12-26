@@ -9,7 +9,7 @@ from typing import Any, Literal
 from ...shared.domain.errors import DomainError
 from ...shared.domain.text import EMAIL_RE
 from .chat import Message
-from .numbers import gives_band, question_numbers, starts_with_numbers
+from .numbers import gives_band, lists_numbers, question_numbers
 
 Row = dict[str, Any]
 MAX_FOCUS = 3
@@ -72,12 +72,10 @@ def focus(messages: list[Message], numbers: Collection[int]) -> tuple[list[int],
                 break
             alone += bare
     alone = list(dict.fromkeys(alone))
-    is_list = starts_with_numbers(messages[-1].text)
-    # "5, 6, 7" may fill every place. Otherwise one stays for the question asked about before.
-    room = MAX_FOCUS if is_list or not asked else MAX_FOCUS - 1
-    chosen = list(dict.fromkeys(alone[:room] + asked))[:MAX_FOCUS]
-    meant = alone if is_list and alone else asked
-    return chosen, [n for n in dict.fromkeys(meant) if n not in chosen]
+    # "5, 6, 7" or "14-16" may fill every place. Otherwise one stays for the question asked about before.
+    room = len(alone) if lists_numbers(messages[-1].text) else MAX_FOCUS - 1
+    found = list(dict.fromkeys(alone[:room] + asked + alone[room:]))
+    return found[:MAX_FOCUS], found[MAX_FOCUS:]
 
 
 _PHONE = re.compile(r"(?<!\d)(?:\+\d{1,3}|84|0)(?:[^\w\n:/,]{0,3}\d){8,11}(?!\d)")
@@ -85,8 +83,8 @@ _PHONE = re.compile(r"(?<!\d)(?:\+\d{1,3}|84|0)(?:[^\w\n:/,]{0,3}\d){8,11}(?!\d)
 
 # After these a given name is hidden in lowercase too. Elsewhere "an" is a word ("an toàn").
 _I_AM = (
-    r"(?<!\w)(?:(?:em|mình|minh|tớ|tôi|con|cháu|mk|mik) (?:(?:tên|ten) )?(?:là|la|tên|ten)"
-    r"|(?:tên|ten)(?: (?:em|mình|minh|tớ|tôi|con|cháu))?(?: (?:là|la))?|my name is)[\s:]+"
+    r"(?<!\w)(?:(?:em|mình|minh|tớ|tôi|con|cháu|mk|mik) (?:là|la)"
+    r"|(?:tên|ten)(?: (?:là|la))?|my name is)[\s:]+"
 )
 
 
@@ -225,8 +223,8 @@ def _claims(text: str, pattern: re.Pattern[str], plain_sources: list[str]) -> li
         words, original = _words(m[0]), _words(last)
         before = text[max(0, m.start() - 40) : m.start()]  # short, so that a long reply stays fast
         limit = _GLOSS_WORDS if _GLOSS.search(before) else 0
-        near = m.start() - end <= 40 and _LINK.fullmatch(text[end : m.start()])
-        if near and original and not _vietnamese(original) and _is_real(last, plain_sources):
+        near = _LINK.fullmatch(text[end : m.start()])
+        if near and not _vietnamese(original) and _is_real(last, plain_sources):
             limit = max(_GLOSS_WORDS, 3 * len(original))
         if len(words) >= QUOTE_WORDS and not (_vietnamese(words) and len(words) <= limit):
             found.append(m[0])
