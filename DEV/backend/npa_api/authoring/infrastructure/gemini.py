@@ -11,7 +11,7 @@ import httpx
 from pydantic import ValidationError
 
 from ...shared.domain.question_types import QUESTION_TYPES
-from ...shared.infrastructure.gemini import DEFAULT_MODEL, URL
+from ...shared.infrastructure.gemini import DEFAULT_MODEL, URL, reply_text
 from ..application.structure import StructureBody
 from ..domain.ocr import OcrError, Rows
 
@@ -126,7 +126,7 @@ class GeminiParser:
         if reply.status_code != 200 or len(reply.content) > MAX_REPLY_BYTES:
             raise OcrError("parse_failed")
         try:
-            answer = reply.json()["candidates"][0]["content"]["parts"][0]["text"]
+            answer = reply_text(reply.json())
             body = StructureBody.model_validate(_tidy(json.loads(answer)), strict=False)
         except (KeyError, IndexError, TypeError, ValueError, ValidationError):
             raise OcrError("parse_failed") from None

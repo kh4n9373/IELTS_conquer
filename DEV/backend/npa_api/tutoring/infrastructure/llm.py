@@ -14,6 +14,7 @@ import httpx
 
 from ...shared.infrastructure.gemini import DEFAULT_MODEL as GEMINI_MODEL
 from ...shared.infrastructure.gemini import URL as GEMINI_URL
+from ...shared.infrastructure.gemini import reply_text
 from ..application.ports import Chat, Llm, LlmError
 
 log = logging.getLogger("npa.explain")
@@ -85,7 +86,7 @@ def gemini(api_key: str, client: httpx.Client, model: str = GEMINI_MODEL) -> Llm
         # The key travels in a header, so it never appears in a logged URL.
         data = _post(client, GEMINI_URL.format(model=model), {"x-goog-api-key": api_key}, body, 120)
         try:
-            text = data["candidates"][0]["content"]["parts"][0]["text"]
+            text = reply_text(data)
         except (KeyError, IndexError, TypeError):
             raise LlmError("bad_reply") from None
         return _object(text)
@@ -129,7 +130,7 @@ def gemini_chat(api_key: str, client: httpx.Client, model: str = GEMINI_MODEL) -
         }
         data = _post(client, GEMINI_URL.format(model=model), {"x-goog-api-key": api_key}, body, CHAT_TIMEOUT)
         try:
-            return _text(data["candidates"][0]["content"]["parts"][0]["text"])
+            return _text(reply_text(data))
         except (KeyError, IndexError, TypeError):
             raise LlmError("bad_reply") from None
 
