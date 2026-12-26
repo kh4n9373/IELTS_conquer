@@ -18,7 +18,8 @@ export function ResultPage() {
   const result = useQuery({ queryKey: ['result', attemptId], queryFn: () => examApi.result(attemptId) });
 
   if (result.isPending) return <Loading />;
-  if (result.isError) {
+  // Only a first load can fail the page: a failed refetch must not take the conversation with it.
+  if (result.isLoadingError) {
     return (
       <>
         <PageHead title={t.result.title} />
@@ -327,7 +328,7 @@ function ReviewPanes({ data: { items, comments } }: { data: ResultReleased | Res
       )}
       <section className="pr-pane pr-agent" aria-labelledby="res-agent-h">
         <div className="pr-pane-head"><h2 id="res-agent-h">{t.result.agent}</h2><span className="tag tag-live">AI</span></div>
-        {config.isError || consents.isError ? (
+        {config.isLoadingError || consents.isLoadingError ? (
           <p className="muted">{t.result.aiDown}</p>
         ) : !config.data ? (
           <Loading />

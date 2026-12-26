@@ -383,6 +383,93 @@ def test_closed_without_consent_and_broken_show_no_input(c: Class) -> None:
     expect(box(page)).to_be_enabled()
 
 
+def reconnect(page: Page, url: str) -> None:
+    """The network drops and returns, so the page loads its data again. Waits for the answer from `url`."""
+    page.context.set_offline(True)
+    with page.expect_response(url):
+        page.context.set_offline(False)
+    page.wait_for_timeout(300)  # let the page show what it got
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize("url", ["**/api/chat/config", "**/api/consents", "**/api/attempts/*/result"])
+def test_a_failed_reload_after_reconnecting_keeps_the_conversation_and_the_draft(c: Class, url: str) -> None:
+    page, agent = c.student, c.open(c.released())
+    ask(page, WHY)
+    expect(agent.get_by_text("moss3", exact=True)).to_be_visible()
+    box(page).fill("đang gõ dở")
+    page.route(url, lambda r: r.fulfill(status=500, json={"error": "internal_error"}))
+    reconnect(page, url)
+    expect(box(page)).to_have_value("đang gõ dở")
+    expect(mine(page, WHY)).to_be_visible()
+    expect(agent.get_by_text("moss3", exact=True)).to_be_visible()
+    expect(page.get_by_text("Agent đang lỗi")).to_have_count(0)
+    page.unroute(url)
+    box(page).fill("mấy tin?")
+    box(page).press("Enter")
+    expect(agent.get_by_text("Đã nhận 3 tin.")).to_be_visible()
+
+
+@pytest.mark.e2e
+def test_a_reload_that_says_closed_or_no_consent_is_followed(c: Class) -> None:
+    page, attempt, config = c.student, c.released(), "**/api/chat/config"
+    agent = c.open(attempt)
+    expect(box(page)).to_be_visible()
+    c.consent(False)
+    reconnect(page, "**/api/consents")
+    expect(agent).to_contain_text("Bạn chưa đồng ý dùng AI")
+    expect(box(page)).to_have_count(0)
+    c.consent(True)
+    reconnect(page, "**/api/consents")
+    expect(box(page)).to_be_visible()
+    page.route(config, lambda r: r.fulfill(json={"reviewEnabled": False}))
+    reconnect(page, config)
+    expect(agent.get_by_text(CLOSED)).to_be_visible()
+    expect(box(page)).to_have_count(0)
+
+
+@pytest.mark.e2e
+def test_the_result_shows_the_error_when_its_first_load_fails(c: Class) -> None:
+    page, attempt, url = c.student, c.released(), "**/api/attempts/*/result"
+    page.route(url, lambda r: r.fulfill(status=500, json={"error": "internal_error"}))
+    c.open(attempt)
+    expect(page.get_by_role("alert")).to_be_visible()
+    expect(panel(page)).to_have_count(0)
+    page.unroute(url)
+    page.get_by_role("button", name="Thử lại").click()
+    expect(box(page)).to_be_visible()
+
+
+@pytest.mark.e2e
+def test_the_chatbot_keeps_its_box_when_a_reload_fails_but_not_when_the_first_load_does(c: Class) -> None:
+    page, url = c.student, "**/api/consents"
+    page.goto(f"{WEB_URL}/chatbot/writing-task-2")
+    draft = page.get_by_role("textbox")
+    draft.fill("đang gõ dở")
+    page.route(url, lambda r: r.fulfill(status=500, json={"error": "internal_error"}))
+    reconnect(page, url)
+    expect(draft).to_have_value("đang gõ dở")
+    expect(draft).to_be_enabled()
+    page.reload()
+    expect(page.get_by_text("Chatbot đang lỗi")).to_be_visible()
+    expect(draft).to_have_count(0)
+
+
+@pytest.mark.e2e
+def test_a_numbered_list_shows_numbers_and_its_items_have_no_bubble(c: Class) -> None:
+    page, agent = c.student, c.open(c.released())
+    steps = {"reply": "Các bước:\n1. Đọc câu hỏi\n2. Tìm từ khóa"}
+    page.route("**/api/attempts/*/chat", lambda r: r.fulfill(json=steps))
+    ask(page, WHY)
+    numbered = agent.locator("ol")
+    expect(numbered.locator("li")).to_have_text(["Đọc câu hỏi", "Tìm từ khóa"])
+    expect(numbered).to_have_css("list-style-type", "decimal")  # the global reset hides markers
+    for item in numbered.locator("li").all():
+        expect(item).to_have_css("display", "list-item")  # any other display drops the number
+        expect(item).to_have_css("border-left-width", "0px")
+        expect(item).to_have_css("background-color", "rgba(0, 0, 0, 0)")
+
+
 @pytest.mark.e2e
 def test_a_conversation_and_its_late_reply_stay_with_their_attempt(c: Class) -> None:
     first, second = c.released(), c.released()
