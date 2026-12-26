@@ -104,6 +104,7 @@ PUT /api/attempts/{id}/comments/{number}: teacher
 DELETE /api/attempts/{id}/comments/{number}: teacher
 PUT /api/attempts/{id}/causes/{number}: teacher
 DELETE /api/attempts/{id}/causes/{number}: teacher
+GET /api/chat/config: student
 POST /api/chat: student, 20 per user
 POST /api/attempts/{id}/chat: student, 10 per user
 """

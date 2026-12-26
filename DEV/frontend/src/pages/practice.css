@@ -20,7 +20,7 @@
 .pr-score { margin: 0; }
 .pr-agent { background: var(--paper-2); }
 .pr-msgs { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
-.pr-msgs li { display: grid; gap: 4px; padding: 10px 12px; background: var(--sheet); border-left: 3px solid var(--mark); }
+.pr-msgs > li { display: grid; gap: 4px; padding: 10px 12px; background: var(--sheet); border-left: 3px solid var(--mark); }
 .pr-who { font-size: 0.75rem; font-weight: 700; color: var(--muted); }
 .pr-agent-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .pr-agent-off { display: grid; gap: 12px; justify-items: start; }

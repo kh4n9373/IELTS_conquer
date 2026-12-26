@@ -170,6 +170,9 @@
 
 /* Screen 11: teacher comments and review agent, seamed panes shared with Practice. Two classes: practice.css loads later. */
 .pr-work.res-review { grid-template-columns: minmax(0, 1fr); }
+.res-review .pr-msgs > li { grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; }
+.res-review .cb-md ul { list-style: disc; }
+.res-review .cb-md ol { list-style: decimal; }
 .fb-list { display: grid; margin: 0; padding: 0; list-style: none; }
 .fb-list li + li { border-top: 1px solid var(--line); }
 .fb-list a { display: grid; grid-template-columns: 72px 88px minmax(0, 1fr) 20px; align-items: center; gap: 12px; min-height: 64px; padding: 12px 4px; text-decoration: none; }

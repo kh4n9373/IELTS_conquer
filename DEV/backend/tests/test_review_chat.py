@@ -203,6 +203,17 @@ def test_only_the_value_1_turns_it_on(
         assert client.app.state.review_chat.enabled is enabled  # type: ignore[attr-defined]
 
 
+@pytest.mark.parametrize(
+    ("setting", "provider", "enabled"),
+    [(True, True, True), (True, False, False), (False, True, False), (False, False, False)],
+)
+def test_the_page_is_told_the_chat_is_open_only_with_the_setting_and_a_provider(
+    h: Harness, one: tuple[StudentRef, str], setting: bool, provider: bool, enabled: bool
+) -> None:
+    use(h, Provider() if provider else None, enabled=setting)
+    assert answer(h.call(one[0].cookie, "GET", "/api/chat/config")) == (200, {"reviewEnabled": enabled})
+
+
 def test_every_refusal_in_order(h: Harness, w: World) -> None:
     """All of them apply at first. Each one is lifted in turn, and the next one shows."""
     fake = use(h, Provider(), enabled=False)

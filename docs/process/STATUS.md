@@ -9,7 +9,7 @@ Mốc lấy từ `BA/MVP_PLAN.md` mục 3. Cập nhật mỗi lần đóng Sprin
 | M2 | Upload PDF, cấu trúc, đáp án, quét, duyệt, publish | Xong | Trước quy trình |
 | M3 | Giao bài, phòng thi, chấm, kết quả (S1–S5, S11, S13, S14) | Xong | Trước quy trình |
 | M4 | Giáo viên chữa bài, nguyên nhân lỗi, thống kê (S6, S7, S12, S15) | Xong | Sprint 0: PR #9; Sprint 1: PR #82, #85, #91, #94 |
-| M5 | AI giải thích, hỏi đáp (cổng AI, S8–S10) | Một phần: có giải thích AI, trang Chi tiết và chat chung với LLM thật. Hỏi đáp trên trang Kết quả còn là mẫu; chưa có ghi nhận đã qua cổng AI | Trước quy trình; Sprint 0: PR #58, #64; Sprint 1: PR #75, #76, #78, #79 |
+| M5 | AI giải thích, hỏi đáp (cổng AI, S8–S10) | Một phần: có giải thích AI, trang Chi tiết và chat chung với LLM thật. Hỏi đáp trên trang Kết quả đã nối AI thật nhưng mặc định tắt; chưa có ghi nhận đã qua cổng AI | Trước quy trình; Sprint 0: PR #58, #64; Sprint 1: PR #75, #76, #78, #79 |
 | M6 | Chạy bài thi thật tiếp theo có AI | Chưa bắt đầu | |
 
 "Trước quy trình": làm trước Sprint 0, commit thẳng `main`, chưa qua Reviewer.

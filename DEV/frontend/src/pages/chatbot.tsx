@@ -1,10 +1,10 @@
 import { useQuery } from '@tanstack/react-query';
-import { createElement, Fragment, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router';
 import { api, ApiError, type Consents } from '../lib/api';
 import { clip } from '../lib/clip';
 import { useI18n } from '../lib/i18n';
-import { parseMarkdown, type Run } from '../lib/markdown';
+import { Markdown } from '../components/markdown';
 import { Icon, order, PageHead } from '../components/ui';
 import { MOCK_PROJECTS, type Cite, type Session, type SourceKind, type Turn } from '../mocks/student-chatbot';
 import './practice.css';
@@ -70,18 +70,6 @@ export function ChatbotProjectPage() {
   const projectId = useParams().projectId;
   // Remount per Project so picked/sessions never carry over between Projects.
   return <ChatbotProject key={projectId} projectId={projectId} />;
-}
-
-/** Bold, lists and line breaks from model output, rendered as React text (never as HTML). */
-function Markdown({ text }: { text: string }) {
-  const line = (l: Run[]) => l.map((r, i) => (r.bold ? <strong key={i}>{r.text}</strong> : r.text));
-  return (
-    <div className="cb-md">
-      {parseMarkdown(text).map((b, i) => b.type === 'p'
-        ? <p key={i}>{b.lines.map((l, j) => <Fragment key={j}>{j > 0 && <br />}{line(l)}</Fragment>)}</p>
-        : createElement(b.type, { key: i, start: b.start }, b.lines.map((l, j) => <li key={j}>{line(l)}</li>)))}
-    </div>
-  );
 }
 
 type Tab = 'sources' | 'chat' | 'cites';

@@ -78,6 +78,16 @@ docker compose --env-file .env --profile storage up -d
 (cd backend && uv run npa-worker)
 ```
 
+`AI_REVIEW_CHAT` lets students ask the AI about their own released result, on the Result page. It is off by default: the page then says that this part is not open yet. **Set it to `1` only after the AI gate is passed** (section 7 of [BA/MVP_PLAN.md](../BA/MVP_PLAN.md)). It also needs `GROQ_API_KEY` or `GEMINI_API_KEY`. The API reads these settings at start, so load `.env` again and restart it after a change.
+
+When it is on, each question a student asks sends this to Groq, or to Gemini when Groq is not set or fails:
+
+- the conversation on that page, at most 20 messages, with the student's name, emails and phone numbers masked (a given name typed in lowercase is not caught, issue #180);
+- the questions asked about (at most 3): text, options, approved answer, the student's answer, the teacher's comment and cause, the AI explanation;
+- the passages of those questions, and which questions of the attempt were right or wrong.
+
+Nothing of it is stored here. The student must have agreed to AI use and have no attempt in progress.
+
 In development, password and activation links are printed in the API log. Set `APP_ENV=production` to turn on secure cookies and trust forwarded headers from `FORWARDED_ALLOW_IPS`.
 
 ## Test
