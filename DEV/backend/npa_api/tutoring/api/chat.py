@@ -41,6 +41,12 @@ class ChatBody(Body):
         return [Message(m.role, m.text) for m in self.messages]
 
 
+@router.get("/api/chat/config")
+@access(("student",))
+def chat_config(answer: Annotated[AnswerReviewChat, Depends(get_review_use_case)]) -> dict[str, bool]:
+    return {"reviewEnabled": answer.available}
+
+
 @router.post("/api/chat")
 @access(("student",), limit=CHAT_LIMIT, per="user")
 def chat(

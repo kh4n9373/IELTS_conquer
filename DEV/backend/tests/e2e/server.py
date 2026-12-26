@@ -1,6 +1,7 @@
 """Test-only API: fresh database, one admin, and mail written to a file the test can read."""
 
 import hashlib
+import json
 import os
 import sys
 from datetime import UTC, datetime
@@ -15,6 +16,7 @@ from npa_api.app import build_app
 from npa_api.identity.application.ports import Mail
 from npa_api.identity.domain.passwords import hash_password
 from npa_api.testing import create_test_db
+from npa_api.tutoring.application.ports import LlmError
 
 sys.path.insert(0, str(Path(__file__).parents[1]))
 from fakes import MemoryFileStore  # noqa: E402
@@ -35,6 +37,27 @@ class BrowserFileStore(MemoryFileStore):
         return f"/api/e2e-files/{hashlib.sha256(key.encode()).hexdigest()}"
 
 
+def scripted_chat(system: str, messages: list[dict[str, str]]) -> str:
+    """Stands in for the AI: the last message picks the reply. No network and no key."""
+    block, separator, asked = messages[-1]["content"].rpartition("</exam_data>")
+    if "hết lượt" in asked:
+        raise LlmError("rate_limited")
+    if "hỏng" in asked:
+        raise LlmError("provider_error")
+    if "trích bịa" in asked:
+        return 'Bài đọc viết "the zorb queen sold every river".'
+    questions = json.loads(block.removeprefix("<exam_data>"))["questions"] if separator else []
+    if "mấy tin" in asked or not questions:
+        return f"Đã nhận {len(messages)} tin."
+    q = questions[0]
+    return (
+        f"Câu {q['number']}: đáp án là **{q['approved_answer'][0]}**.\n"
+        '- Bài đọc viết "Zorbs live in caves and eat moss".\n'
+        f"- Giáo viên: {q['teacher_comment'] or 'chưa nhận xét'}\n\n"
+        "<img src=x onerror=document.title=1> ![x](/api/e2e/loaded) [link](/api/e2e/loaded)"
+    )
+
+
 MAIL_FILE.write_text("", encoding="utf-8")
 db = create_test_db()
 try:
@@ -47,6 +70,8 @@ try:
         secure_cookies=False,
         rate_limit=False,
         store=store,
+        chat=scripted_chat,
+        review_chat=True,
     )
 
     @app.get("/api/e2e-files/{name}")

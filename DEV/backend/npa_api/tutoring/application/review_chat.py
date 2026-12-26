@@ -24,6 +24,10 @@ class AnswerReviewChat:
     read_review: ReadReview
     enabled: bool
 
+    @property
+    def available(self) -> bool:
+        return self.enabled and self.chat is not None
+
     def __call__(self, identity: Identity, attempt_id: UUID, messages: list[Message]) -> str:
         if not self.enabled:
             raise DomainError("review_chat_off")

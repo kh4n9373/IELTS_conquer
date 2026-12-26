@@ -1,11 +1,12 @@
 import { useQuery } from '@tanstack/react-query';
-import { useMemo, useState, type FormEvent } from 'react';
+import { useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link, useParams } from 'react-router';
+import { Markdown } from '../../components/markdown';
 import { ErrorAlert, Icon, Loading, PageHead } from '../../components/ui';
-import { api, type Consents } from '../../lib/api';
+import { api, ApiError, type Consents } from '../../lib/api';
+import { clip } from '../../lib/clip';
 import { examApi, type ResultPreview, type ResultReleased } from '../../lib/exam-api';
 import { useI18n } from '../../lib/i18n';
-import { cannedReview } from '../../mocks/student-result';
 import { useDateTime } from '../assignments/list';
 import '../../styles/result.css';
 import '../practice.css';
@@ -246,7 +247,7 @@ function Released({ data }: { data: ResultReleased | ResultPreview }) {
           </nav>
         )}
       </section>
-      {data.released && <ReviewPanes data={data} />}
+      {data.released && <ReviewPanes key={attemptId} data={data} />}
       <div className="res-actions">
         <Link className="button-link auto secondary" to="/assignments" viewTransition><Icon name="back" />{t.result.back}</Link>
         {data.released && (
@@ -257,20 +258,49 @@ function Released({ data }: { data: ResultReleased | ResultPreview }) {
   );
 }
 
+type Failure = 'examInProgress' | 'busy' | 'withheld' | 'aiClosed' | 'failed';
+const failureOf = (err: unknown): Failure => {
+  if (!(err instanceof ApiError)) return 'failed';
+  if (err.code === 'exam_in_progress') return 'examInProgress';
+  if (err.code === 'reply_withheld') return 'withheld';
+  if (err.code === 'review_chat_off' || err.code === 'chat_unavailable') return 'aiClosed';
+  return err.status === 429 ? 'busy' : 'failed';
+};
+
 /** Screen 11: teacher comments sit above the AI and win over it; the agent only exists on a released (submitted) result. */
 function ReviewPanes({ data: { items, comments } }: { data: ResultReleased | ResultPreview }) {
   const { t } = useI18n();
   const { attemptId = '' } = useParams();
-  const [msgs, setMsgs] = useState<{ me: string; ai: string }[]>([]);
+  // No `ai` and no `failed`: waiting for the reply.
+  const [turns, setTurns] = useState<{ me: string; ai?: string; failed?: Failure }[]>([]);
   const [draft, setDraft] = useState('');
+  const box = useRef<HTMLInputElement>(null);
+  const config = useQuery({ queryKey: ['chat-config'], queryFn: () => api.get<{ reviewEnabled: boolean }>('/api/chat/config') });
   const consents = useQuery({ queryKey: ['consents'], queryFn: () => api.get<Consents>('/api/consents') });
-  const aiOn = consents.data?.current.ai_processing;
-  const send = (e: FormEvent) => {
+  const pending = turns.some((m) => m.ai === undefined && !m.failed);
+  const send = async (e: FormEvent) => {
     e.preventDefault();
     const q = draft.trim();
-    if (!q) return;
-    setMsgs((m) => [...m, { me: q, ai: cannedReview(q, items, t.result.canned) }]);
+    if (!q || pending) return;
+    // The API takes at most 20 messages of 1000 characters; older turns are dropped.
+    const messages = turns
+      .flatMap((m) => (m.ai === undefined ? [] : [{ role: 'user', text: m.me }, { role: 'assistant', text: m.ai }]))
+      .concat({ role: 'user', text: q })
+      .slice(-20)
+      .map((m) => ({ ...m, text: clip(m.text, 1000) }));
+    const settle = (end: { ai: string } | { failed: Failure }) =>
+      setTurns((all) => all.map((m) => (m.ai === undefined && !m.failed ? { ...m, ...end } : m)));
+    // Sending a failed question again replaces it.
+    setTurns([...turns.filter((m) => !(m.failed && m.me === q)), { me: q }]);
     setDraft('');
+    box.current?.focus(); // the button that was clicked is disabled now
+    try {
+      const { reply } = await api.post<{ reply: string }>(`/api/attempts/${attemptId}/chat`, { messages });
+      settle({ ai: reply });
+    } catch (err) {
+      settle({ failed: failureOf(err) });
+      setDraft((typed) => (typed.trim() ? typed : q));
+    }
   };
   return (
     <div className="pr-work res-review">
@@ -297,9 +327,15 @@ function ReviewPanes({ data: { items, comments } }: { data: ResultReleased | Res
       )}
       <section className="pr-pane pr-agent" aria-labelledby="res-agent-h">
         <div className="pr-pane-head"><h2 id="res-agent-h">{t.result.agent}</h2><span className="tag tag-live">AI</span></div>
-        {consents.isError ? (
+        {config.isError || consents.isError ? (
           <p className="muted">{t.result.aiDown}</p>
-        ) : consents.data && !aiOn ? (
+        ) : !config.data ? (
+          <Loading />
+        ) : !config.data.reviewEnabled ? (
+          <p className="muted">{t.result.aiClosed}</p>
+        ) : !consents.data ? (
+          <Loading />
+        ) : !consents.data.current.ai_processing ? (
           <div className="pr-agent-off">
             <p>{t.result.aiOff}</p>
             <Link className="button-link secondary" to="/settings" viewTransition>{t.nav.settings}</Link>
@@ -307,16 +343,22 @@ function ReviewPanes({ data: { items, comments } }: { data: ResultReleased | Res
         ) : (
           <>
             <ul className="pr-msgs" aria-live="polite">
-              <li><span className="pr-who">{t.practice.canned}</span>{t.result.agentGreet}{comments.length > 0 && ` ${t.result.agentAfterTeacher}`}</li>
-              {msgs.flatMap((m, i) => [
+              <li><span className="pr-who">{t.chatbot.ai}</span>{t.result.agentGreet}{comments.length > 0 && ` ${t.result.agentAfterTeacher}`}</li>
+              {turns.flatMap((m, i) => [
                 <li key={`q${i}`} className="cb-me"><span className="pr-who">{t.result.you}</span>{m.me}</li>,
-                <li key={`a${i}`}><span className="pr-who">{t.practice.canned}</span>{m.ai}</li>,
+                m.failed ? (
+                  <li key={`f${i}`}><p className="cb-failed" role="alert">{t.result[m.failed]}</p></li>
+                ) : m.ai === undefined ? (
+                  <li key={`w${i}`}><span className="pr-who">{t.chatbot.ai}</span><span className="muted">{t.result.thinking}</span></li>
+                ) : (
+                  <li key={`a${i}`}><span className="pr-who">{t.chatbot.ai}</span><Markdown text={m.ai} /></li>
+                ),
               ])}
             </ul>
             <form className="cb-ask" onSubmit={send}>
               <label className="sr-only" htmlFor="res-q">{t.result.ask}</label>
-              <input id="res-q" autoComplete="off" value={draft} onChange={(e) => setDraft(e.target.value)} placeholder={t.result.ask} disabled={!aiOn} />
-              <button type="submit" disabled={!aiOn || !draft.trim()}>{t.result.send}</button>
+              <input id="res-q" ref={box} autoComplete="off" maxLength={1000} value={draft} onChange={(e) => setDraft(e.target.value)} placeholder={t.result.ask} />
+              <button type="submit" disabled={!draft.trim() || pending}>{t.result.send}</button>
             </form>
           </>
         )}

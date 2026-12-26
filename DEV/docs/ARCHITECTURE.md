@@ -26,7 +26,7 @@ Checked against the real exam files before any code was written:
 | Jobs | Two PostgreSQL job tables, `ocr_jobs` and `explain_jobs`, and one `npa-worker` process | Two job types need no Redis and no extra dependency |
 | Files | Private S3-compatible storage, with MinIO for development. Short-lived signed URLs | NFR-07 |
 | OCR | PaddleOCR hosted API (`PaddleOCR-VL-1.5`), called only by the worker | The student PDF has no text layer. See "M2 storage, worker and OCR" |
-| AI today | Plain HTTP calls. Explanations and chat: Groq when `GROQ_API_KEY` is set, then Gemini. Questions from page text: Gemini | Two small features, no tools and no agent loop |
+| AI today | Plain HTTP calls. Explanations, the general chat and the review chat on the Result page (off by default): Groq when `GROQ_API_KEY` is set, then Gemini. Questions from page text: Gemini | Small features, no tools and no agent loop |
 | AI tutor (M5, **planned**) | Anthropic Python SDK, Messages API, our own loop. `claude-opus-5-5`, set per task in versioned config | Full control of hooks, permissions and budgets. Moving a task to a cheaper model is a PO decision backed by eval results |
 | Deploy | Docker Compose for local PostgreSQL and MinIO. Hosting with Caddy for TLS is **planned**, region pending (issue 1) | Enough for the pilot and portable between hosts |
 
@@ -55,7 +55,7 @@ The providers are hosted outside this system. A separate AI service without data
 - **OCR approval:** `app.ocr_claim` (migration `0004`) refuses any job whose file has no approval or whose test is archived. Approval belongs to one stored file: a replacement is a new row with no approval.
 - **What the worker does with a file:** a student PDF with a text layer is read here and never sent to PaddleOCR; one without goes there. The page text is stored and then goes to Gemini, which turns it into questions. They fill a draft that has no questions yet, and never overwrite the teacher's. A scanned key fills the draft answer key, which the teacher still reviews. An OCR failure does not block typing the questions and the key by hand, or publishing.
 - **Explanations:** an `explain_jobs` row is added when a test is assigned, when its key is corrected, and when someone opens a review that lacks one. At most one job per test waits or runs. The prompt holds the passage, the questions and the approved answers, never student data.
-- **When data leaves the machine:** files and page text only when a worker runs, and only for an approved file. A queued row on an approved file is a pending transfer: any worker started later will send it. The API never calls PaddleOCR. It calls Groq or Gemini only for the chat: a fixed instruction and the messages of that chat, after the student gave AI consent.
+- **When data leaves the machine:** files and page text only when a worker runs, and only for an approved file. A queued row on an approved file is a pending transfer: any worker started later will send it. The API never calls PaddleOCR. It calls Groq or Gemini only for the two chats, after the student gave AI consent. The general chat sends a fixed instruction and its messages. The review chat (`AI_REVIEW_CHAT=1`) also sends data of one released attempt of that student: the questions asked about with their approved answers, the student's answers and the teacher's comments, their passages, and which questions were right.
 - **Unconfirmed (lawyer list):** the providers' retention, training use and processing location. Real exam content must not be sent until these are answered.
 - **Real pilot status:** the real pilot has **not** been sent to OCR. It exists only as a local draft, its queued OCR row was removed, and its answers are unreviewed. A teacher still has to check the page mapping and review the answers.
 
@@ -78,9 +78,9 @@ The test sees imports only. Today the AI code runs inside the API and the worker
 | 2 | Backend owns scores | `grading` computes a score without I/O and only `delivery` stores it. Neither may import the AI part | `test_architecture.py`. S10 (**planned**) |
 | 3 | Server-side authorization | RLS on every tenant table, with identity set per transaction from the session | Cross-tenant test matrix on every endpoint |
 | 4 | Never lose saved answers | Upserts ordered by a sequence number per question. Answers after the grace period are kept in `late_answers`. Browser queue in IndexedDB | S1 E2E: a reload keeps every answer |
-| 5 | PDF content is untrusted | PDF text goes to the AI as labeled data, without tools. Replies are validated, and an answer in a reply is never used | Tests of provider replies. S10 red-team set (**planned**) |
+| 5 | PDF content is untrusted | PDF text goes to the AI as labeled data, without tools. Replies are validated, and an answer in a reply is never used. The review chat withholds a reply with a false quote, and the browser shows replies as text, never as HTML | Tests of provider replies, `test_review_chat.py`. S10 red-team set (**planned**) |
 | 6 | AI failure cannot affect exams | Explanations are written by the worker, and exam code may not import the AI part | `test_architecture.py`, and the exam E2E runs without a worker or an AI key |
-| 7 | No band on course tests | Band rows are constrained by DB to `ielts_standard` tests. No prompt holds a band. An output guard on the tutor is **planned** | S11 across results and statistics |
+| 7 | No band on course tests | Band rows are constrained by DB to `ielts_standard` tests. No prompt holds a band. The review chat withholds a reply that gives one, with known gaps (issue #179) | S11 across results and statistics, `test_review_chat_table.py` |
 
 ## 4. Core backend design
 
@@ -91,7 +91,7 @@ The test sees imports only. Today the AI code runs inside the API and the worker
 - Content: `tests`, `test_assets`, `sections`, `questions`, `page_texts`, `ocr_jobs`
 - Delivery: `assignments`, `assignment_recipients`, `attempts`, `attempt_answers`, `late_answers`
 - Review: `attempt_comments`, `attempt_error_causes`
-- AI: `explain_jobs`. **Planned (M5):** conversations, turns and a quota ledger. The chat stores nothing today
+- AI: `explain_jobs`. **Planned (M5):** conversations, turns and a quota ledger. Neither chat stores anything today
 - Schema `keys`, which students cannot read: `answer_key_versions`, `answer_key_items`, `grading_runs`, `grading_items`, `question_explanations`
 
 **Exam room**
@@ -115,7 +115,10 @@ The test sees imports only. Today the AI code runs inside the API and the worker
 
 ## 5. AI harness (M5, planned)
 
-Not built. Today there are AI explanations (section 2) and a plain student chat: AI consent is required, it is locked while the student has an open attempt, it is limited per minute, and nothing is stored. It does not read tests or results.
+Not built: the separate service and the Anthropic loop below stay **planned**. Today there are AI explanations (section 2) and two student chats. Both run in the API process with the providers of section 1 and no tools, require AI consent, are locked while the student has an open attempt, are limited per minute, and store nothing.
+
+- **General chat** (Chatbot page) does not read tests or results.
+- **Review chat** (Result page, off unless `AI_REVIEW_CHAT=1`) reads one released attempt of the student. The browser sends only the conversation; the server adds the exam data and checks the reply before it is shown.
 
 | Claude Code concept | Our implementation |
 |---|---|
@@ -153,7 +156,7 @@ DEV/
     authoring/             # tests, questions, files, answer key, OCR
     delivery/              # assignments, attempts, settling, grading again, release rule
     review/                # results, comments, causes, statistics
-    tutoring/              # AI explanations and chat
+    tutoring/              # AI explanations and chats
     classroom/             # classes, members, invites
     identity/              # sign-in, sessions, profile, consent, teacher admin
     migrations/            # SQL schema changes, applied in order
