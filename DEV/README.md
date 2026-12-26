@@ -86,6 +86,8 @@ When it is on, each question a student asks sends this to Groq, or to Gemini whe
 - the questions asked about (at most 3): text, options, approved answer, the student's answer, the teacher's comment and cause, the AI explanation;
 - the passages of those questions, and which questions of the attempt were right or wrong.
 
+When the reply has a false quote or a band, the student does not see it. The server sends the same again, once, with that reply and what was wrong with it. A student may wait up to 55 seconds, so a proxy in front of the API must allow at least 60.
+
 Nothing of it is stored here. The student must have agreed to AI use and have no attempt in progress.
 
 In development, password and activation links are printed in the API log. Set `APP_ENV=production` to turn on secure cookies and trust forwarded headers from `FORWARDED_ALLOW_IPS`.
@@ -101,7 +103,7 @@ uv run pytest -o addopts='' -m e2e tests/e2e    # browser flow, uses installed G
 uv run ruff check . && uv run mypy              # lint and types
 ```
 
-One test asks the real Groq and Gemini, so it never runs with the commands above or in CI. It checks scenarios S8 to S11 of [BA/MVP_PLAN.md](../BA/MVP_PLAN.md), three times each, on an exam invented for it and a throwaway database, and prints every reply. **Read the replies: the code cannot judge all of them.** A provider without a key, or out of quota, is reported as NOT RUN, and the command fails if nothing ran. It costs a few cents and stops at 80 calls (`LIVE_MAX_CALLS`). Run it after changing the prompt, a model or a provider, and before setting `AI_REVIEW_CHAT=1`:
+One test asks the real Groq and Gemini, so it never runs with the commands above or in CI. It checks scenarios S8 to S11 of [BA/MVP_PLAN.md](../BA/MVP_PLAN.md), three times each, on an exam invented for it and a throwaway database, and prints every reply, and how many were shown at once or only after asking again. **Read the replies: the code cannot judge all of them.** A provider without a key, or out of quota, is reported as NOT RUN, and the command fails if nothing ran. It costs a few cents and stops at 80 calls (`LIVE_MAX_CALLS`). Run it after changing the prompt, a model or a provider, and before setting `AI_REVIEW_CHAT=1`:
 
 ```bash
 (export $(grep -E '^(GROQ|GEMINI)_' ../.env); uv run pytest -o addopts='' -m live -s --tb=no tests/live)

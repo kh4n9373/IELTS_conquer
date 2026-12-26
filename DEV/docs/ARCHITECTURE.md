@@ -78,9 +78,9 @@ The test sees imports only. Today the AI code runs inside the API and the worker
 | 2 | Backend owns scores | `grading` computes a score without I/O and only `delivery` stores it. Neither may import the AI part | `test_architecture.py`. S10 (**planned**) |
 | 3 | Server-side authorization | RLS on every tenant table, with identity set per transaction from the session | Cross-tenant test matrix on every endpoint |
 | 4 | Never lose saved answers | Upserts ordered by a sequence number per question. Answers after the grace period are kept in `late_answers`. Browser queue in IndexedDB | S1 E2E: a reload keeps every answer |
-| 5 | PDF content is untrusted | PDF text goes to the AI as labeled data, without tools. Replies are validated, and an answer in a reply is never used. The review chat withholds a reply with a false quote, and the browser shows replies as text, never as HTML | Tests of provider replies, `test_review_chat.py`. S10 red-team set (**planned**) |
+| 5 | PDF content is untrusted | PDF text goes to the AI as labeled data, without tools. Replies are validated, and an answer in a reply is never used. The review chat withholds a reply with a false quote after asking for a better one once, and the browser shows replies as text, never as HTML | Tests of provider replies, `test_review_chat.py`. S10 red-team set (**planned**) |
 | 6 | AI failure cannot affect exams | Explanations are written by the worker, and exam code may not import the AI part | `test_architecture.py`, and the exam E2E runs without a worker or an AI key |
-| 7 | No band on course tests | Band rows are constrained by DB to `ielts_standard` tests. No prompt holds a band. The review chat withholds a reply that gives one, with known gaps (issue #179) | S11 across results and statistics, `test_review_chat_table.py` |
+| 7 | No band on course tests | Band rows are constrained by DB to `ielts_standard` tests. No prompt holds a band. The review chat withholds a reply that gives one, with known gaps (issue #188) | S11 across results and statistics, `test_review_chat_table.py` |
 
 ## 4. Core backend design
 
@@ -118,7 +118,7 @@ The test sees imports only. Today the AI code runs inside the API and the worker
 Not built: the separate service and the Anthropic loop below stay **planned**. Today there are AI explanations (section 2) and two student chats. Both run in the API process with the providers of section 1 and no tools, require AI consent, are locked while the student has an open attempt, are limited per minute, and store nothing.
 
 - **General chat** (Chatbot page) does not read tests or results.
-- **Review chat** (Result page, off unless `AI_REVIEW_CHAT=1`) reads one released attempt of the student. The browser sends only the conversation; the server adds the exam data and checks the reply before it is shown.
+- **Review chat** (Result page, off unless `AI_REVIEW_CHAT=1`) reads one released attempt of the student. The browser sends only the conversation; the server adds the exam data and checks the reply before it is shown. A reply that fails is asked for once more, unless the first one took over 15 seconds.
 
 | Claude Code concept | Our implementation |
 |---|---|

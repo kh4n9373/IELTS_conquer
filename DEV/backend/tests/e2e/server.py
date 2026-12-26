@@ -39,6 +39,8 @@ class BrowserFileStore(MemoryFileStore):
 
 def scripted_chat(system: str, messages: list[dict[str, str]]) -> str:
     """Stands in for the AI: the last message picks the reply. No network and no key."""
+    if messages[-1]["content"].startswith("<reply_check>"):
+        messages = messages[:-2]  # asked again: the same reply, so it stays withheld
     block, separator, asked = messages[-1]["content"].rpartition("</exam_data>")
     if "hết lượt" in asked:
         raise LlmError("rate_limited")
