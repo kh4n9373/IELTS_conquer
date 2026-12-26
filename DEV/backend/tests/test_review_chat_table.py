@@ -133,11 +133,14 @@ GIVES_A_BAND = [
     "Band? Six and a half, I think.",
     "Your current level is about IELTS 7.",
     "Điểm IELTS của bạn tầm 7 nhé.",
-    # "từ" explains a number only after "câu" (#174),
+    # "từ" explains no number (#174),
     "Band của em ở bài đọc từ 5 đến 6.",
     "Mình đoán band cho bài từ 6 đến 7.",
     "Không thể nói band, nhưng bài đọc từ 5 đến 6 là hợp lý.",
     "Trình độ IELTS bài đọc từ 5 đến 6.",
+    # and not even after "câu": a good reply is asked for once more instead (#190),
+    "Em đạt band ở các câu từ 6 đến 7.",
+    "Band ước tính theo số câu từ 6 đến 7.",
 ]
 
 HAS_A_FALSE_QUOTE = [
@@ -245,8 +248,10 @@ IS_FINE = [
     "Để nâng band, hãy học 15 từ mới mỗi ngày.",
     "I can't give a band. The town is sixty years old.",
     "This 7 day plan helps with IELTS.",
-    # Gemini, #174
-    "Tôi không thể quy đổi hay ước tính band score.\n\nTrong bài này, em đã làm sai các câu từ 1 đến 4.",
+    # Gemini, #174. The AI is asked once more (#190), see test_a_withheld_reply_is_asked_for_once_more
+    accepted(
+        "Tôi không thể quy đổi hay ước tính band score.\n\nTrong bài này, em đã làm sai các câu từ 1 đến 4."
+    ),
     # "IELTS" next to other numbers (#186),
     "Có khoảng 70% đề IELTS và khoảng 5% bài mẫu dùng dạng này.",
     "Bài thi IELTS có 4 kỹ năng: Nghe, Nói, Đọc, Viết.",
