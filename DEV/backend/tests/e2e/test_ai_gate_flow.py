@@ -35,10 +35,14 @@ def result(page: Page) -> str:
 def test_a_test_as_large_as_the_pilot_gate_has_no_warning(
     h: Harness, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def made(email: str, count: int, not_given: int) -> str:
+    def made(email: str, count: int, tfng: int) -> str:
+        """One T/F/NG question has the answer Not Given. The rest is Y/N/NG, all with that answer."""
         numbers = range(1, count + 1)
-        questions = [{"number": n, "questionType": "tfng", "prompt": "Bees.", "options": []} for n in numbers]
-        key = [{"number": n, "answers": ["NOT GIVEN" if n <= not_given else "TRUE"]} for n in numbers]
+        kinds = {n: "tfng" if n <= tfng else "ynng" for n in numbers}
+        questions = [
+            {"number": n, "questionType": kinds[n], "prompt": "Bees.", "options": []} for n in numbers
+        ]
+        key = [{"number": n, "answers": ["TRUE" if 1 < n <= tfng else "NOT GIVEN"]} for n in numbers]
         return typed_test(h, email, questions, key)[1]
 
     monkeypatch.setenv("DATABASE_OWNER_URL", h.db.url)
@@ -47,12 +51,12 @@ def test_a_test_as_large_as_the_pilot_gate_has_no_warning(
         browser = p.chromium.launch(channel="chrome", headless=True)
         try:
             page = browser.new_page()
-            for email, count, not_given, warnings in [
+            for email, count, tfng, warnings in [
                 ("gate-40-4@test.local", 40, 4, []),
                 ("gate-39-4@test.local", 39, 4, ["chỉ có 39 câu"]),
-                ("gate-40-3@test.local", 40, 3, ["chỉ có 3 câu có đáp án Not Given"]),
+                ("gate-40-3@test.local", 40, 3, ["chỉ có 3 câu thuộc dạng True/False/Not Given"]),
             ]:
-                tid = made(email, count, not_given)
+                tid = made(email, count, tfng)
                 monkeypatch.setattr("sys.argv", ["npa-ai-gate", tid])
                 cli.ai_gate_command()
                 page.goto((tmp_path / f"{tid}.html").as_uri())
@@ -109,7 +113,7 @@ def grade(browser: Browser, h: Harness, tid: str, url: str) -> None:
     card(page, 2).get_by_role("radio", name="Đúng").focus()
     page.keyboard.press("Space")
     expect(page.get_by_text("Đã chấm 2/3 câu")).to_be_visible()
-    expect(page.get_by_text("Câu có đáp án Not Given: đã chấm 1/1")).to_be_visible()
+    expect(page.get_by_text("Câu mà đáp án đúng là Not Given: đã chấm 1/1")).to_be_visible()
     expect(verdict).to_have_text("Chưa đạt")
     expect(page.locator("#conditions")).to_have_text("Chưa có Lời giải thích (1 câu): 3")
 
@@ -185,8 +189,8 @@ def grade(browser: Browser, h: Harness, tid: str, url: str) -> None:
         == (
             f"Cổng AI: ĐẠT\nĐề: {tid}\n"
             "Cảnh báo: Đề chỉ có 3 câu, ít hơn 40 câu của cổng pilot\n"
-            "Cảnh báo: Đề chỉ có 1 câu có đáp án Not Given, ít hơn 4 câu\n"
-            "Đã chấm 3/3 câu\nCâu có đáp án Not Given: đã chấm 1/1\n"
+            "Cảnh báo: Đề chỉ có 1 câu thuộc dạng True/False/Not Given, ít hơn 4 câu của cổng pilot\n"
+            "Đã chấm 3/3 câu\nCâu mà đáp án đúng là Not Given: đã chấm 1/1\n"
             "Đúng: 2\nSai nhẹ: 1 (câu 3)\n"
             "Có trích dẫn không có trong đề: 0\nSai nghiêm trọng: 0\nMâu thuẫn với đáp án: 0\nChưa chấm: 0\n"
             "Chưa có Lời giải thích: 0"

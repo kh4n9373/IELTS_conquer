@@ -143,7 +143,7 @@ Cần biết:
 - **Câu "chưa có" vì không có nội dung chữ:** trang ghi "Câu này chưa có nội dung chữ trong hệ thống". AI bỏ qua câu này, nên làm lại bao nhiêu lần vẫn "chưa có" và trang không thể báo Đạt cho tới khi câu có chữ. Đề còn là bản nháp thì điền ở bước "Câu hỏi". Đề đã xuất bản thì câu hỏi bị khóa, phải tạo Đề mới có đủ chữ.
 - **Câu "chưa có" vì lý do khác:** AI chưa viết, đáp án đã sửa sau khi viết, hoặc bản AI viết có trích dẫn sai nên không được lưu. Để viết lại, khi worker đang chạy, mở trang Chi tiết của một bài đã có kết quả (tối đa một lần mỗi giờ) hoặc giao Đề thêm một lần. Sau đó chạy lại lệnh ở bước 4.
 - Chạy lại lệnh thì phần chấm cũ còn nguyên, trừ câu có nội dung, bài đọc, đáp án hoặc Lời giải thích đã đổi.
-- Đề có ít hơn 40 câu, hoặc ít hơn 4 câu có đáp án Not Given, thì trang và kết quả ghi thêm một dòng cảnh báo. Cảnh báo không chặn Đạt.
+- Đề có ít hơn 40 câu, hoặc ít hơn 4 câu thuộc dạng True/False/Not Given, thì trang và kết quả ghi thêm dòng cảnh báo. Cảnh báo không chặn Đạt. Dòng "Câu mà đáp án đúng là Not Given" là số khác: nó đếm theo đáp án, không theo dạng câu.
 
 ## Test
 

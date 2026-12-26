@@ -85,6 +85,7 @@ def _question(q: GateQuestion, passages: list[str]) -> Row:
         "prompt": item.prompt,
         "choices": choices,
         "key": item.accepted,
+        "tfng": item.question_type == "tfng",  # what the pilot gate counts: not Yes/No/Not Given
         "notGiven": item.question_type in ("tfng", "ynng")
         and "not given" in key_values(item.question_type, item.accepted),
         "explanation": q.explanation.correct if q.explanation else None,
@@ -200,12 +201,13 @@ const slot = (q) => 'npa-ai-gate:' + data.testId + ':' + q.number;
 const grades = new Map();
 const inputs = [];
 // The size that BA/MVP_PLAN.md, section 7, asks of the pilot. It does not decide "Đạt".
-const notGivenAll = data.questions.filter((q) => q.notGiven).length;
+const tfng = data.questions.filter((q) => q.tfng).length;
 const warnings = [];
 if (data.questions.length < 40)
   warnings.push('Cảnh báo: Đề chỉ có ' + data.questions.length + ' câu, ít hơn 40 câu của cổng pilot');
-if (notGivenAll < 4)
-  warnings.push('Cảnh báo: Đề chỉ có ' + notGivenAll + ' câu có đáp án Not Given, ít hơn 4 câu');
+if (tfng < 4)
+  warnings.push('Cảnh báo: Đề chỉ có ' + tfng
+    + ' câu thuộc dạng True/False/Not Given, ít hơn 4 câu của cổng pilot');
 
 function add(parent, tag, className, text) {
   const node = document.createElement(tag);
@@ -311,8 +313,8 @@ function update() {
   ];
   const passed = unmet.every(([, found]) => !found.length);
   const count = 'Đã chấm ' + graded.length + '/' + all.length + ' câu';
-  const notGiven = 'Câu có đáp án Not Given: đã chấm ' + graded.filter((q) => q.notGiven).length + '/'
-    + notGivenAll;
+  const notGiven = 'Câu mà đáp án đúng là Not Given: đã chấm ' + graded.filter((q) => q.notGiven).length + '/'
+    + data.questions.filter((q) => q.notGiven).length;
 
   $('count').textContent = count;
   $('bar').max = all.length;
