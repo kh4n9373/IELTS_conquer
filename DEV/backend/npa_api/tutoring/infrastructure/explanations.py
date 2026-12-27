@@ -2,6 +2,7 @@
 
 import json
 from datetime import datetime
+from typing import Any
 from uuid import UUID
 
 from ...authoring.infrastructure.answer_keys import approved_version
@@ -31,45 +32,73 @@ def give_back_job(
     )
 
 
+def read_items(tx: Conn, test_id: UUID) -> list[Item]:
+    """The questions of a test that can be explained: those with text and an approved answer, in order."""
+    found = tx.execute(
+        f"""select q.id, q.number, q.question_type, q.prompt, q.options,
+                  {PASSAGE} as passage,
+                  coalesce((select i.answers from keys.answer_key_items i
+                            where i.question_number = q.number
+                              and i.version_id = {approved_version("q.test_id")}),
+                           '{{}}') as accepted
+           from questions q join sections s on s.id = q.section_id
+           where q.test_id = %s and btrim(q.prompt) <> ''
+           order by q.number""",  # noqa: S608  # a constant, no input
+        (test_id,),
+    ).fetchall()
+    return [
+        Item(
+            r["id"],
+            r["number"],
+            r["question_type"],
+            r["prompt"],
+            list(r["options"]),
+            list(r["accepted"]),
+            r["passage"],
+        )
+        for r in found
+        if r["accepted"]
+    ]
+
+
+def read_stored(tx: Conn, question_ids: list[UUID]) -> dict[UUID, Stored]:
+    found = tx.execute(
+        "select question_id, content_hash, source from keys.question_explanations"
+        " where question_id = any(%s)",
+        (question_ids,),
+    )
+    return {r["question_id"]: Stored(r["content_hash"], r["source"]) for r in found}
+
+
+def lock_test(tx: Conn, test_id: UUID) -> dict[str, Any] | None:
+    """The test, with the id of each question by number. A job cannot save its texts until `tx` ends."""
+    test = tx.execute(
+        "select title, status, teacher_id from tests where id = %s for update", (test_id,)
+    ).fetchone()
+    if test is None:
+        return None
+    found = tx.execute("select number, id from questions where test_id = %s", (test_id,))
+    return {**test, "questions": {r["number"]: r["id"] for r in found}}
+
+
+def delete_ai_explanations(tx: Conn, question_ids: list[UUID]) -> None:
+    """Students stop seeing them at once. The next job writes them again."""
+    tx.execute(
+        "delete from keys.question_explanations where question_id = any(%s) and source = 'ai'",
+        (question_ids,),
+    )
+
+
 class PostgresClaimedJob:
     def __init__(self, tx: Conn, job: Claim) -> None:
         self.tx = tx
         self.job = job
 
     def questions(self) -> list[Item]:
-        found = self.tx.execute(
-            f"""select q.id, q.number, q.question_type, q.prompt, q.options,
-                      {PASSAGE} as passage,
-                      coalesce((select i.answers from keys.answer_key_items i
-                                where i.question_number = q.number
-                                  and i.version_id = {approved_version("q.test_id")}),
-                               '{{}}') as accepted
-               from questions q join sections s on s.id = q.section_id
-               where q.test_id = %s and btrim(q.prompt) <> ''
-               order by q.number""",  # noqa: S608  # a constant, no input
-            (self.job.test_id,),
-        ).fetchall()
-        return [
-            Item(
-                r["id"],
-                r["number"],
-                r["question_type"],
-                r["prompt"],
-                list(r["options"]),
-                list(r["accepted"]),
-                r["passage"],
-            )
-            for r in found
-            if r["accepted"]
-        ]
+        return read_items(self.tx, self.job.test_id)
 
     def stored(self, items: list[Item]) -> dict[UUID, Stored]:
-        found = self.tx.execute(
-            "select question_id, content_hash, source from keys.question_explanations"
-            " where question_id = any(%s)",
-            ([i.question_id for i in items],),
-        )
-        return {r["question_id"]: Stored(r["content_hash"], r["source"]) for r in found}
+        return read_stored(self.tx, [i.question_id for i in items])
 
     def hold_key(self) -> None:
         self.tx.execute("select 1 from tests where id = %s for share", (self.job.test_id,))

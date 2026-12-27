@@ -73,7 +73,8 @@ class ClaimedJob(Protocol):
     def stored(self, items: list[Item]) -> dict[UUID, Stored]: ...
 
     def hold_key(self) -> None:
-        """A key correction holds the test row for update, so none can land between our check and commit.
+        """A key correction and `npa-ai-rewrite` hold the test row for update, so neither can land between
+        our check and commit.
 
         Lock order everywhere: tests, then explain_jobs.
         """
