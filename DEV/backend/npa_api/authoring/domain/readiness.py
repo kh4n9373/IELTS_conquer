@@ -62,6 +62,7 @@ def readiness(
     if any(
         (item := by_number.get(q["number"])) is not None
         and item["answers"]
+        and q["question_type"] in QUESTION_GROUPS
         and not pickable(q["question_type"], q.get("options") or [], item["answers"])
         for q in questions
     ):

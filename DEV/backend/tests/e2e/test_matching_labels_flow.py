@@ -55,7 +55,7 @@ def test_a_right_heading_counts_when_the_key_is_its_numeral(servers: None) -> No
             q.get_by_label(f"Đáp án câu hỏi {n}").fill(right)
         expect_saved(teacher)
 
-        missing = teacher.get_by_text("Đáp án của câu chọn từ danh sách")
+        missing = teacher.get_by_text("Đáp án của câu có lựa chọn")
         teacher.goto(f"{WEB_URL}/tests/{tid}/publish")
         expect(missing).to_be_visible()  # the options have no numeral yet
         expect(teacher.get_by_role("button", name="Xuất bản đề")).to_be_disabled()
@@ -102,7 +102,7 @@ def test_a_right_word_from_a_box_counts_when_the_key_is_its_letter(servers: None
         browser = p.chromium.launch(channel="chrome", headless=True)
         teacher, class_id = teacher_page(browser, "box-teacher@test.local", ["box-student@test.local"])
         tid = new_test(teacher, "Tự soạn", "Đề hộp từ")
-        missing = teacher.get_by_text("Đáp án của câu chọn từ danh sách")
+        missing = teacher.get_by_text("Đáp án của câu có lựa chọn")
         publish = teacher.get_by_role("button", name="Xuất bản đề")
         save(["fish", "rain", "deep sea"])
         expect(missing).to_be_visible()  # the words have no letter

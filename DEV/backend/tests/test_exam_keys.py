@@ -28,7 +28,7 @@ def t(h: Harness) -> dict[str, Any]:
 def structure(count: int = 40, skip: int | None = None) -> list[dict[str, Any]]:
     numbers = [n for n in range(1, count + 1) if n != skip]
     parts = [numbers[:13], numbers[13:26], numbers[26:]]
-    kinds = [("tfng", None), ("sentence_completion", 2), ("multiple_choice", None)]
+    kinds = [("short_answer", None), ("sentence_completion", 2), ("multiple_choice", None)]
     out = []
     for i, (part, (kind, limit)) in enumerate(zip(parts, kinds, strict=True)):
         ranges = []

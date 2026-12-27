@@ -99,11 +99,29 @@ def choices(question_type: str, options: list[str]) -> list[str]:
 
 
 def pickable(question_type: str, options: Sequence[str], accepted: Sequence[str]) -> bool:
-    """Whether some option in the list the room shows is right. Always so when it shows no list."""
-    if not listed(question_type, options):
+    """Whether some pick is right. Always so for free text, or when the options are only on paper."""
+    values = choices(question_type, list(options))
+    if not values:
         return True
-    keys = key_values(question_type, accepted, options)
-    return any(canon(question_type, o, options) in keys for o in options)
+    # The stricter rules: without them a key "NG" marks a student who writes NOT GIVEN wrong.
+    keys = {canonical(question_type, a, "standard-1", options) for a in accepted}
+    picks = {canonical(question_type, v, "standard-1", options) for v in values}
+    if question_type == "multiple_choice_multi":  # a pick is a set of letters, of any size
+        return any(k and set(k.split(",")) <= picks for k in keys)
+    return not picks.isdisjoint(keys)
+
+
+def typed_ahead(question_type: str, options: Sequence[str], accepted: Sequence[str]) -> bool:
+    """Whether no part of the key is an option of the stored list yet, so it did not mean another one."""
+    if listed(question_type, options):
+        return not pickable(question_type, options, accepted)
+    if not options:
+        return False
+    keys = [normalize(a) for a in accepted]
+    # Letters only: the "feed" of a multiple choice is a word, not D, E and F.
+    if not all(re.fullmatch(r"[a-z](?:[\s,]+[a-z])*", k) for k in keys):
+        return False
+    return set(LETTERS[: len(options)].casefold()).isdisjoint("".join(keys))
 
 
 def marked_choices(
