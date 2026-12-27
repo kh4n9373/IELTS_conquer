@@ -98,25 +98,25 @@ def _pace(g: Graded, seconds: dict[int, int]) -> list[list[int]]:
 
 def _choices(q: Question, graded: list[Graded], key: list[str]) -> list[dict[str, Any]]:
     """Each value students could pick or wrote, with who picked it. Fixed choices keep their order."""
-    keys = key_values(q.type, key) if key else set()
+    keys = key_values(q.type, key, q.options) if key else set()
     picks: dict[str, list[str]] = {}
     raw: dict[str, str] = {}
     for g in graded:
         item = g.items.get(q.number)
         if item is None or _blank(item.given):
             continue
-        c = canon(q.type, item.given or "")
+        c = canon(q.type, item.given or "", q.options)
         picks.setdefault(c, []).append(g.name)
         raw.setdefault(c, (item.given or "").strip())
     fixed = choices(q.type, q.options) if q.type != "multiple_choice_multi" else []
     out: list[dict[str, Any]] = []
     if fixed:
         for i, value in enumerate(fixed):
-            c = canon(q.type, value)
+            c = canon(q.type, value, q.options)
             text = q.options[i] if lettered(q.type) else ""
             out.append({"value": value, "text": text, "isKey": c in keys, "students": picks.pop(c, [])})
     elif key:  # free text: show the key even when nobody wrote it
-        c = canon(q.type, key[0])
+        c = canon(q.type, key[0], q.options)
         out.append({"value": key[0], "text": "", "isKey": True, "students": picks.pop(c, [])})
     rest = sorted(picks.items(), key=lambda kv: (-len(kv[1]), kv[0]))
     for c, names in rest:

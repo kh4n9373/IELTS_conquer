@@ -24,7 +24,7 @@ class PostgresRegrade:
         ).fetchall()
         questions = self.tx.execute(
             """select q.number, q.question_type as type, q.word_limit as "wordLimit",
-                      q.answer_group as "group", coalesce(k.answers, '{}') as accepted
+                      q.answer_group as "group", coalesce(k.answers, '{}') as accepted, q.options
                from questions q
                left join keys.answer_key_items k on k.version_id = %s and k.question_number = q.number
                where q.test_id = %s order by q.number""",

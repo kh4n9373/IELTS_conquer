@@ -24,6 +24,7 @@ def question(
         "wordLimit": limit,
         "group": group,
         "accepted": list(accepted),
+        "options": [],
     }
 
 

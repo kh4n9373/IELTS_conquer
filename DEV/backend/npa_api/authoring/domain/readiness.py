@@ -3,6 +3,7 @@
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from ...shared.domain.answers import pickable
 from ...shared.domain.question_types import QUESTION_GROUPS
 
 Row = Mapping[str, Any]
@@ -58,6 +59,13 @@ def readiness(
         item = by_number.get(number)
         if item is not None and item["answers"] and (item.get("flagged") or item.get("reviewed_at") is None):
             add("unreviewed_answer")
+    if any(
+        (item := by_number.get(q["number"])) is not None
+        and item["answers"]
+        and not pickable(q["question_type"], q.get("options") or [], item["answers"])
+        for q in questions
+    ):
+        add("answer_not_option")
 
     if test["test_type"] == "ielts_standard" and (
         len(sections) != IELTS_SECTIONS

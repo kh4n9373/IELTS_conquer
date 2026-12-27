@@ -7,8 +7,10 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
+from ...shared.domain.answers import pickable
 from ...shared.domain.errors import DomainError
 from ...shared.domain.text import storable
+from .structure import Shape
 
 Origin = Literal["manual", "text_layer", "scan"]
 MAX_ANSWER_LENGTH = 100
@@ -50,6 +52,14 @@ def require_questions(numbers: Collection[int], questions: Collection[int]) -> N
     """An answer belongs to a question of the test."""
     if not set(numbers) <= set(questions):
         raise DomainError("invalid_input")
+
+
+def require_pickable(answers: Mapping[int, list[str]], questions: Mapping[int, Shape]) -> None:
+    """No student could be right on a matching question whose answer is none of its options."""
+    for number, accepted in answers.items():
+        kind, _, options = questions[number]
+        if not pickable(kind, options, accepted):
+            raise DomainError("answer_not_option")
 
 
 def require_as_seen(stored: Mapping[int, StoredAnswer], seen: Mapping[int, list[str]]) -> None:

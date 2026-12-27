@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from typing import Literal
 
+from ...shared.domain.answers import pickable
 from .answer_key import NUMBERED, StoredAnswer, normalize_answers
 from .regions import BBox
 from .structure import Shape
@@ -166,9 +167,10 @@ def decide(draft: KeyDraft, questions: Mapping[int, Shape], stored: StoredAnswer
         return "keep"
     if not draft.answers:
         return "empty"
-    kind, word_limit, _ = questions[draft.number]
+    kind, word_limit, options = questions[draft.number]
     # A number that is no question here was probably part of an answer, which is now cut short.
     cut_short = bool(draft.line_numbers - questions.keys())
-    if draft.flagged or cut_short or not fits_question(draft.answers, kind, word_limit):
+    fits = fits_question(draft.answers, kind, word_limit) and pickable(kind, options, draft.answers)
+    if draft.flagged or cut_short or not fits:
         return "fill_flagged"
     return "fill"

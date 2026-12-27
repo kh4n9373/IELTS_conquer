@@ -8,7 +8,7 @@ from uuid import UUID
 from ...shared.domain.clock import Clock
 from ...shared.domain.errors import DomainError
 from ...shared.domain.identity import Identity
-from ..domain.answer_key import changed_answers, require_questions
+from ..domain.answer_key import changed_answers, require_pickable, require_questions
 from .ports import Begin, BeginCorrection, Row
 from .tests import lock_test
 
@@ -25,11 +25,13 @@ class CorrectAnswerKey:
         with self.begin(identity) as work:
             test = lock_test(work.tests, test_id)
             test.require_correctable()
-            require_questions(answers, work.tests.shapes(test_id))
+            questions = work.tests.shapes(test_id)
+            require_questions(answers, questions)
             current = work.keys.latest_version(test_id)
             assert current is not None  # noqa: S101  # a published test has an approved key
             current.require_version(base_version)
             changes = changed_answers(work.keys.answers(current.id), answers)
+            require_pickable(changes, questions)
             numbers = sorted(changes)
             new = work.keys.add_next(test_id, test.teacher_id, current)
             work.keys.upsert(new.id, changes, "manual")
