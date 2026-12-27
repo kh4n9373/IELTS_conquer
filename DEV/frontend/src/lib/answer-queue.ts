@@ -17,7 +17,7 @@ export type AnswerQueue = {
   flush: () => Promise<void>;
   pending: () => number;
   /** Answers the server refused by themselves. Kept here, and sent again once edited or after a reload. */
-  refused: () => number;
+  refused: () => PendingAnswer[];
   entries: () => PendingAnswer[];
   /** After a new claim: sends whatever is waiting. */
   resume: () => void;
@@ -72,8 +72,8 @@ export function createAnswerQueue(attemptId: string, send: SendBatch): AnswerQue
 
   const key = (n: number) => `${attemptId}:${n}`;
   const waiting = () => [...entries.values()].filter((e) => !refused.has(e));
-  const refusedCount = () => entries.size - waiting().length;
-  const snapshot = (): QueueSnapshot => ({ state, pending: entries.size, refused: refusedCount(), savedAt });
+  const refusedNow = () => [...entries.values()].filter((e) => refused.has(e));
+  const snapshot = (): QueueSnapshot => ({ state, pending: entries.size, refused: refusedNow().length, savedAt });
   const emit = () => listeners.forEach((l) => l(snapshot()));
   const setState = (next: QueueState) => {
     state = next;
@@ -205,6 +205,7 @@ export function createAnswerQueue(attemptId: string, send: SendBatch): AnswerQue
       for (const r of rows) {
         const mine = entries.get(r.number);
         if (mine && mine.seq >= r.seq) continue; // typed again since the restore began
+        if (r.seq <= (seqs.get(r.number) ?? 0)) continue; // the server holds this one or a later one, and would ignore it
         entries.set(r.number, { number: r.number, value: r.value, marked: r.marked, seq: r.seq });
         seqs.set(r.number, Math.max(seqs.get(r.number) ?? 0, r.seq));
       }
@@ -214,7 +215,7 @@ export function createAnswerQueue(attemptId: string, send: SendBatch): AnswerQue
     },
     flush,
     pending: () => entries.size,
-    refused: refusedCount,
+    refused: refusedNow,
     entries: () => [...entries.values()],
     resume() {
       if (state === 'stale' || state === 'rejected') state = 'idle';

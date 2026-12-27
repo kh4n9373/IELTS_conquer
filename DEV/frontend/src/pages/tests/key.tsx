@@ -110,7 +110,6 @@ function DraftKey() {
                           type="text"
                           aria-label={t.tests.key.answerFor(q.number)}
                           value={drafts[q.number] ?? value}
-                          maxLength={400}
                           onChange={(e) => setDraft(q.number, e.target.value)}
                           onBlur={(e) => commitAnswer(q.number, e.target.value)}
                         />

@@ -15,7 +15,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationErr
 from ...shared.domain.answers import MAX_ANSWER
 from ...shared.domain.question_types import QUESTION_GROUPS
 from ...shared.domain.text import storable
-from ..domain.answer_key import MAX_ANSWERS
+from ..domain.answer_key import LONG_WRITTEN, MAX_ANSWERS
 from ..domain.structure import MAX_IMPORTED
 
 SCHEMA_ID = "panxg-exam/v1"
@@ -278,7 +278,7 @@ def _check_answers(group: Group, path: str, errors: list[Any], warnings: list[An
     for qi, q in enumerate(group.questions):
         qpath = f"{path}.questions.{qi}.answers"
         answers = [a.strip() for a in q.answers]
-        if any(not a or len(a) > MAX_ANSWER for a in answers):
+        if any(not a or len(a) > LONG_WRITTEN for a in answers):
             errors.append(issue("invalid_answer", qpath, "Đáp án rỗng hoặc quá dài.", q.number))
             continue
         if family == "tfng":

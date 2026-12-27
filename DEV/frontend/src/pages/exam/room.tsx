@@ -134,7 +134,7 @@ function Room({ attemptId, room, tokenRef, clockRef, queue, restored }: RoomProp
   const online = useOnline();
   // Typing lives here. It starts from the room once and is never overwritten by a refetch.
   const [answers, setAnswers] = useState<Answers>(() => initialAnswers(room, restored));
-  const [snap, setSnap] = useState<QueueSnapshot>({ state: 'idle', pending: queue.pending(), refused: queue.refused(), savedAt: null });
+  const [snap, setSnap] = useState<QueueSnapshot>({ state: 'idle', pending: queue.pending(), refused: queue.refused().length, savedAt: null });
   const [current, setCurrent] = useState(1);
   const [passage, setPassage] = useState(0);
   const [view, setView] = useState<View>('text');
@@ -146,7 +146,7 @@ function Room({ attemptId, room, tokenRef, clockRef, queue, restored }: RoomProp
   const [confirming, setConfirming] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
-  const warned = useRef(0); // refused answers the student was told about before submitting
+  const warned = useRef<PendingAnswer[]>([]); // refused answers the student was told about. An edit makes a new one
   const [claiming, setClaiming] = useState(false);
   const expired = left <= 0;
 
@@ -263,7 +263,7 @@ function Room({ attemptId, room, tokenRef, clockRef, queue, restored }: RoomProp
       await sendAll(queue);
       const refused = queue.refused();
       // A refused answer must not hold the others back: the next press hands in without it.
-      if (queue.pending() > refused || refused > warned.current) {
+      if (queue.pending() > refused.length || refused.some((e) => !warned.current.includes(e))) {
         warned.current = refused;
         setSubmitError(t.exam.unsentBlock(queue.pending()));
         return;

@@ -120,6 +120,13 @@ def test_teacher_authors_and_publishes_a_test(servers: None) -> None:  # noqa: P
         box.blur()
         expect(teacher.get_by_role("alert")).to_be_visible()
         expect(box).to_have_value("river bank")
+        # Two long answers both fit in the box.
+        pair = f"{'a' * 290}; {'b' * 290}"
+        box.fill(pair)
+        box.blur()
+        expect(box).to_have_value(pair)
+        teacher.get_by_role("button", name="Duyệt câu 3").click()
+        expect(teacher.get_by_text("Đã duyệt 1/4")).to_be_visible()
         # While a box differs from the stored answer, review stays off.
         box.fill("river bank side")
         expect(teacher.get_by_role("button", name="Duyệt các câu không gắn cờ")).to_be_disabled()

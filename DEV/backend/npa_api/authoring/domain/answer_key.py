@@ -7,13 +7,14 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from ...shared.domain.answers import MAX_ANSWER, pickable
+from ...shared.domain.answers import MAX_ANSWER, listed, pickable
 from ...shared.domain.errors import DomainError
 from ...shared.domain.text import storable
 from .structure import Shape
 
 Origin = Literal["manual", "text_layer", "scan"]
 MAX_ANSWERS = 20
+LONG_WRITTEN = 100  # a longer answer is an option of a list, or an answer with its explanation
 
 # "1. E", "1) E", "1: E", "1 - E", "1 E". Whitespace must follow, so "12" and "1.5 km" are not pairs.
 NUMBERED = r"([0-9]{1,3})(?:\s*[.):-]\s+|\s+)(?![.):\-–—])"
@@ -59,6 +60,13 @@ def require_pickable(answers: Mapping[int, list[str]], questions: Mapping[int, S
         kind, _, options = questions[number]
         if not pickable(kind, options, accepted):
             raise DomainError("answer_not_option")
+
+
+def overlong(shape: Shape, answers: Collection[str]) -> bool:
+    """Whether a teacher must look at these one by one: a long answer that is none of the options."""
+    kind, _, options = shape
+    long = [a for a in answers if len(a) > LONG_WRITTEN]
+    return any(not listed(kind, options) or not pickable(kind, options, [a]) for a in long)
 
 
 def require_as_seen(stored: Mapping[int, StoredAnswer], seen: Mapping[int, list[str]]) -> None:

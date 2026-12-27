@@ -13,7 +13,8 @@ from test_m3_room import api, enter_room, field
 from test_manual_flow import shot, teacher_page
 
 OPTIONS = ["i. " + "Zorbs sleep under rivers. " * 11 + "Always.", "ii. " + "Moss and caves. " * 16 + "Never."]
-STUDENTS = [f"long-{name}@test.local" for name in ("pick", "refused", "stuck", "time", "two", "submit")]
+NAMES = ("pick", "refused", "stuck", "time", "two", "submit", "again", "back")
+STUDENTS = [f"long-{name}@test.local" for name in NAMES]
 SAVED, UNSENT = "Đã lưu lúc", "Chưa gửi được 1 câu"
 KEY = ["i", "moss", "caves", "river"]
 RIGHT = [OPTIONS[0], *KEY[1:]]  # what the page sends: the whole option, 296 characters
@@ -81,7 +82,8 @@ def status(page: Page) -> Any:
 
 
 def submit(page: Page) -> None:
-    page.get_by_role("alertdialog").get_by_role("button", name="Nộp bài").click()
+    # By keyboard: a text box can lie over the button (#221).
+    page.get_by_role("alertdialog").get_by_role("button", name="Nộp bài").press("Enter")
 
 
 def score(page: Page, right: int) -> None:
@@ -146,6 +148,47 @@ def test_submitting_warns_about_a_refused_answer_once_then_grades_the_rest(brows
     shot(page, "submit-warning")
     submit(page)
     score(page, 2)
+
+
+@pytest.mark.e2e
+def test_submitting_warns_again_when_another_answer_is_refused(browser: Browser) -> None:
+    page = room(browser, "again")
+    refuse(page, 3)
+    page.get_by_role("button", name="Nộp bài").click()
+    submit(page)
+    warning = page.get_by_role("alertdialog").get_by_role("alert")
+    expect(warning).to_contain_text("Còn 1 câu chưa gửi được")
+    page.get_by_role("alertdialog").get_by_role("button", name="Làm tiếp").click()
+    field(page, 3).fill(KEY[2])
+    expect(status(page)).to_contain_text(SAVED)
+    refuse(page, 4)
+    expect(status(page)).to_contain_text(UNSENT)
+    page.get_by_role("button", name="Nộp bài").click()
+    submit(page)
+    expect(page.get_by_role("button", name="Đang nộp…")).to_have_count(0)
+    expect(warning).to_contain_text("Còn 1 câu chưa gửi được")
+    submit(page)
+    score(page, 1)
+
+
+@pytest.mark.e2e
+def test_a_reload_drops_a_refused_answer_only_when_the_server_has_a_later_one(browser: Browser) -> None:
+    old = room(browser, "back")
+    field(old, 3).fill("first")
+    expect(status(old)).to_contain_text(SAVED)
+    refuse(old, 3)
+    expect(status(old)).to_contain_text(UNSENT)
+    old.reload()  # newer than the server's: kept
+    expect(status(old)).to_contain_text(UNSENT)
+    expect(field(old, 3)).to_have_value(re.compile("^bad"))
+    new = room(browser, "back")
+    field(new, 3).fill(KEY[2])
+    expect(status(new)).to_contain_text(SAVED)
+    old.reload()
+    expect(field(old, 3)).to_have_value(KEY[2])
+    field(old, 4).fill(KEY[3])
+    expect(status(old)).to_contain_text(SAVED)
+    assert saved(old) == {3: KEY[2], 4: KEY[3]}
 
 
 @pytest.mark.e2e

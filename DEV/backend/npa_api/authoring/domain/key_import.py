@@ -7,7 +7,7 @@ from dataclasses import dataclass, replace
 from typing import Literal
 
 from ...shared.domain.answers import listed, pickable
-from .answer_key import NUMBERED, StoredAnswer, normalize_answers
+from .answer_key import NUMBERED, StoredAnswer, normalize_answers, overlong
 from .regions import BBox
 from .structure import Shape
 
@@ -172,6 +172,6 @@ def decide(draft: KeyDraft, questions: Mapping[int, Shape], stored: StoredAnswer
     cut_short = bool(draft.line_numbers - questions.keys())
     limit = None if listed(kind, options) else word_limit  # an option of a list is picked whole
     fits = fits_question(draft.answers, kind, limit) and pickable(kind, options, draft.answers)
-    if draft.flagged or cut_short or not fits:
+    if draft.flagged or cut_short or not fits or overlong(questions[draft.number], draft.answers):
         return "fill_flagged"
     return "fill"
