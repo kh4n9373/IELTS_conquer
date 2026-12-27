@@ -68,7 +68,7 @@ class AnswerReviewChat:
             return withheld
         shown, result = None, "shown"
         try:
-            again = self._ask(chat, ask_again(messages, reply, withheld.reason, sources))
+            again = self._ask(chat, ask_again(messages, reply, sources))
             shown = check_reply(again, sources)
         except Withheld as err:
             result = err.reason

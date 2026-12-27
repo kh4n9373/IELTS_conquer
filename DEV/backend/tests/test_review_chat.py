@@ -475,6 +475,15 @@ def test_a_withheld_reply_is_asked_for_once_more(
     assert ours == [f"review chat withheld: {reason}; asked again: shown"]
 
 
+def test_a_reply_with_a_false_quote_and_a_band_is_told_both(h: Harness, one: tuple[StudentRef, str]) -> None:
+    fake = use(h, in_turn(f"{FALSE_QUOTE} Em được band 7.", "Vì B đúng."))
+    assert answer(ask(h, one[0].cookie, one[1])) == (200, {"reply": "Vì B đúng."})
+    [_, (system, again)] = fake.calls
+    assert '["the zorb king was very rich"]' in again[-1]["content"]
+    assert "without the number of any band" in again[-1]["content"]
+    assert "Do not say or hint whether the student would reach a band" in system
+
+
 def test_a_good_reply_is_asked_for_once(h: Harness, one: tuple[StudentRef, str]) -> None:
     fake = use(h, in_turn("Vì đáp án là B."))
     assert ask(h, one[0].cookie, one[1]).status == 200
