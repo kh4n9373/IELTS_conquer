@@ -124,7 +124,7 @@ class IdentityUseCases:
 def identity_use_cases(
     pool: Pool,
     now: Clock,
-    mailer: Mailer,
+    mailer: Mailer | None,
     google: GoogleVerifier | None,
     public_url: str,
     secure_cookies: bool,

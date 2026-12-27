@@ -29,6 +29,7 @@ from conftest import PASSWORD, Harness, Mail, Result
 from npa_api.app import build_app
 from npa_api.cli import create_admin_command
 from npa_api.server import ConsoleMailer, TokenInfoVerifier, create_app
+from npa_api.shared.infrastructure.logs import quiet_http_logs
 from npa_api.testing import url_for
 
 NO_ID = "00000000-0000-4000-8000-000000000001"
@@ -195,7 +196,9 @@ def test_the_session_cookie_is_the_same_from_every_way_in(h: Harness, w: World) 
         assert found[1] not in str(row)
 
 
-@pytest.mark.parametrize(("env", "secure"), [("production", True), ("development", False), (None, False)])
+@pytest.mark.parametrize(
+    ("env", "secure"), [("production", True), ("prod", True), ("development", False), (None, False)]
+)
 def test_the_cookie_is_secure_in_production(
     h: Harness, monkeypatch: pytest.MonkeyPatch, env: str | None, secure: bool
 ) -> None:
@@ -1324,6 +1327,66 @@ def test_the_development_mailer_writes_the_mail_to_the_log(caplog: pytest.LogCap
     [record] = caplog.records
     assert (record.name, record.levelname) == ("npa.mail", "WARNING")
     assert record.getMessage() == "[mail] to=a@test.local subject=Subject\nText"
+
+
+def forgot_and_create(h: Harness, monkeypatch: pytest.MonkeyPatch, env: str | None) -> tuple[Any, ...]:
+    """The real server under this APP_ENV: a reset for a known and an unknown email, then a new teacher."""
+    known, admin = fresh("mailoff"), fresh("mailadmin")
+    h.create_user(known, "teacher")
+    h.create_user(admin, "admin")
+    monkeypatch.delenv("APP_ENV", raising=False)
+    monkeypatch.delenv("GOOGLE_CLIENT_ID", raising=False)
+    if env is not None:
+        monkeypatch.setenv("APP_ENV", env)
+    monkeypatch.setenv("DATABASE_URL", url_for(h.db.name, "npa_app"))
+    with TestClient(create_app()) as client:
+        asked = [client.post("/api/auth/forgot", json={"email": e}) for e in (known, fresh("nobody"))]
+        cookie = client.post("/api/auth/login", json={"email": admin, "password": PASSWORD}).headers[
+            "set-cookie"
+        ]
+        body = {"email": fresh("mailnew"), "displayName": "Lan"}
+        headers = {"Cookie": cookie.split(";")[0], "Origin": "http://testserver"}
+        made = client.post("/api/admin/teachers", json=body, headers=headers)
+    return known, body["email"], [(r.status_code, r.content) for r in asked], made
+
+
+@pytest.mark.parametrize("env", ["production", "Production", "prod", "developement"])
+def test_without_a_mail_provider_no_link_is_logged_or_said_to_be_sent(
+    h: Harness, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, env: str
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    known, created, asked, made = forgot_and_create(h, monkeypatch, env)
+    # The same answer for both, so it does not tell which address has an account.
+    assert asked == [(503, b'{"error":"mail_unavailable"}')] * 2
+    assert (made.status_code, made.json()["activationSent"]) == (201, False)
+    for secret in ("token=", "reset-password", known, created):
+        assert secret not in caplog.text, secret
+    assert "password links are not sent" in caplog.text
+
+
+@pytest.mark.parametrize("env", [None, "", "development"])
+def test_a_developer_finds_the_password_link_in_the_log(
+    h: Harness, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, env: str | None
+) -> None:
+    known, created, asked, made = forgot_and_create(h, monkeypatch, env)
+    assert asked == [(204, b"")] * 2
+    assert (made.status_code, made.json()["activationSent"]) == (201, True)
+    mails = [r.getMessage() for r in caplog.records if r.name == "npa.mail"]
+    assert [m.split()[1] for m in mails] == [f"to={known}", f"to={created}"]
+    assert all("/reset-password?token=" in m for m in mails)
+
+
+def test_the_access_log_hides_invite_codes(caplog: pytest.LogCaptureFixture) -> None:
+    quiet_http_logs()
+    access = logging.getLogger("uvicorn.access")
+    caplog.set_level(logging.INFO, "uvicorn.access")
+    for path in ("/api/invites/ABCD2345", "/api/invites/ABCD2345/join", "/api/classes?x=1"):
+        access.info('%s - "%s %s HTTP/%s" %d', "1.2.3.4:5", "GET", path, "1.1", 200)
+    assert [r.getMessage() for r in caplog.records] == [
+        '1.2.3.4:5 - "GET /api/invites/*** HTTP/1.1" 200',
+        '1.2.3.4:5 - "GET /api/invites/***/join HTTP/1.1" 200',
+        '1.2.3.4:5 - "GET /api/classes?x=1 HTTP/1.1" 200',
+    ]
 
 
 def test_the_admin_from_the_command_line_can_sign_in(h: Harness, monkeypatch: pytest.MonkeyPatch) -> None:

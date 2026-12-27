@@ -185,6 +185,7 @@ DOMAIN_ERRORS: dict[str, tuple[int, str]] = {
     "invalid_credentials": (401, "invalid_credentials"),
     "invalid_google_token": (401, "invalid_google_token"),
     "google_unavailable": (503, "google_unavailable"),
+    "mail_unavailable": (503, "mail_unavailable"),
     "teacher_pending": (403, "teacher_pending"),
     "invalid_token": (400, "invalid_token"),
     "invite_required": (400, "invite_required"),

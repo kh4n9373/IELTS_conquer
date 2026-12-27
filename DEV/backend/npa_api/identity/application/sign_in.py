@@ -113,11 +113,13 @@ class SignOut:
 class SendPasswordLink:
     begin: BeginSystem
     now: Clock
-    mailer: Mailer
+    mailer: Mailer | None  # None: no mail provider is set up
     public_url: str
 
     def __call__(self, email: str, ttl: timedelta, subject: str) -> bool:
         """Returns False when the email has no active account or the mail could not be sent."""
+        if self.mailer is None:  # before the lookup, so the answer is the same for every email
+            raise DomainError("mail_unavailable")
         token = new_token()
         now = self.now()
         with self.begin() as accounts:

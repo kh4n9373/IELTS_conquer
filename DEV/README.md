@@ -117,7 +117,14 @@ When the reply has a false quote or a band, the student does not see it. The ser
 
 Nothing of it is stored here. The student must have agreed to AI use and have no attempt in progress.
 
-In development, password and activation links are printed in the API log. Set `APP_ENV=production` to turn on secure cookies and trust forwarded headers from `FORWARDED_ALLOW_IPS`.
+### APP_ENV
+
+- **Empty or `development`:** password and activation links are printed in the API log.
+- **`production`, or any other value (so a typo is safe):** cookies are secure, forwarded headers are trusted from `FORWARDED_ALLOW_IPS`, and no password link is ever logged.
+
+**A server must set `APP_ENV=production`**; left empty, it prints the links.
+
+No mail provider is chosen yet, so in production mail is off. The API starts, logs one warning, and sign-in with a password or Google works. "Forgot password" answers 503 `mail_unavailable` for every email, and a new teacher account is created with `activationSent: false`: that teacher can only sign in with Google.
 
 ## Cổng AI
 
