@@ -1,7 +1,8 @@
 """The questions of a test, compared and grouped. Pure: no database, no HTTP."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from typing import Any
+from uuid import UUID
 
 from ...shared.domain.errors import DomainError
 
@@ -14,6 +15,16 @@ def require_room(last: int, added: int) -> None:
     """Imported questions are numbered after the last one."""
     if last + added > MAX_IMPORTED:
         raise DomainError("too_many_questions")
+
+
+def kept_questions(
+    stored: Mapping[UUID, int], numbers: Collection[int], sent: Mapping[int, UUID | None]
+) -> dict[int, int]:
+    """New number to old number, for every question that was already there. `sent` holds the ids that came
+    with the numbers, None for a new question. A number sent without an id is the question that had it."""
+    kept = {n: stored[i] for n, i in sent.items() if i is not None and i in stored}
+    free = set(stored.values()) - set(kept.values())
+    return kept | {n: n for n in numbers if n not in sent and n in free}
 
 
 def changed_questions(old: Mapping[int, Shape], new: Mapping[int, Shape]) -> list[int]:

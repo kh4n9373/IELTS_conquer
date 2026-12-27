@@ -306,7 +306,9 @@ def test_every_field_is_stored(h: Harness, me: authoring.Teacher) -> None:
         }
 
     colours = ["red", "blue", "green"]
-    assert [q for s in (one, two) for q in s["questions"]] == [
+    imported = [q for s in (one, two) for q in s["questions"]]
+    assert len({q.pop("id") for q in imported}) == len(imported)
+    assert imported == [
         question(3, "multiple_choice", "Do it\n\nChoose two\n\nPrompt 0", colours, lead=3),
         question(4, "multiple_choice", "Prompt 1", colours, lead=3),
         question(5, "multiple_choice", "Do it\n\nPrompt 0", ["x" * 299 + "…", "blue"]),

@@ -53,6 +53,8 @@ const next = () => ++uidSeq;
 /** Edits not saved yet, per test, so moving to another step and back keeps them.
  * shortcut: lost on a page reload, move to sessionStorage if that bites. */
 const unsaved = new Map<string, DraftSection[]>();
+/** What the server last had for each question here, by uid. A save marks as reviewed only what differs from it. */
+const stored = new Map<number, { id: string; answers: string; typed: boolean }>();
 
 /** Points each grouped question at its group's first question by uid, so renumbering keeps the set. */
 function withGroups(qs: DraftQ[], groups: (number | null)[]): DraftQ[] {
@@ -72,7 +74,9 @@ function fromServer(sections: Section[], items: KeyItem[]): DraftSection[] {
     unitsSecondary: s.unitsSecondary,
     qs: withGroups(s.questions.map((q) => {
       const answers = items.find((i) => i.number === q.number)?.answers ?? [];
-      return { uid: next(), number: q.number, type: q.questionType, prompt: q.prompt, options: q.options, wordLimit: q.wordLimit, answer: isChoice(q.questionType) ? answers[0] ?? '' : answers.join('; ') };
+      const draft: DraftQ = { uid: next(), number: q.number, type: q.questionType, prompt: q.prompt, options: q.options, wordLimit: q.wordLimit, answer: isChoice(q.questionType) ? answers[0] ?? '' : answers.join('; ') };
+      stored.set(draft.uid, { id: q.id, answers: JSON.stringify(keyAnswers(draft)), typed: false });
+      return draft;
     }), s.questions.map((q) => q.answerGroup ?? null)),
   }));
 }
@@ -225,7 +229,10 @@ function QuestionsEditor({ sections, items, tab, onReload }: { sections: Section
         ranges: [],
         questions: numbered.map(({ q, number }) => {
           const lead = q.group != null && q.type === 'multiple_choice' ? numOf.get(q.group) : undefined;
+          const answers = keyAnswers(q);
+          const was = stored.get(q.uid);
           return {
+            id: was?.id ?? null,
             number,
             questionType: q.type,
             prompt: q.prompt.trim(),
@@ -233,7 +240,8 @@ function QuestionsEditor({ sections, items, tab, onReload }: { sections: Section
             options: q.options.map((o) => o.trim()).filter(Boolean),
             ...(GROUP_OF[q.type] === 'completion' && q.wordLimit ? { wordLimit: q.wordLimit } : {}),
             ...(lead !== undefined ? { answerGroup: lead } : {}),
-            answers: keyAnswers(q),
+            answers,
+            answerFrom: was?.answers !== JSON.stringify(answers) ? 'typing' : was.typed ? 'typed' : 'stored',
           };
         }),
       });
@@ -249,6 +257,12 @@ function QuestionsEditor({ sections, items, tab, onReload }: { sections: Section
       setBadPages(built === null);
       if (built === null) throw new Error(m.badPages);
       const saved = await testsApi.putStructure(test.id, built);
+      const ids = new Map(saved.sections.flatMap((s) => s.questions).map((q) => [q.number, q.id]));
+      const sent = built.flatMap((s) => s.questions ?? []);
+      list.flatMap((d) => d.qs).forEach((q, i) => {
+        const { number, answers, answerFrom } = sent[i]!;
+        stored.set(q.uid, { id: ids.get(number)!, answers: JSON.stringify(answers), typed: answerFrom !== 'stored' });
+      });
       client.setQueryData(detailKey(test.id), (old: typeof test | undefined) => (old ? { ...old, sections: saved.sections } : old));
       client.invalidateQueries({ queryKey: ['test', test.id] });
       if (unsaved.get(test.id) === list) unsaved.delete(test.id);
