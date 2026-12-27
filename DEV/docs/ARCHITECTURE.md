@@ -25,7 +25,7 @@ Checked against the real exam files before any code was written:
 | Database | PostgreSQL with Row-Level Security, plain SQL migrations and the `psycopg` driver | Tenant isolation is enforced below application code. Policies, grants and definer functions are hand-written SQL, so an ORM adds little |
 | Jobs | Two PostgreSQL job tables, `ocr_jobs` and `explain_jobs`, and one `npa-worker` process | Two job types need no Redis and no extra dependency |
 | Files | Private S3-compatible storage, with MinIO for development. Short-lived signed URLs | NFR-07 |
-| OCR | PaddleOCR hosted API (`PaddleOCR-VL-1.5`), called only by the worker | The student PDF has no text layer. See "M2 storage, worker and OCR" |
+| OCR | PaddleOCR hosted API (`PaddleOCR-VL-1.5`), or MinerU on the worker's machine with `OCR_ENGINE=mineru` ([ADR 0004](../../docs/adr/0004-doc-de-scan-bang-mineru-tren-may.md)). Only the worker uses them | The student PDF has no text layer. See "M2 storage, worker and OCR" |
 | AI today | Plain HTTP calls. Explanations, the general chat and the review chat on the Result page (off by default): Groq when `GROQ_API_KEY` is set, then Gemini. Questions from page text: Gemini | Small features, no tools and no agent loop |
 | AI tutor (M5, **planned**) | Anthropic Python SDK, Messages API, our own loop. `claude-opus-5-5`, set per task in versioned config | Full control of hooks, permissions and budgets. Moving a task to a cheaper model is a PO decision backed by eval results |
 | Deploy | Docker Compose for local PostgreSQL and MinIO. Hosting with Caddy for TLS is **planned**, region pending (issue 1) | Enough for the pilot and portable between hosts |
@@ -40,7 +40,7 @@ Browser (React SPA)
    ▼
 API (FastAPI, `npa-api`) ───► PostgreSQL (RLS) ◄─── Worker (`npa-worker`)
    │    │                                             │    │
-   │    └─────────► Private file storage ◄────────────┘    ├─► PaddleOCR (page text)
+   │    └─────────► Private file storage ◄────────────┘    ├─► PaddleOCR or a MinerU process (page text)
    │                (MinIO in development)                 └─► Gemini, Groq (questions, explanations)
    └─► Groq, Gemini (chat)
 ```
@@ -53,9 +53,9 @@ The providers are hosted outside this system. A separate AI service without data
 - **Worker:** one process with two loops, one per job table. A job is claimed with a lease (15 minutes for a file, 10 for explanations) and tried at most 3 times. A worker that lost its lease cannot write a result.
 - **What starts OCR:** two actions of the teacher. **Scan** on a key file without a text layer, or uploading a student PDF with `?process=true` (the PDF flow in the web app does this). Each records `ocr_approved_at` and `ocr_approved_by` on that file, writes an audit row and adds an `ocr_jobs` row. A student PDF uploaded without `process` is stored and nothing is queued. `POST /api/tests/{id}/ocr` queues a failed student PDF again and refuses an unapproved one.
 - **OCR approval:** `app.ocr_claim` (migration `0004`) refuses any job whose file has no approval or whose test is archived. Approval belongs to one stored file: a replacement is a new row with no approval.
-- **What the worker does with a file:** a student PDF with a text layer is read here and never sent to PaddleOCR; one without goes there. The page text is stored and then goes to Gemini, which turns it into questions. They fill a draft that has no questions yet, and never overwrite the teacher's. A scanned key fills the draft answer key, which the teacher still reviews. An OCR failure does not block typing the questions and the key by hand, or publishing.
+- **What the worker does with a file:** a student PDF with a text layer is read here without OCR; one without goes to PaddleOCR, or with `OCR_ENGINE=mineru` to a MinerU process on this machine. That process gets no key or setting of the worker, ends after at most 10 minutes, and its folder is removed even when the worker is killed. Text in a drawing is stored between `[Picture]` and `[End of picture]`. The page text is stored and then goes to Gemini, which turns it into questions. They fill a draft that has no questions yet, and never overwrite the teacher's. A scanned key fills the draft answer key, which the teacher still reviews. An OCR failure does not block typing the questions and the key by hand, or publishing.
 - **Explanations:** an `explain_jobs` row is added when a test is assigned, when its key is corrected, and when someone opens a review that lacks one. At most one job per test waits or runs. What a reply lacks (cut at its length limit, or a false quote) is asked for once more, of Gemini; if some is still missing, the job keeps the rest and tries again for only that, three tries in all, then ends as `failed`. The prompt holds the passage, the questions and the approved answers, never student data.
-- **When data leaves the machine:** files and page text only when a worker runs, and only for an approved file. A queued row on an approved file is a pending transfer: any worker started later will send it. The API never calls PaddleOCR. It calls Groq or Gemini only for the two chats, after the student gave AI consent. The general chat sends a fixed instruction and its messages. The review chat (`AI_REVIEW_CHAT=1`) also sends data of one released attempt of that student: the questions asked about with their approved answers, the student's answers and the teacher's comments, their passages, and which questions were right.
+- **When data leaves the machine:** files and page text only when a worker runs, and only for an approved file. With `OCR_ENGINE=mineru` the files stay and only the page text leaves. A queued row on an approved file is a pending transfer: any worker started later will send it. The API never calls PaddleOCR. It calls Groq or Gemini only for the two chats, after the student gave AI consent. The general chat sends a fixed instruction and its messages. The review chat (`AI_REVIEW_CHAT=1`) also sends data of one released attempt of that student: the questions asked about with their approved answers, the student's answers and the teacher's comments, their passages, and which questions were right.
 - **Unconfirmed (lawyer list):** the providers' retention, training use and processing location. Real exam content must not be sent until these are answered.
 - **Real pilot status:** the real pilot has **not** been sent to OCR. It exists only as a local draft, its queued OCR row was removed, and its answers are unreviewed. A teacher still has to check the page mapping and review the answers.
 
@@ -111,7 +111,7 @@ The test sees imports only. Today the AI code runs inside the API and the worker
 - Each regrade creates a new immutable `grading_run`. Comments and causes live outside runs, so they survive (S6). A key correction and its regrade are one transaction ([ADR 0003](../../docs/adr/0003-sua-dap-an-va-cham-lai-mot-giao-dich.md)).
 - Grading runs in the submit transaction to meet the 5-second target.
 
-**Key entry:** a PDF with a text layer is parsed without AI, which covers the pilot key. A key without one is scanned with PaddleOCR, and doubtful answers are flagged. Either way, the teacher approves 100% before publishing.
+**Key entry:** a PDF with a text layer is parsed without AI, which covers the pilot key. A key without one is scanned by the OCR engine, and doubtful answers are flagged. Either way, the teacher approves 100% before publishing.
 
 ## 5. AI harness (M5, planned)
 

@@ -12,6 +12,7 @@ import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
+from pathlib import Path
 from types import FrameType
 
 import httpx
@@ -21,6 +22,7 @@ from .authoring.application.ocr_ports import Claim, OcrProvider, OcrWork, Parser
 from .authoring.domain.ocr import ErrorCode, OcrError
 from .authoring.infrastructure.answer_keys import PostgresAnswerKeys
 from .authoring.infrastructure.gemini import GeminiParser
+from .authoring.infrastructure.mineru import MineruOcrProvider
 from .authoring.infrastructure.ocr_jobs import PostgresClaimedJob, claim_job, settle_job
 from .authoring.infrastructure.paddle import PaddleOcrProvider
 from .authoring.infrastructure.pdf_lines import pdf_lines
@@ -42,6 +44,8 @@ log = logging.getLogger("npa.ocr")
 explain_log = logging.getLogger("npa.explain")
 
 REQUIRED = ("DATABASE_URL", *S3_NAMES, "BAIDU_OCR_ACCESS_TOKEN", "GEMINI_API_KEY")
+OCR_ENGINES = ("paddle", "mineru")
+OCR_FOLDER = Path(__file__).resolve().parents[2] / "ocr"  # DEV/ocr
 
 Sleep = Callable[[float], None]
 
@@ -151,9 +155,18 @@ def explain_loop(pool: Pool, llm: Llm, stop: threading.Event, now: Clock, again:
             stop.wait(IDLE_SECONDS)
 
 
+def mineru_provider() -> MineruOcrProvider:
+    command = [str(OCR_FOLDER / ".venv/bin/python"), str(OCR_FOLDER / "read.py")]
+    return MineruOcrProvider(command, OCR_FOLDER / "home")
+
+
 def main() -> None:
+    engine = os.environ.get("OCR_ENGINE") or "paddle"
+    if engine not in OCR_ENGINES:
+        sys.exit(f"OCR_ENGINE must be one of: {', '.join(OCR_ENGINES)}")
     values = {name: os.environ.get(name, "") for name in REQUIRED}
-    missing = [name for name, value in values.items() if not value]
+    unused = "BAIDU_OCR_ACCESS_TOKEN" if engine == "mineru" else None
+    missing = [name for name, value in values.items() if not value and name != unused]
     if missing:
         sys.exit(f"Missing required setting: {', '.join(missing)}")
     logging.basicConfig(level=logging.INFO)
@@ -163,12 +176,15 @@ def main() -> None:
     store = create_store()
     if store is None:
         sys.exit("Storage settings are incomplete")
+    mineru = mineru_provider() if engine == "mineru" else None
+    if mineru and not mineru.check():
+        sys.exit("MinerU or its models are not installed: see 'Read scans on this machine' in DEV/README.md")
 
     pool = open_pool(values["DATABASE_URL"], max_size=4)
     clock = lambda: datetime.now(UTC)  # noqa: E731
     try:
         with httpx.Client(follow_redirects=False) as client:
-            provider = PaddleOcrProvider(values["BAIDU_OCR_ACCESS_TOKEN"], client)
+            provider = mineru or PaddleOcrProvider(values["BAIDU_OCR_ACCESS_TOKEN"], client)
             model = os.environ.get("GEMINI_MODEL") or DEFAULT_MODEL
             parser = GeminiParser(values["GEMINI_API_KEY"], client, model)
             # Groq goes first. What its reply lacks, Gemini writes.
