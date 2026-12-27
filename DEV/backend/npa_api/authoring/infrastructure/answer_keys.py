@@ -138,6 +138,20 @@ class PostgresAnswerKeys:
             (version_id, list(numbers)),
         ).rowcount
 
+    def renumber(self, version_id: UUID, moves: Mapping[int, int]) -> None:
+        # In two steps, through numbers no question can have: answers may swap places.
+        self.tx.execute(
+            """update keys.answer_key_items set question_number = question_number + 1000000
+               where version_id = %s and question_number = any(%s)""",
+            (version_id, list(moves)),
+        )
+        self.tx.execute(
+            """update keys.answer_key_items i set question_number = m.new
+               from unnest(%s::int[], %s::int[]) as m (old, new)
+               where i.version_id = %s and i.question_number = m.old + 1000000""",
+            (list(moves), list(moves.values()), version_id),
+        )
+
     def delete_above(self, version_id: UUID, number: int) -> None:
         self.tx.execute(
             "delete from keys.answer_key_items where version_id = %s and question_number > %s",

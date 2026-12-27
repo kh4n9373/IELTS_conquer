@@ -171,7 +171,7 @@ def test_a_letter_that_is_no_option_of_a_word_bank_blocks_publishing(h: Harness)
     assert blockers(h, cookie, tid) == ["answer_not_option"]
     assert h.call(cookie, "POST", f"/api/tests/{tid}/publish").status == 409
     for options, answer in ((BARE, "fish"), (BOX, "A"), ([], "A")):
-        ready = q | {"options": options, "answers": [answer]}
+        ready = q | {"options": options, "answers": [answer], "answerFrom": "typing"}
         assert structure(h, cookie, tid, [ready]).status == 200
         assert blockers(h, cookie, tid) == []
 

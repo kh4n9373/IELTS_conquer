@@ -57,7 +57,7 @@ class PostgresTestRows:
             (test_id,),
         ).fetchall()
         questions = self.tx.execute(
-            """select section_id, number, question_type as "questionType", word_limit as "wordLimit",
+            """select id, section_id, number, question_type as "questionType", word_limit as "wordLimit",
                       answer_group as "answerGroup", prompt, options
                from questions where test_id = %s order by number""",
             (test_id,),

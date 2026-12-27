@@ -1,6 +1,7 @@
 """The one question schema. Teachers send it, the PDF parser returns it, and both write through here."""
 
-from typing import Annotated
+from typing import Annotated, Literal
+from uuid import UUID
 
 from pydantic import Field, field_validator, model_validator
 
@@ -35,8 +36,14 @@ class RangeBody(Body):
 
 
 class QuestionBody(Body):
-    """One question. `answers` None leaves the key alone; [] clears this question's answer."""
+    """One question. `answers` None leaves the key alone; [] clears this question's answer.
 
+    `id` says which stored question this is, whatever its number is now; null is a new one.
+    `answerFrom` says where the page has `answers` from: the teacher changed them since the last save
+    (`typing`), typed them on this visit and saved them (`typed`), or only opened them (`stored`).
+    Without it, an answer that differs from the stored one counts as typed."""
+
+    id: Annotated[UUID, Field(strict=False)] | None = None
     number: Number
     questionType: QuestionType  # noqa: N815
     wordLimit: Annotated[int, Field(ge=1, le=20)] | None = None  # noqa: N815
@@ -44,6 +51,7 @@ class QuestionBody(Body):
     options: Annotated[list[OptionField], Field(max_length=26)] = []
     answerGroup: Number | None = None  # noqa: N815  # "choose two": graded together, either order
     answers: Annotated[list[str], Field(max_length=20)] | None = None
+    answerFrom: Literal["typing", "typed", "stored"] | None = None  # noqa: N815
 
     @field_validator("answers")
     @classmethod
@@ -71,7 +79,14 @@ class StructureBody(Body):
         numbers = [n for _, n, *_ in self.rows()]
         if len(numbers) != len(set(numbers)) or len(numbers) > MAX_QUESTIONS:
             raise ValueError("repeated question number")
+        ids = [i for i in self.ids().values() if i is not None]
+        if len(ids) != len(set(ids)):
+            raise ValueError("repeated question id")
         return self
+
+    def ids(self) -> dict[int, UUID | None]:
+        """By number, only for the questions sent with an id. Null counts: it says the question is new."""
+        return {q.number: q.id for s in self.sections for q in s.questions if "id" in q.model_fields_set}
 
     def rows(self) -> list[tuple[int, int, str, int | None, int | None, str, list[str]]]:
         """Every question as (section index, number, type, word limit, answer group, prompt, options)."""

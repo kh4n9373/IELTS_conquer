@@ -91,7 +91,8 @@ def _tidy(raw: dict[str, Any]) -> dict[str, Any]:
                 q["prompt"] = _clip(q.get("prompt"), 2000)
                 options = [_clip(o, MAX_ANSWER) for o in q.get("options") or []]
                 q["options"] = [o for o in options if o][:26]
-                q.pop("answers", None)
+                for ours in ("answers", "answerFrom", "id"):
+                    q.pop(ours, None)
     return raw
 
 

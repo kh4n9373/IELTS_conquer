@@ -57,7 +57,7 @@ export type TestSummary = {
 };
 
 export type JobState = { state: 'queued' | 'running' | 'done' | 'failed'; errorCode: string | null };
-export type SectionQuestion = { number: number; questionType: QuestionType; wordLimit: number | null; answerGroup?: number | null; prompt: string; options: string[] };
+export type SectionQuestion = { id: string; number: number; questionType: QuestionType; wordLimit: number | null; answerGroup?: number | null; prompt: string; options: string[] };
 export type SectionRange = { from: number; to: number; questionType: QuestionType; wordLimit: number | null; answerGroup?: number | null };
 export type Section = {
   id: string;
@@ -127,6 +127,19 @@ export type Correction = {
 };
 export type KeyHistory = { version: number | null; submittedAttempts: number; corrections: Correction[] };
 
+export type StructureQuestion = {
+  /** The stored question this one is, whatever its number is now; null for a new one. */
+  id: string | null;
+  number: number;
+  questionType: QuestionType;
+  wordLimit?: number;
+  prompt: string;
+  options: string[];
+  answerGroup?: number;
+  answers?: string[];
+  /** Changed since the last save, typed on this visit and saved, or only opened. Only the first is reviewed by a save. */
+  answerFrom?: 'typing' | 'typed' | 'stored';
+};
 export type StructureSection = {
   title: string;
   suggestedMinutes: number | null;
@@ -137,7 +150,7 @@ export type StructureSection = {
   ranges: { from: number; to: number; questionType: QuestionType; wordLimit?: number; answerGroup?: number }[];
   body?: string;
   /** `answers` [] clears that question's answer; leaving it out keeps the key as it is. */
-  questions?: { number: number; questionType: QuestionType; wordLimit?: number; prompt: string; options: string[]; answerGroup?: number; answers?: string[] }[];
+  questions?: StructureQuestion[];
 };
 
 export type CreateTest = { title: string; sourceType: SourceType; testType: TestType; durationMinutes: number; authoring?: Authoring };

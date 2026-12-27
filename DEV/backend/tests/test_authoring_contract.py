@@ -222,6 +222,7 @@ def test_structure_json(h: Harness, me: Teacher) -> None:
     one, two = res.json["sections"]
     choice, *rest = one["questions"]
     assert choice == {
+        "id": choice["id"],
         "number": 1,
         "questionType": "multiple_choice",
         "wordLimit": None,
@@ -229,7 +230,7 @@ def test_structure_json(h: Harness, me: Teacher) -> None:
         "prompt": "Pick one",
         "options": ["red", "blue"],
     }
-    assert list(choice) == ["number", "questionType", "wordLimit", "answerGroup", "prompt", "options"]
+    assert list(choice) == ["id", "number", "questionType", "wordLimit", "answerGroup", "prompt", "options"]
     assert [(q["number"], q["wordLimit"]) for q in rest] == [(3, 2), (4, None), (5, None)]
     assert [q["number"] for q in two["questions"]] == [2]
     names = "id position title body suggestedMinutes passagePages questionPages unitsPrimary unitsSecondary"
@@ -493,7 +494,7 @@ def test_audit_of_structure_publish_and_archive(h: Harness, me: Teacher) -> None
     save(h, me.cookie, tid, [changed[0] | {"answers": ["zebra"]}, changed[1] | {"answers": []}])
     save(h, me.cookie, tid, [changed[0], changed[1] | {"answers": ["zebra"]}])
     # A changed question loses its review first; the answer sent with it is then reviewed.
-    save(h, me.cookie, tid, [CHOICE | {"answers": ["zebra"]}, changed[1]])
+    save(h, me.cookie, tid, [CHOICE | {"answers": ["zebra"], "answerFrom": "typing"}, changed[1]])
     assert blockers(h, me, tid) == []
     assert publish(h, me, tid).status == 200
     assert archive(h, me, tid).status == archive(h, me, tid).status == 200
@@ -572,7 +573,12 @@ def test_a_typed_answer_counts_as_reviewed(h: Harness, me: Teacher) -> None:
         (tid,),
     )
     [start] = h.owner_rows("select now() as at")
+    was = items(h, tid)
+    # The answer it already has does not count as typed (#227), unless the page says that it was.
     assert save(h, me.cookie, tid, [CHOICE | {"answers": ["B"]}, WORDS]).status == 200
+    assert items(h, tid) == was
+    typing = CHOICE | {"answers": ["B"], "answerFrom": "typing"}
+    assert save(h, me.cookie, tid, [typing, WORDS]).status == 200
     [end] = h.owner_rows("select now() as at")
     typed, untouched = items(h, tid)[1], items(h, tid)[2]
     # The database clock, not the app's.

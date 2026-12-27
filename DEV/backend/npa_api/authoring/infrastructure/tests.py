@@ -54,7 +54,13 @@ class PostgresTests:
         )
         return {r["number"]: (r["question_type"], r["word_limit"], r["options"]) for r in rows}
 
-    def replace_structure(self, test_id: UUID, teacher_id: UUID, body: StructureBody) -> None:
+    def question_ids(self, test_id: UUID) -> dict[UUID, int]:
+        rows = self.tx.execute("select id, number from questions where test_id = %s", (test_id,))
+        return {r["id"]: r["number"] for r in rows}
+
+    def replace_structure(
+        self, test_id: UUID, teacher_id: UUID, body: StructureBody, ids: Mapping[int, UUID]
+    ) -> None:
         self.tx.execute("delete from sections where test_id = %s", (test_id,))
         section_ids = []
         for position, s in enumerate(body.sections, start=1):
@@ -68,11 +74,12 @@ class PostgresTests:
             section_ids.append(created["id"])
         for index, number, kind, word_limit, group, prompt, options in body.rows():
             self.tx.execute(
-                """insert into questions (test_id, teacher_id, section_id, number, question_type, word_limit,
-                     answer_group, prompt, options)
-                   values (%s, %s, %s, %s, %s, %s, %s, %s, %s)""",
-                (test_id, teacher_id, section_ids[index], number, kind, word_limit, group, prompt, options),
-            )
+                """insert into questions (id, test_id, teacher_id, section_id, number, question_type,
+                     word_limit, answer_group, prompt, options)
+                   values (coalesce(%s, gen_random_uuid()), %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
+                (ids.get(number), test_id, teacher_id, section_ids[index], number, kind, word_limit,
+                 group, prompt, options),
+            )  # fmt: skip
 
     def last(self, test_id: UUID) -> LastNumbers:
         [row] = self.tx.execute(
