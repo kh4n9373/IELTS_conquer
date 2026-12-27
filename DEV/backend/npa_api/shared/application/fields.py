@@ -6,6 +6,7 @@ from typing import Annotated
 from pydantic import AfterValidator, BaseModel, ConfigDict
 from pydantic.alias_generators import to_camel
 
+from ..domain.answers import MAX_ANSWER
 from ..domain.text import normalize_email, storable
 
 
@@ -41,5 +42,5 @@ NameField = Annotated[str, AfterValidator(_sized(1, 120, trim=True))]
 PassageField = Annotated[str, AfterValidator(_sized(0, 50000))]
 PromptField = Annotated[str, AfterValidator(_sized(0, 2000, trim=True))]
 CommentField = Annotated[str, AfterValidator(_sized(1, 2000, trim=True))]
-OptionField = Annotated[str, AfterValidator(_sized(1, 300, trim=True))]
+OptionField = Annotated[str, AfterValidator(_sized(1, MAX_ANSWER, trim=True))]
 InviteCode = Annotated[str, AfterValidator(_sized(1, 32, trim=True))]

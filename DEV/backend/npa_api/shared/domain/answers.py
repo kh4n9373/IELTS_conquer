@@ -7,6 +7,8 @@ from typing import Any, Literal
 
 RuleSet = Literal["standard-1", "pilot-1"]
 
+# The longest option, so also the longest answer of a student or a key: a pick is the whole option.
+MAX_ANSWER = 300
 _TRAILING = ".,;:!?"
 _FORMS = {
     "tfng": {"t": "true", "f": "false"},

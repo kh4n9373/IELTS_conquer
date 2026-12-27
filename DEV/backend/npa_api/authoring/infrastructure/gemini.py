@@ -10,6 +10,7 @@ from typing import Any
 import httpx
 from pydantic import ValidationError
 
+from ...shared.domain.answers import MAX_ANSWER
 from ...shared.domain.question_types import QUESTION_TYPES
 from ...shared.infrastructure.gemini import DEFAULT_MODEL, URL, reply_text
 from ..application.structure import StructureBody
@@ -88,7 +89,8 @@ def _tidy(raw: dict[str, Any]) -> dict[str, Any]:
         for q in section.get("questions", []) if isinstance(section.get("questions"), list) else []:
             if isinstance(q, dict):
                 q["prompt"] = _clip(q.get("prompt"), 2000)
-                q["options"] = [_clip(o, 300) for o in q.get("options") or [] if _clip(o, 300)][:26]
+                options = [_clip(o, MAX_ANSWER) for o in q.get("options") or []]
+                q["options"] = [o for o in options if o][:26]
                 q.pop("answers", None)
     return raw
 

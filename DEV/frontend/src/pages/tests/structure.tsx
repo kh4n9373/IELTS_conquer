@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { PdfViewer, pdfUrlKey } from '../../components/pdf-viewer';
 import { Empty, ErrorAlert, Icon, Loading } from '../../components/ui';
+import { MAX_ANSWER } from '../../lib/exam-api';
 import { useI18n } from '../../lib/i18n';
 import { GROUP_OF, QUESTION_TYPES, testsApi, type KeyItem, type QuestionType, type Section, type StructureSection, type TestDetail } from '../../lib/tests-api';
 import { detailKey, useTest } from './editor';
@@ -406,7 +407,7 @@ function QuestionsEditor({ sections, items, tab, onReload }: { sections: Section
                             ) : (
                               <span className="mq-letter">{q.type === 'summary_completion' ? i + 1 : letter}</span>
                             )}
-                            <input type="text" value={o} maxLength={300} aria-label={`${optionLabel} ${q.type === 'summary_completion' ? i + 1 : letter}`}
+                            <input type="text" value={o} maxLength={MAX_ANSWER} aria-label={`${optionLabel} ${q.type === 'summary_completion' ? i + 1 : letter}`}
                               onChange={(e) => patchQ(q.uid, { options: q.options.map((x, j) => (j === i ? e.target.value : x)) })} />
                             {!locked && <button type="button" className="ghost mq-remove" aria-label={m.removeOption} onClick={() => patchQ(q.uid, { options: q.options.filter((_, j) => j !== i), answer: isChoice(q.type) ? '' : q.answer })}>×</button>}
                           </div>

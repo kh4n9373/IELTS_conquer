@@ -10,6 +10,7 @@ from pydantic import AfterValidator, Field
 
 from ...shared.api.http import GuardedRoute, IdentityDep, access
 from ...shared.application.fields import CamelBody
+from ...shared.domain.answers import MAX_ANSWER
 from ...shared.domain.identity import Role
 from ...shared.domain.text import storable
 from ..application.attempts import AttemptQueries, ClaimAttempt, SaveAnswers, StartAttempt, SubmitAttempt
@@ -47,7 +48,7 @@ class StartBody(CamelBody):
 
 class Item(CamelBody):
     number: Annotated[int, Field(ge=1, le=1000)]
-    value: Annotated[Text, Field(max_length=200)]
+    value: Annotated[Text, Field(max_length=MAX_ANSWER)]
     marked_for_review: bool
     seq: Annotated[int, Field(ge=0, le=2**53)]
 

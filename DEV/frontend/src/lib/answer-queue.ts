@@ -2,9 +2,10 @@ import type { AnswerItem, SaveResult } from './exam-api';
 
 export type SendBatch = (items: AnswerItem[]) => Promise<SaveResult>;
 export type PendingAnswer = { number: number; value: string; marked: boolean; seq: number };
-/** `stale` means another device took over. `rejected` means the server refuses this attempt's saves. */
+/** `stale` means another device took over. `rejected` means the server refuses all saves of this attempt. */
 export type QueueState = 'idle' | 'saving' | 'offline' | 'stale' | 'rejected';
-export type QueueSnapshot = { state: QueueState; pending: number; savedAt: string | null };
+/** `pending` counts the `refused` answers too: the server does not hold them. */
+export type QueueSnapshot = { state: QueueState; pending: number; refused: number; savedAt: string | null };
 
 export type AnswerQueue = {
   /** Keeps the answer on this device at once and sends it soon. Returns the answer's sequence number. */
@@ -15,6 +16,8 @@ export type AnswerQueue = {
   restore: () => Promise<PendingAnswer[]>;
   flush: () => Promise<void>;
   pending: () => number;
+  /** Answers the server refused by themselves. Kept here, and sent again once edited or after a reload. */
+  refused: () => number;
   entries: () => PendingAnswer[];
   /** After a new claim: sends whatever is waiting. */
   resume: () => void;
@@ -26,6 +29,8 @@ const DEBOUNCE_MS = 800;
 const MAX_WAIT_MS = 10_000;
 const RETRY_MS = 10_000;
 const BATCH = 40;
+// About what was sent, not about the attempt: one bad answer makes the server refuse its whole batch.
+const REFUSED = [400, 413, 422];
 const DB_NAME = 'panxg-exam';
 const STORE = 'answers';
 
@@ -53,6 +58,7 @@ const done = (tx: IDBTransaction) =>
 
 export function createAnswerQueue(attemptId: string, send: SendBatch): AnswerQueue {
   const entries = new Map<number, PendingAnswer>();
+  const refused = new WeakSet<PendingAnswer>(); // an edit makes a new entry, which is sent again
   const seqs = new Map<number, number>();
   const listeners = new Set<(s: QueueSnapshot) => void>();
   let state: QueueState = 'idle';
@@ -65,7 +71,9 @@ export function createAnswerQueue(attemptId: string, send: SendBatch): AnswerQue
   let db: Promise<IDBDatabase> | null = null;
 
   const key = (n: number) => `${attemptId}:${n}`;
-  const snapshot = (): QueueSnapshot => ({ state, pending: entries.size, savedAt });
+  const waiting = () => [...entries.values()].filter((e) => !refused.has(e));
+  const refusedCount = () => entries.size - waiting().length;
+  const snapshot = (): QueueSnapshot => ({ state, pending: entries.size, refused: refusedCount(), savedAt });
   const emit = () => listeners.forEach((l) => l(snapshot()));
   const setState = (next: QueueState) => {
     state = next;
@@ -101,8 +109,9 @@ export function createAnswerQueue(attemptId: string, send: SendBatch): AnswerQue
   };
 
   async function drain(): Promise<void> {
-    while (entries.size > 0) {
-      const batch = [...entries.values()].slice(0, BATCH);
+    let size = BATCH;
+    while (waiting().length > 0) {
+      const batch = waiting().slice(0, size);
       setState('saving');
       let result: SaveResult;
       try {
@@ -110,11 +119,18 @@ export function createAnswerQueue(attemptId: string, send: SendBatch): AnswerQue
       } catch (error) {
         const status = (error as { status?: number }).status;
         if (status === 409) return setState('stale');
+        if (status !== undefined && REFUSED.includes(status)) {
+          // Smaller batches until the bad answer is alone. Only that one stays behind.
+          if (batch.length === 1) batch.forEach((e) => refused.add(e));
+          else size = Math.ceil(batch.length / 2);
+          continue;
+        }
         if (status !== undefined && status >= 400 && status < 500 && status !== 408 && status !== 429) return setState('rejected');
         setState('offline');
         return scheduleRetry();
       }
       savedAt = result.serverNow;
+      size = Math.min(BATCH, size * 2);
       // Accepted and late both mean the server holds the text (late ones in a separate table), so neither is resent.
       const sent = new Map(batch.map((e) => [e.number, e.seq]));
       const gone = [...result.accepted.map((a) => a.number), ...result.late];
@@ -127,7 +143,7 @@ export function createAnswerQueue(attemptId: string, send: SendBatch): AnswerQue
         }
       }
       if (removed.length) void store((s) => removed.forEach((n) => s.delete(key(n))));
-      if (entries.size === 0 || batch.every((b) => !removed.includes(b.number))) break;
+      if (batch.every((b) => !removed.includes(b.number))) break;
     }
     setState('idle');
   }
@@ -139,7 +155,7 @@ export function createAnswerQueue(attemptId: string, send: SendBatch): AnswerQue
     inFlight ??= drain().finally(() => {
       inFlight = null;
       // An edit made during this save was not in it. Nothing else would send it.
-      if (entries.size > 0 && state === 'idle') schedule();
+      if (waiting().length > 0 && state === 'idle') schedule();
     });
     return inFlight;
   }
@@ -148,7 +164,7 @@ export function createAnswerQueue(attemptId: string, send: SendBatch): AnswerQue
   window.addEventListener('online', online);
   // An empty save is how a device that lost the claim finds out, even while its student is only reading.
   const heartbeat = setInterval(() => {
-    if (entries.size === 0 && state === 'idle' && !inFlight) {
+    if (waiting().length === 0 && state === 'idle' && !inFlight) {
       inFlight = send([])
         .then(() => undefined)
         .catch((error: unknown) => {
@@ -156,7 +172,7 @@ export function createAnswerQueue(attemptId: string, send: SendBatch): AnswerQue
         })
         .finally(() => {
           inFlight = null;
-          if (entries.size > 0 && state === 'idle') schedule();
+          if (waiting().length > 0 && state === 'idle') schedule();
         });
     }
   }, MAX_WAIT_MS);
@@ -198,6 +214,7 @@ export function createAnswerQueue(attemptId: string, send: SendBatch): AnswerQue
     },
     flush,
     pending: () => entries.size,
+    refused: refusedCount,
     entries: () => [...entries.values()],
     resume() {
       if (state === 'stale' || state === 'rejected') state = 'idle';

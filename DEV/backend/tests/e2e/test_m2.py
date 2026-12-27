@@ -115,8 +115,8 @@ def test_teacher_authors_and_publishes_a_test(servers: None) -> None:  # noqa: P
         box.fill("")
         box.blur()
         expect(box).to_have_value("river bank")
-        # A rejected save (answer over 100 characters) also restores the stored answer.
-        box.fill("x" * 101)
+        # A rejected save (answer over 300 characters) also restores the stored answer.
+        box.fill("x" * 301)
         box.blur()
         expect(teacher.get_by_role("alert")).to_be_visible()
         expect(box).to_have_value("river bank")

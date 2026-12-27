@@ -162,7 +162,7 @@ def test_structure_and_draft_key_routes_stay_locked(h: Harness) -> None:
     [
         [{"number": 1, "answers": []}],
         [{"number": 1, "answers": ["  "]}],
-        [{"number": 1, "answers": ["x" * 101]}],
+        [{"number": 1, "answers": ["x" * 301]}],
         [{"number": 1, "answers": ["x"]}, {"number": 1, "answers": ["y"]}],
         [{"number": 1, "answers": ["x"]}, {"number": 4, "answers": ["y"]}],
         [],

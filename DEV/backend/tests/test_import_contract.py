@@ -186,7 +186,7 @@ ABC = [*AB, option("C", "green")]
         (doc(group(content="{{1}} {{2}}")), [("bad_placeholder", "sections.0.groups.0.content")]),
         (doc(group("ynng", (["TRUE"],))), [("invalid_answer", "sections.0.groups.0.questions.0.answers")]),
         (doc(group(answers=([" "],))), [("invalid_answer", "sections.0.groups.0.questions.0.answers")]),
-        (doc(group(answers=(["x" * 101],))), [("invalid_answer", "sections.0.groups.0.questions.0.answers")]),
+        (doc(group(answers=(["x" * 301],))), [("invalid_answer", "sections.0.groups.0.questions.0.answers")]),
         (
             doc(group("matching_features", (["C"],), options=AB)),
             [("answer_not_option", "sections.0.groups.0.questions.0.answers")],

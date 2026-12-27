@@ -1,5 +1,5 @@
 import { useI18n } from '../../lib/i18n';
-import type { ExamRoom } from '../../lib/exam-api';
+import { MAX_ANSWER, type ExamRoom } from '../../lib/exam-api';
 
 export type LocalAnswer = { value: string; marked: boolean; seq: number };
 export type Answers = Record<number, LocalAnswer>;
@@ -64,7 +64,7 @@ export function AnswerPanel({ questions, answers, current, phone, locked, onCurr
                 autoComplete="off"
                 autoCapitalize="off"
                 spellCheck={false}
-                maxLength={200}
+                maxLength={MAX_ANSWER}
                 value={a?.value ?? ''}
                 disabled={locked}
                 placeholder={wordLimit ? `≤ ${wordLimit}` : undefined}
@@ -137,7 +137,7 @@ function TypedInput({ number, type, options, value, locked, onEdit }: TypedProps
       </select>
     );
   return (
-    <input id={id} aria-label={name} className="exam-field" type="text" autoComplete="off" autoCapitalize="off" spellCheck={false} maxLength={200} value={value} disabled={locked}
+    <input id={id} aria-label={name} className="exam-field" type="text" autoComplete="off" autoCapitalize="off" spellCheck={false} maxLength={MAX_ANSWER} value={value} disabled={locked}
       onChange={(e) => onEdit(number, e.target.value)} />
   );
 }

@@ -7,13 +7,12 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from ...shared.domain.answers import pickable
+from ...shared.domain.answers import MAX_ANSWER, pickable
 from ...shared.domain.errors import DomainError
 from ...shared.domain.text import storable
 from .structure import Shape
 
 Origin = Literal["manual", "text_layer", "scan"]
-MAX_ANSWER_LENGTH = 100
 MAX_ANSWERS = 20
 
 # "1. E", "1) E", "1: E", "1 - E", "1 E". Whitespace must follow, so "12" and "1.5 km" are not pairs.
@@ -93,7 +92,7 @@ def normalize_answers(answers: Sequence[str]) -> list[str]:
     seen: set[str] = set()
     for raw in answers:
         answer = storable(raw).strip()
-        if not answer or len(answer) > MAX_ANSWER_LENGTH:
+        if not answer or len(answer) > MAX_ANSWER:
             raise ValueError("invalid answer")
         if answer.casefold() not in seen:
             seen.add(answer.casefold())

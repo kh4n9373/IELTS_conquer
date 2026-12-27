@@ -174,6 +174,8 @@ export type ExamRoom = {
   questions: { number: number; type: QuestionType; wordLimit: number | null; group: number | null; prompt: string; options: string[] }[];
   answers: { number: number; value: string; marked: boolean; seq: number }[];
 };
+/** The longest answer the server takes, from a student or in a key. Also the longest option (`MAX_ANSWER` there). */
+export const MAX_ANSWER = 300;
 export type AnswerItem = { number: number; value: string; markedForReview: boolean; seq: number };
 export type SaveResult = { accepted: { number: number; seq: number }[]; late: number[]; serverNow: string };
 
