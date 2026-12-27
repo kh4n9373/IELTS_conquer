@@ -11,7 +11,7 @@ from ...shared.application.files import FileStore
 from ...shared.domain.clock import Clock
 from ...shared.domain.errors import DomainError
 from ...shared.domain.identity import Identity
-from ..domain.answer_key import require_as_seen, require_questions
+from ..domain.answer_key import overlong, require_as_seen, require_questions
 from ..domain.asset import Asset
 from ..domain.key_import import KeyLine, parse_key_lines
 from .apply_drafts import apply_drafts
@@ -61,10 +61,14 @@ class TypeAnswers:
     def __call__(self, identity: Identity, test_id: UUID, answers: Mapping[int, list[str]]) -> Row:
         with self.begin(identity) as work:
             lock_draft(work.tests, test_id)
-            require_questions(answers, work.tests.shapes(test_id))
+            shapes = work.tests.shapes(test_id)
+            require_questions(answers, shapes)
             key = work.keys.latest_version(test_id, create=True)
             assert key is not None  # noqa: S101
             work.keys.upsert(key.id, answers, "manual")
+            for number in answers:
+                if overlong(shapes[number], answers[number]):
+                    work.keys.flag(key.id, number)
             after = {"questions": sorted(answers), "count": len(answers)}
             work.audit(action="key.update", entity="test", entity_id=test_id, after=after)
             return load_key(work, test_id)

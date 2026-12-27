@@ -3,13 +3,13 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { Empty, ErrorAlert, Icon, Loading, Notice } from '../../components/ui';
 import { ApiError } from '../../lib/api';
+import { MAX_ANSWER } from '../../lib/exam-api';
 import { useI18n } from '../../lib/i18n';
 import { errorText } from '../../lib/messages';
 import { testsApi, type Correction, type CorrectionResult, type KeyData, type SectionQuestion } from '../../lib/tests-api';
 import { useDateTime } from '../assignments/list';
 import { useTest } from './editor';
 
-const MAX_LENGTH = 100;
 const MAX_ANSWERS = 20;
 
 /** One text box holds every accepted answer. Repeats are dropped, as on the server. */
@@ -72,7 +72,7 @@ export function PublishedKey() {
       changes.push({ number, before, answers });
       if (answers.length === 0) problems.set(number, t.tests.correct.empty);
       else if (answers.length > MAX_ANSWERS) problems.set(number, t.tests.correct.tooMany(MAX_ANSWERS));
-      else if (answers.some((a) => a.length > MAX_LENGTH)) problems.set(number, t.tests.correct.tooLong(MAX_LENGTH));
+      else if (answers.some((a) => a.length > MAX_ANSWER)) problems.set(number, t.tests.correct.tooLong(MAX_ANSWER));
     }
     return (
       <>

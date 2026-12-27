@@ -188,6 +188,10 @@ ABC = [*AB, option("C", "green")]
         (doc(group(answers=([" "],))), [("invalid_answer", "sections.0.groups.0.questions.0.answers")]),
         (doc(group(answers=(["x" * 101],))), [("invalid_answer", "sections.0.groups.0.questions.0.answers")]),
         (
+            doc(group("short_answer", (["x" * 101],))),
+            [("invalid_answer", "sections.0.groups.0.questions.0.answers")],
+        ),
+        (
             doc(group("matching_features", (["C"],), options=AB)),
             [("answer_not_option", "sections.0.groups.0.questions.0.answers")],
         ),

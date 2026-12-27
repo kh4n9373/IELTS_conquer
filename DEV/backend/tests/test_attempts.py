@@ -287,7 +287,7 @@ def test_archived_test_finishes_but_no_new_attempt(h: Harness, room: Room) -> No
     "items",
     [
         [item(1, "nul\x00", 1)],
-        [item(1, "x" * 201, 1)],
+        [item(1, "x" * 301, 1)],
         [item(99, "outside", 1)],
         [item(0, "zero", 1)],
         [item(1, "neg", -1)],

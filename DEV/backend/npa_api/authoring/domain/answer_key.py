@@ -7,14 +7,14 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from ...shared.domain.answers import pickable
+from ...shared.domain.answers import MAX_ANSWER, listed, pickable
 from ...shared.domain.errors import DomainError
 from ...shared.domain.text import storable
 from .structure import Shape
 
 Origin = Literal["manual", "text_layer", "scan"]
-MAX_ANSWER_LENGTH = 100
 MAX_ANSWERS = 20
+LONG_WRITTEN = 100  # a longer answer is an option of a list, or an answer with its explanation
 
 # "1. E", "1) E", "1: E", "1 - E", "1 E". Whitespace must follow, so "12" and "1.5 km" are not pairs.
 NUMBERED = r"([0-9]{1,3})(?:\s*[.):-]\s+|\s+)(?![.):\-–—])"
@@ -62,6 +62,13 @@ def require_pickable(answers: Mapping[int, list[str]], questions: Mapping[int, S
             raise DomainError("answer_not_option")
 
 
+def overlong(shape: Shape, answers: Collection[str]) -> bool:
+    """Whether a teacher must look at these one by one: a long answer that is none of the options."""
+    kind, _, options = shape
+    long = [a for a in answers if len(a) > LONG_WRITTEN]
+    return any(not listed(kind, options) or not pickable(kind, options, [a]) for a in long)
+
+
 def require_as_seen(stored: Mapping[int, StoredAnswer], seen: Mapping[int, list[str]]) -> None:
     """A teacher reviews the answers they saw. One that differs, even in order or case, refuses them all."""
     if not seen.keys() <= stored.keys():
@@ -93,7 +100,7 @@ def normalize_answers(answers: Sequence[str]) -> list[str]:
     seen: set[str] = set()
     for raw in answers:
         answer = storable(raw).strip()
-        if not answer or len(answer) > MAX_ANSWER_LENGTH:
+        if not answer or len(answer) > MAX_ANSWER:
             raise ValueError("invalid answer")
         if answer.casefold() not in seen:
             seen.add(answer.casefold())

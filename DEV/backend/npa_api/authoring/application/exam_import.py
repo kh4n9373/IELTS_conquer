@@ -12,9 +12,10 @@ from typing import Annotated, Any, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError
 
+from ...shared.domain.answers import MAX_ANSWER
 from ...shared.domain.question_types import QUESTION_GROUPS
 from ...shared.domain.text import storable
-from ..domain.answer_key import MAX_ANSWER_LENGTH, MAX_ANSWERS
+from ..domain.answer_key import LONG_WRITTEN, MAX_ANSWERS
 from ..domain.structure import MAX_IMPORTED
 
 SCHEMA_ID = "panxg-exam/v1"
@@ -277,7 +278,7 @@ def _check_answers(group: Group, path: str, errors: list[Any], warnings: list[An
     for qi, q in enumerate(group.questions):
         qpath = f"{path}.questions.{qi}.answers"
         answers = [a.strip() for a in q.answers]
-        if any(not a or len(a) > MAX_ANSWER_LENGTH for a in answers):
+        if any(not a or len(a) > LONG_WRITTEN for a in answers):
             errors.append(issue("invalid_answer", qpath, "Đáp án rỗng hoặc quá dài.", q.number))
             continue
         if family == "tfng":
@@ -328,7 +329,6 @@ def canonical_answers(group: Group, q: Question) -> list[str]:
 
 LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 MAX_PROMPT = 2000  # questions.prompt in the manual model
-MAX_OPTION = 300  # one option in the manual model
 
 
 def _cut(text: str, limit: int) -> str:
@@ -380,7 +380,7 @@ def to_manual(doc: ExamDoc, offset: int = 0) -> list[dict[str, Any]]:
                 parts = (shared if i == 0 else []) + ([own] if own else [])
                 opts = q.options or g.options
                 if choice:
-                    options = [_cut(o.text, MAX_OPTION) for o in opts]
+                    options = [_cut(o.text, MAX_ANSWER) for o in opts]
                     position = {o.key.casefold(): LETTERS[k] for k, o in enumerate(opts)}
                     answers = [position[a.strip().casefold()] for a in q.answers]
                 else:

@@ -134,7 +134,7 @@ function Room({ attemptId, room, tokenRef, clockRef, queue, restored }: RoomProp
   const online = useOnline();
   // Typing lives here. It starts from the room once and is never overwritten by a refetch.
   const [answers, setAnswers] = useState<Answers>(() => initialAnswers(room, restored));
-  const [snap, setSnap] = useState<QueueSnapshot>({ state: 'idle', pending: queue.pending(), savedAt: null });
+  const [snap, setSnap] = useState<QueueSnapshot>({ state: 'idle', pending: queue.pending(), refused: queue.refused().length, savedAt: null });
   const [current, setCurrent] = useState(1);
   const [passage, setPassage] = useState(0);
   const [view, setView] = useState<View>('text');
@@ -146,6 +146,7 @@ function Room({ attemptId, room, tokenRef, clockRef, queue, restored }: RoomProp
   const [confirming, setConfirming] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const warned = useRef<PendingAnswer[]>([]); // refused answers the student was told about. An edit makes a new one
   const [claiming, setClaiming] = useState(false);
   const expired = left <= 0;
 
@@ -179,7 +180,7 @@ function Room({ attemptId, room, tokenRef, clockRef, queue, restored }: RoomProp
 
   const stale = snap.state === 'stale';
   const readOnly = stale || snap.state === 'rejected' || expired;
-  const offline = snap.state === 'offline' || (!online && snap.pending > 0);
+  const offline = snap.state === 'offline' || (!online && snap.pending > snap.refused);
   const answeredCount = room.questions.filter((q) => isAnswered(answers[q.number])).length;
   const markedCount = Object.values(answers).filter((a) => a.marked).length;
 
@@ -260,7 +261,10 @@ function Room({ attemptId, room, tokenRef, clockRef, queue, restored }: RoomProp
     setSubmitError(null);
     try {
       await sendAll(queue);
-      if (queue.pending() > 0) {
+      const refused = queue.refused();
+      // A refused answer must not hold the others back: the next press hands in without it.
+      if (queue.pending() > refused.length || refused.some((e) => !warned.current.includes(e))) {
+        warned.current = refused;
         setSubmitError(t.exam.unsentBlock(queue.pending()));
         return;
       }
@@ -273,10 +277,12 @@ function Room({ attemptId, room, tokenRef, clockRef, queue, restored }: RoomProp
     }
   };
 
+  const sending = snap.pending > snap.refused || snap.state === 'saving';
   let status = '';
   if (readOnly) status = t.exam.viewOnly;
   else if (offline) status = t.exam.unsent(snap.pending);
-  else if (snap.pending > 0 || snap.state === 'saving') status = t.exam.saving;
+  else if (sending) status = t.exam.saving;
+  else if (snap.refused > 0) status = t.exam.unsent(snap.refused);
   else if (snap.savedAt) status = t.exam.saved(timeFormat.format(new Date(snap.savedAt)));
 
   const hot = !expired && left <= LAST_MINUTES_MS;
@@ -289,7 +295,7 @@ function Room({ attemptId, room, tokenRef, clockRef, queue, restored }: RoomProp
         : offline
           ? { text: t.exam.offline(snap.pending), tone: 'alert' }
           : null;
-  const tone = offline || snap.state === 'rejected' ? 'bad' : readOnly ? '' : snap.pending > 0 || snap.state === 'saving' ? 'busy' : snap.savedAt ? 'ok' : '';
+  const tone = offline || snap.state === 'rejected' ? 'bad' : readOnly ? '' : sending ? 'busy' : snap.refused > 0 ? 'bad' : snap.savedAt ? 'ok' : '';
 
   const sections = room.sections;
   const shownNumbers = sections[passage]?.numbers;

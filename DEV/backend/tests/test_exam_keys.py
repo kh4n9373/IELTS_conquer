@@ -233,7 +233,7 @@ def test_put_items_normalizes_answers(h: Harness, t: dict[str, Any]) -> None:
         {"items": [{"number": 41, "answers": ["A"]}]},
         {"items": [{"number": 1, "answers": []}]},
         {"items": [{"number": 1, "answers": ["  "]}]},
-        {"items": [{"number": 1, "answers": ["a" * 101]}]},
+        {"items": [{"number": 1, "answers": ["a" * 301]}]},
         {"items": [{"number": 1, "answers": [f"v{i}" for i in range(21)]}]},
         {"items": [{"number": 1, "answers": ["A"]}, {"number": 1, "answers": ["B"]}]},
         {"items": [{"number": 1, "answers": "A"}]},
@@ -250,7 +250,7 @@ def test_put_items_rejects_bad_input(h: Harness, t: dict[str, Any], body: dict[s
 
 def test_answer_limits_are_inclusive(h: Harness, t: dict[str, Any]) -> None:
     tid = make(h, t)
-    body = {"items": [{"number": 1, "answers": ["a" * 100] + [f"v{i}" for i in range(19)]}]}
+    body = {"items": [{"number": 1, "answers": ["a" * 300] + [f"v{i}" for i in range(19)]}]}
     assert h.call(t["a"], "PUT", f"/api/tests/{tid}/key/items", body).status == 200
 
 
