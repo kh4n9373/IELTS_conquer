@@ -19,6 +19,7 @@ ErrorCode = Literal[
     "storage_error",
     "lease_expired",
     "parse_failed",
+    "scan_too_long",
 ]
 Rows = list[tuple[int, str]]  # page number and its text
 

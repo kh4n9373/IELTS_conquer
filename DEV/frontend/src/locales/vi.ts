@@ -1225,6 +1225,7 @@ export const vi = {
       processingTitle: 'Đang đọc đề và tách câu hỏi',
       processingBody: 'Thường mất 1 đến 3 phút. Trang tự cập nhật khi xong, bạn có thể rời trang.',
       failed: 'Chưa xử lý được PDF này. Bạn có thể thử lại, hoặc tự thêm câu hỏi.',
+      tooLong: 'PDF scan này quá 30 trang nên hệ thống không đọc được. Hãy tải lên file ngắn hơn, hoặc tự thêm câu hỏi.',
       retry: 'Thử lại',
     },
     questionTypes: {

@@ -362,7 +362,7 @@ function QuestionsEditor({ sections, items, tab, onReload }: { sections: Section
       <section className="panel qe-right" aria-label={m.area}>
         {ocrFailed && (
           <div className="alert" role="alert">
-            <span>{t.tests.pdfFlow.failed}</span>
+            <span>{test.ocr?.errorCode === 'scan_too_long' ? t.tests.pdfFlow.tooLong : t.tests.pdfFlow.failed}</span>
             {!locked && <button type="button" className="secondary" onClick={() => void testsApi.retryOcr(test.id).then(() => client.invalidateQueries({ queryKey: detailKey(test.id) }))}>{t.tests.pdfFlow.retry}</button>}
           </div>
         )}

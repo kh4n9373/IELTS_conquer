@@ -22,5 +22,8 @@ __pycache__/
 # Full exam and answer key: never commit
 /exam/
 
+# MinerU models, 1.6 GB: DEV/README.md says how to download them
+/ocr/home/
+
 # TypeScript incremental build cache
 *.tsbuildinfo

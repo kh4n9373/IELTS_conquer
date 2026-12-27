@@ -1224,6 +1224,7 @@ export const en: Copy = {
       processingTitle: 'Reading the test and finding questions',
       processingBody: 'This usually takes 1 to 3 minutes. The page updates by itself; you can leave it.',
       failed: 'This PDF could not be processed. Try again, or add the questions yourself.',
+      tooLong: 'This scanned PDF has more than 30 pages, so it cannot be read. Upload a shorter file, or add the questions yourself.',
       retry: 'Try again',
     },
     questionTypes: {
