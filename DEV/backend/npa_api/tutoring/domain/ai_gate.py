@@ -87,7 +87,7 @@ def _question(q: GateQuestion, passages: list[str]) -> Row:
         "key": item.accepted,
         "tfng": item.question_type == "tfng",  # what the pilot gate counts: not Yes/No/Not Given
         "notGiven": item.question_type in ("tfng", "ynng")
-        and "not given" in key_values(item.question_type, item.accepted, item.options),
+        and "not given" in key_values(item.question_type, item.accepted, []),
         "explanation": q.explanation.correct if q.explanation else None,
         "quotes": [{"text": t, "real": real} for text in texts for t, real in checked_quotes(text, sources)],
         "passage": passages.index(item.passage),

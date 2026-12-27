@@ -133,9 +133,9 @@ def test_when_a_pick_and_a_key_are_the_same(
     assert (pick == right) is same
 
 
-@pytest.mark.parametrize("kind", ["summary_completion", "short_answer", "tfng", "multiple_choice"])
-def test_labels_are_read_in_matching_questions_only(kind: str) -> None:
-    assert canonical(kind, "iv", "standard-1", ROMAN) == "iv"
+@pytest.mark.parametrize("kind", ["multiple_choice", "multiple_choice_multi"])
+def test_labels_are_not_read_in_multiple_choice(kind: str) -> None:
+    assert canonical(kind, "i", "standard-1", ROMAN) == "i"
 
 
 def test_a_key_that_no_option_matches_blocks_publishing(h: Harness) -> None:
@@ -151,9 +151,9 @@ def test_a_key_that_no_option_matches_blocks_publishing(h: Harness) -> None:
         assert blockers(h, cookie, tid) == []
 
 
-def test_only_matching_questions_with_options_need_an_option_for_the_key() -> None:
+def test_only_questions_with_options_need_an_option_for_the_key() -> None:
     assert pickable("matching_headings", [], ["iv"])  # a PDF test: the options are on paper
-    assert pickable("summary_completion", ["fish"], ["rain"])
+    assert pickable("summary_completion", [], ["rain"])
     assert pickable("matching_headings", ROMAN, ["xx", "iv"])
     assert not pickable("matching_headings", ROMAN, ["xx"])
 
@@ -185,7 +185,7 @@ def test_attempts_graded_wrong_before_are_right_after_any_correction(
     cookie, tid = published(h, ROMAN, ["iv"], ["i"])
     asg, [student] = assign(h, cookie, tid)
     with monkeypatch.context() as old:  # the rule before #208 did not know labels
-        old.setattr(answers, "_labelled", lambda _: {})
+        old.setattr(answers, "labelled", lambda _: {})
         attempt = submit(h, student, asg, {1: ROMAN[3], 2: ROMAN[0]})
     assert result(h, student.cookie, attempt)["correct"] == 0  # reading never grades again
 

@@ -228,7 +228,8 @@ function QuestionsEditor({ sections, items, tab, onReload }: { sections: Section
             number,
             questionType: q.type,
             prompt: q.prompt.trim(),
-            options: hasOptions(q.type) ? q.options.map((o) => o.trim()).filter(Boolean) : [],
+            // Kept even for types without an option box here: an imported note or table can have a word bank.
+            options: q.options.map((o) => o.trim()).filter(Boolean),
             ...(GROUP_OF[q.type] === 'completion' && q.wordLimit ? { wordLimit: q.wordLimit } : {}),
             ...(lead !== undefined ? { answerGroup: lead } : {}),
             answers: keyAnswers(q),
