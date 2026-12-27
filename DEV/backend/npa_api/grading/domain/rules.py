@@ -2,7 +2,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
-from ...shared.domain.answers import RuleSet, canonical, normalize
+from ...shared.domain.answers import RuleSet, canonical, labelled, listed, normalize
 
 Reason = Literal["correct", "wrong", "blank", "over_word_limit"]
 
@@ -38,23 +38,32 @@ def _strip_article(s: str) -> str:
     return s
 
 
+def _is_right(q: GradableQuestion, pick: str, accepted: set[str], rules: RuleSet) -> bool:
+    if pick in accepted:
+        return True
+    # The "A" of "A fish" in a labelled list is its label, not an article.
+    if rules != "pilot-1" or (listed(q.question_type, q.options) and labelled(q.options)):
+        return False
+    return _strip_article(pick) in accepted
+
+
 def _given(answers: Mapping[int, str], number: int) -> str | None:
     raw = answers.get(number)
     return raw if raw is not None and normalize(raw) else None
 
 
 def _grade_single(q: GradableQuestion, given: str, rules: RuleSet) -> Mark:
-    s = canonical(q.question_type, given, rules, q.options)
-    if q.word_limit is not None and len(s.split()) > q.word_limit:
+    if _over_limit(q, given, rules):
         return Mark(q.number, given, False, "over_word_limit")
-    accepted = _accepted(q, rules)
-    ok = s in accepted or (rules == "pilot-1" and _strip_article(s) in accepted)
+    ok = _is_right(q, canonical(q.question_type, given, rules, q.options), _accepted(q, rules), rules)
     return Mark(q.number, given, ok, "correct" if ok else "wrong")
 
 
 def _over_limit(q: GradableQuestion, given: str, rules: RuleSet) -> bool:
-    words = canonical(q.question_type, given, rules, q.options).split()
-    return q.word_limit is not None and len(words) > q.word_limit
+    """The limit is for written answers: an option of a list is picked whole."""
+    if q.word_limit is None or listed(q.question_type, q.options):
+        return False
+    return len(canonical(q.question_type, given, rules, q.options).split()) > q.word_limit
 
 
 def _grade_group(
@@ -66,12 +75,12 @@ def _grade_group(
         g = _given(answers, q.number)
         if g is not None and not _over_limit(q, g, rules):
             owners.setdefault(canonical(q.question_type, g, rules, q.options), q.number)
-    slots = {q.number: _accepted(q, rules) for q in group}
+    slots = {q.number: (q, _accepted(q, rules)) for q in group}
     taken: dict[int, str] = {}  # slot -> input
 
     def place(inp: str, seen: set[int]) -> bool:
-        for n, acc in slots.items():
-            if (inp in acc or (rules == "pilot-1" and _strip_article(inp) in acc)) and n not in seen:
+        for n, (q, acc) in slots.items():
+            if _is_right(q, inp, acc, rules) and n not in seen:
                 seen.add(n)
                 if n not in taken or place(taken[n], seen):
                     taken[n] = inp

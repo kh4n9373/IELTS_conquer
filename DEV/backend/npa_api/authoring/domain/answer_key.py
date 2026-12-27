@@ -55,7 +55,7 @@ def require_questions(numbers: Collection[int], questions: Collection[int]) -> N
 
 
 def require_pickable(answers: Mapping[int, list[str]], questions: Mapping[int, Shape]) -> None:
-    """No student could be right on a matching question whose answer is none of its options."""
+    """No student could be right on a question whose answer is none of the options in its list."""
     for number, accepted in answers.items():
         kind, _, options = questions[number]
         if not pickable(kind, options, accepted):
