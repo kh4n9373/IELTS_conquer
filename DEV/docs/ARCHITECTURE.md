@@ -141,7 +141,7 @@ Not built: the separate service and the Anthropic loop below stay **planned**. T
 - The backend refuses to issue a grant until results are released, so AI cannot run during an exam (AIB-07).
 - Student names and emails are never sent. Emails and phone numbers typed into chat are masked.
 
-**Explanations are generated once per question and stored** (built). An explanation that quotes words the test does not hold is not stored. `npa-ai-gate` writes the page on which the PO grades the explanations of a test ([Cổng AI](../README.md#cổng-ai)). It does not hide them from students: that gate is not built yet. After PO approval, students read approved text with no AI latency, cost or failure risk. Live AI is used only for follow-up questions. If the gate fails, explanations stay as teacher-only drafts.
+**Explanations are generated once per question and stored** (built). An explanation that quotes words the test does not hold is not stored. `npa-ai-gate` writes the page on which the PO grades the explanations of a test ([Cổng AI](../README.md#cổng-ai)). It does not hide them from students, who read them once their result is released, graded by the PO or not. Reading stored text has no AI latency, cost or failure risk; live AI is used only for follow-up questions. **Not built yet:** holding explanations back as teacher-only drafts until the gate is passed, and correcting or rewriting a stored one (#204).
 
 **Limits:** per-turn, per-user daily and global kill switch. Quota is reserved before the call and reconciled from actual usage. Values are set from M5 measurements.
 
