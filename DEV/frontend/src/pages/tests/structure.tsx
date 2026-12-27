@@ -53,8 +53,11 @@ const next = () => ++uidSeq;
 /** Edits not saved yet, per test, so moving to another step and back keeps them.
  * shortcut: lost on a page reload, move to sessionStorage if that bites. */
 const unsaved = new Map<string, DraftSection[]>();
-/** What the server last had for each question here, by uid. A save marks as reviewed only what differs from it. */
-const stored = new Map<number, { id: string; answers: string; typed: boolean }>();
+/** What the server last had for each question here, by uid. A save marks as reviewed only what differs from it.
+ * `answers` is null from sending a typed answer until that save is confirmed: a failed save may still have arrived. */
+const stored = new Map<number, { id: string | null; answers: string | null; typed: boolean }>();
+/** The last save of each test, also after its page is gone. The next one waits for it, so they arrive in order. */
+const saves = new Map<string, Promise<unknown>>();
 
 /** Points each grouped question at its group's first question by uid, so renumbering keeps the set. */
 function withGroups(qs: DraftQ[], groups: (number | null)[]): DraftQ[] {
@@ -252,23 +255,32 @@ function QuestionsEditor({ sections, items, tab, onReload }: { sections: Section
   const latest = useRef(drafts);
   latest.current = drafts;
   const save = useMutation({
-    mutationFn: async (list: DraftSection[]) => {
-      const built = build(list);
-      setBadPages(built === null);
-      if (built === null) throw new Error(m.badPages);
-      const saved = await testsApi.putStructure(test.id, built);
-      const ids = new Map(saved.sections.flatMap((s) => s.questions).map((q) => [q.number, q.id]));
-      const sent = built.flatMap((s) => s.questions ?? []);
-      list.flatMap((d) => d.qs).forEach((q, i) => {
-        const { number, answers, answerFrom } = sent[i]!;
-        stored.set(q.uid, { id: ids.get(number)!, answers: JSON.stringify(answers), typed: answerFrom !== 'stored' });
-      });
-      client.setQueryData(detailKey(test.id), (old: typeof test | undefined) => (old ? { ...old, sections: saved.sections } : old));
-      client.invalidateQueries({ queryKey: ['test', test.id] });
-      if (unsaved.get(test.id) === list) unsaved.delete(test.id);
-      if (latest.current === list) setDirty(false);
+    mutationFn: (list: DraftSection[]) => {
+      const turn = (saves.get(test.id) ?? Promise.resolve()).catch(() => {}).then(() => put(list));
+      saves.set(test.id, turn);
+      return turn;
     },
   });
+  const put = async (list: DraftSection[]) => {
+    const built = build(list);
+    setBadPages(built === null);
+    if (built === null) throw new Error(m.badPages);
+    const sent = built.flatMap((s) => s.questions ?? []);
+    const questions = list.flatMap((d) => d.qs);
+    questions.forEach((q, i) => {
+      if (sent[i]!.answerFrom === 'typing') stored.set(q.uid, { id: sent[i]!.id, answers: null, typed: true });
+    });
+    const saved = await testsApi.putStructure(test.id, built);
+    const ids = new Map(saved.sections.flatMap((s) => s.questions).map((q) => [q.number, q.id]));
+    questions.forEach((q, i) => {
+      const { number, answers, answerFrom } = sent[i]!;
+      stored.set(q.uid, { id: ids.get(number)!, answers: JSON.stringify(answers), typed: answerFrom !== 'stored' });
+    });
+    client.setQueryData(detailKey(test.id), (old: typeof test | undefined) => (old ? { ...old, sections: saved.sections } : old));
+    client.invalidateQueries({ queryKey: ['test', test.id] });
+    if (unsaved.get(test.id) === list) unsaved.delete(test.id);
+    if (latest.current === list) setDirty(false);
+  };
 
   // Every edit is saved a moment after typing stops; a failed save waits for the next edit.
   useEffect(() => {

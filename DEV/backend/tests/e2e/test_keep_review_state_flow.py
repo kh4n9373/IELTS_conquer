@@ -2,10 +2,11 @@
 
 import re
 from collections.abc import Iterator
+from contextlib import contextmanager
 
 import pytest
 from fakes import make_pdf
-from playwright.sync_api import Page, expect, sync_playwright
+from playwright.sync_api import APIResponse, Page, Route, expect, sync_playwright
 from test_m1 import WEB_URL
 from test_m1 import servers as servers  # noqa: PLC0414
 from test_m3_room import api
@@ -130,3 +131,128 @@ def test_a_typed_test_is_published_without_a_second_review(teacher: Page) -> Non
     expect_saved(teacher)
     assert state(teacher, tid) == {1: (True, False)}
     assert teacher.request.post(f"{WEB_URL}/api/tests/{tid}/publish").ok
+
+
+# ---- a save the page never got an answer to ----
+
+STRUCTURE = re.compile(r"/api/tests/[^/]+/structure$")
+RIGHT, WRONG = "Chọn B là đáp án đúng", "Chọn A là đáp án đúng"
+
+
+def pick(page: Page, name: str) -> None:
+    question(page, 2).get_by_role("button", name=name).click()
+
+
+def answers(page: Page, tid: str) -> dict[int, tuple[list[str], bool, bool]]:
+    items = api(page, "GET", f"/api/tests/{tid}/key")["items"]
+    return {i["number"]: (i["answers"], i["reviewed"], i["flagged"]) for i in items}
+
+
+@contextmanager
+def lost_save(page: Page, *, arrives: bool) -> Iterator[None]:
+    """The next save fails for the page; with `arrives`, the server has it all the same."""
+
+    def drop(route: Route) -> None:
+        if arrives:
+            assert route.fetch().ok
+        route.abort()
+
+    page.route(STRUCTURE, drop, times=1)
+    yield
+    expect(page.get_by_role("alert")).to_be_visible()
+
+
+@contextmanager
+def confirmed_save(page: Page) -> Iterator[None]:
+    with page.expect_response(lambda r: r.request.method == "PUT" and bool(STRUCTURE.search(r.url))) as saved:
+        yield
+    assert saved.value.ok
+    expect(page.get_by_role("status").filter(has_text="Đang lưu…")).to_have_count(0)
+    expect(page.get_by_role("alert")).to_have_count(0)
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize("arrives", [True, False])
+def test_going_back_to_the_old_answer_after_a_lost_save(teacher: Page, tid: str, arrives: bool) -> None:
+    teacher.goto(f"{WEB_URL}/tests/{tid}/structure")
+    with lost_save(teacher, arrives=arrives):
+        pick(teacher, WRONG)
+    with confirmed_save(teacher):
+        pick(teacher, RIGHT)
+    # 1 was never touched, so it is still flagged; 2 was picked by the teacher.
+    assert answers(teacher, tid) == {
+        1: (["TREU"], False, True), 2: (["B"], True, False), 3: (["moss"], True, False),
+    }  # fmt: skip
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize("comes_back", [False, True])
+def test_going_back_to_the_old_answer_and_leaving_while_a_save_is_running(
+    teacher: Page, tid: str, comes_back: bool
+) -> None:
+    held: list[tuple[Route, APIResponse]] = []
+    teacher.goto(f"{WEB_URL}/tests/{tid}/structure")
+    teacher.route(STRUCTURE, lambda route: held.append((route, route.fetch())), times=1)
+    pick(teacher, WRONG)
+    for _ in range(100):
+        if held:
+            break
+        teacher.wait_for_timeout(50)
+    [(route, response)] = held
+    assert answers(teacher, tid)[2][0] == ["A"]  # the server has it, the page does not know yet
+    pick(teacher, RIGHT)
+    teacher.get_by_role("link", name="3. Duyệt đáp án").click()
+    expect(teacher.get_by_label("Đáp án câu 2")).to_be_visible()
+    if comes_back:
+        teacher.get_by_role("link", name=re.compile("^2")).click()
+        picked = question(teacher, 2).get_by_role("button", name=RIGHT)
+        expect(picked).to_have_attribute("aria-pressed", "true")
+    teacher.wait_for_timeout(300)
+    with confirmed_save(teacher):
+        route.fulfill(response=response)
+        teacher.wait_for_timeout(1500)
+    assert answers(teacher, tid)[2] == (["B"], True, False)
+    assert state(teacher, tid)[1] == FLAGGED
+
+
+@pytest.mark.e2e
+def test_leaving_after_a_lost_save_and_going_back_to_the_old_answer(teacher: Page, tid: str) -> None:
+    teacher.goto(f"{WEB_URL}/tests/{tid}/structure")
+    with lost_save(teacher, arrives=True):
+        pick(teacher, WRONG)
+    teacher.get_by_role("link", name="3. Duyệt đáp án").click()
+    expect(teacher.get_by_label("Đáp án câu 2")).to_have_value("A")
+    teacher.get_by_role("link", name=re.compile("^2")).click()
+    pick(teacher, RIGHT)
+    expect_saved(teacher)
+    assert answers(teacher, tid)[2] == (["B"], True, False)
+    assert state(teacher, tid)[1] == FLAGGED
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize("arrives", [True, False])
+def test_answers_nobody_touched_stay_unreviewed_after_a_lost_save(
+    teacher: Page, tid: str, arrives: bool
+) -> None:
+    teacher.goto(f"{WEB_URL}/tests/{tid}/structure")
+    before = answers(teacher, tid)
+    with lost_save(teacher, arrives=arrives):
+        question(teacher, 3).get_by_label("Đề câu hỏi").fill("They only eat ___.")
+    with confirmed_save(teacher):
+        question(teacher, 3).get_by_label("Đề câu hỏi").fill("They all eat ___.")
+    assert answers(teacher, tid) == before
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize("arrives", [True, False])
+def test_a_new_question_whose_save_was_lost(teacher: Page, tid: str, arrives: bool) -> None:
+    teacher.goto(f"{WEB_URL}/tests/{tid}/structure")
+    before = answers(teacher, tid)
+    with lost_save(teacher, arrives=arrives):
+        teacher.get_by_role("button", name="Thêm câu hỏi").click()
+        question(teacher, 4).get_by_label("Đáp án câu hỏi 4").fill("fern")
+    with confirmed_save(teacher):
+        question(teacher, 4).get_by_label("Đề câu hỏi").fill("They hide in ___.")
+    assert answers(teacher, tid) == before | {4: (["fern"], True, False)}
+    [section] = api(teacher, "GET", f"/api/tests/{tid}")["sections"]
+    assert [q["number"] for q in section["questions"]] == [1, 2, 3, 4]
