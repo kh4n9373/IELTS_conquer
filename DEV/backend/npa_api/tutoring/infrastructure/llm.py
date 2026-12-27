@@ -15,13 +15,15 @@ import httpx
 from ...shared.infrastructure.gemini import DEFAULT_MODEL as GEMINI_MODEL
 from ...shared.infrastructure.gemini import URL as GEMINI_URL
 from ...shared.infrastructure.gemini import reply_text
-from ..application.ports import Chat, Llm, LlmError
+from ..application.ports import Chat, Llm, LlmCut, LlmError
 
 log = logging.getLogger("npa.explain")
 
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 # llama-3.3-70b-versatile is no longer served (404 model_not_found, 2026-12).
 GROQ_MODEL = "openai/gpt-oss-120b"
+# Room for the thinking of the model and the JSON of a group. Groq stops at 3072 when this is not set (#209).
+GROQ_MAX_TOKENS = 8192
 # Seconds per provider. A chat request holds a server thread while it waits.
 CHAT_TIMEOUT = 20
 # Chats waiting for a provider at the same time, both kinds together.
@@ -43,13 +45,25 @@ def _post(client: httpx.Client, url: str, headers: dict[str, str], body: Any, ti
         raise LlmError("bad_reply") from None
 
 
-def _object(text: Any) -> dict[str, Any]:
+def _groq_text(data: Any) -> tuple[Any, bool]:
+    """The text of a reply, and whether the model came to its end."""
+    choice = data["choices"][0]
+    return choice["message"]["content"], choice.get("finish_reason") in (None, "stop")
+
+
+def _gemini_text(data: Any) -> tuple[str, bool]:
+    return reply_text(data), data["candidates"][0].get("finishReason") in (None, "STOP")
+
+
+def _object(text: Any, whole: bool) -> dict[str, Any]:
     try:
         parsed = json.loads(text)
     except (TypeError, ValueError):
         raise LlmError("bad_reply") from None
     if not isinstance(parsed, dict):
         raise LlmError("bad_reply")
+    if not whole:
+        raise LlmCut(parsed)
     return parsed
 
 
@@ -60,14 +74,15 @@ def groq(api_key: str, client: httpx.Client, model: str = GROQ_MODEL) -> Llm:
             "model": model,
             "temperature": 0.2,
             "response_format": {"type": "json_object"},
+            "max_completion_tokens": GROQ_MAX_TOKENS,
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
         }
         data = _post(client, GROQ_URL, {"Authorization": f"Bearer {api_key}"}, body, 60)
         try:
-            text = data["choices"][0]["message"]["content"]
+            text, whole = _groq_text(data)
         except (KeyError, IndexError, TypeError):
             raise LlmError("bad_reply") from None
-        return _object(text)
+        return _object(text, whole)
 
     call.__name__ = "groq"
     return call
@@ -86,17 +101,18 @@ def gemini(api_key: str, client: httpx.Client, model: str = GEMINI_MODEL) -> Llm
         # The key travels in a header, so it never appears in a logged URL.
         data = _post(client, GEMINI_URL.format(model=model), {"x-goog-api-key": api_key}, body, 120)
         try:
-            text = reply_text(data)
+            text, whole = _gemini_text(data)
         except (KeyError, IndexError, TypeError):
             raise LlmError("bad_reply") from None
-        return _object(text)
+        return _object(text, whole)
 
     call.__name__ = "gemini"
     return call
 
 
-def _text(text: Any) -> str:
-    if not isinstance(text, str) or not text.strip():
+def _text(text: Any, whole: bool) -> str:
+    """A cut reply is refused: half an explanation can mislead, and the student cannot see that it is half."""
+    if not whole or not isinstance(text, str) or not text.strip():
         raise LlmError("bad_reply")
     return text.strip()
 
@@ -110,7 +126,7 @@ def groq_chat(api_key: str, client: httpx.Client, model: str = GROQ_MODEL) -> Ch
         }
         data = _post(client, GROQ_URL, {"Authorization": f"Bearer {api_key}"}, body, CHAT_TIMEOUT)
         try:
-            return _text(data["choices"][0]["message"]["content"])
+            return _text(*_groq_text(data))
         except (KeyError, IndexError, TypeError):
             raise LlmError("bad_reply") from None
 
@@ -130,7 +146,7 @@ def gemini_chat(api_key: str, client: httpx.Client, model: str = GEMINI_MODEL) -
         }
         data = _post(client, GEMINI_URL.format(model=model), {"x-goog-api-key": api_key}, body, CHAT_TIMEOUT)
         try:
-            return _text(reply_text(data))
+            return _text(*_gemini_text(data))
         except (KeyError, IndexError, TypeError):
             raise LlmError("bad_reply") from None
 
@@ -159,6 +175,8 @@ def with_fallback[T](*providers: Callable[..., T]) -> Callable[..., T]:
         for provider in providers:
             try:
                 return provider(*args)
+            except LlmCut:
+                raise  # part of it is good: the caller asks only for the rest
             except LlmError as e:
                 log.warning("llm provider %s failed: %s", getattr(provider, "__name__", "?"), e.code)
                 error = e

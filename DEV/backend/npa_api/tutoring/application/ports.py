@@ -23,6 +23,14 @@ class LlmError(Exception):
         self.code: Code = code
 
 
+class LlmCut(LlmError):
+    """The provider stopped before the end, mostly at its length limit. `reply` is what came."""
+
+    def __init__(self, reply: dict[str, Any]) -> None:
+        super().__init__("bad_reply")
+        self.reply = reply
+
+
 @dataclass(frozen=True)
 class ChatWork:
     """One transaction under the student's identity. All but the passages belongs to other contexts."""
@@ -71,7 +79,7 @@ class ClaimedJob(Protocol):
         """
         ...
 
-    def finish(self, now: datetime) -> bool:
+    def finish(self, state: str, code: Code | None, retry_at: datetime | None, now: datetime) -> bool:
         """False when this attempt no longer owns the job. Then nothing may be saved."""
         ...
 

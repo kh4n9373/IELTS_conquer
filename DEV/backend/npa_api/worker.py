@@ -113,8 +113,11 @@ def run_loop(
             stop.wait(IDLE_SECONDS)
 
 
-def explain_once(pool: Pool, llm: Llm, now: Clock) -> bool:
-    """Handles at most one explanation job. Returns False when nothing was claimable."""
+def explain_once(pool: Pool, llm: Llm, now: Clock, again: Llm | None = None) -> bool:
+    """Handles at most one explanation job. Returns False when nothing was claimable.
+
+    `again` is asked for the questions that the reply of `llm` lacks, or `llm` itself without it.
+    """
 
     @contextmanager
     def begin(job: ExplainClaim) -> Iterator[explanations.PostgresClaimedJob]:
@@ -132,15 +135,15 @@ def explain_once(pool: Pool, llm: Llm, now: Clock) -> bool:
         job = explanations.claim_job(conn, started, started + EXPLAIN_LEASE)
     if job is None:
         return False
-    WriteExplanations(begin, give_back, llm, now)(job)
+    WriteExplanations(begin, give_back, llm, again or llm, now)(job)
     return True
 
 
-def explain_loop(pool: Pool, llm: Llm, stop: threading.Event, now: Clock) -> None:
+def explain_loop(pool: Pool, llm: Llm, stop: threading.Event, now: Clock, again: Llm | None = None) -> None:
     """Runs explanation jobs until `stop` is set."""
     while not stop.is_set():
         try:
-            worked = explain_once(pool, llm, now)
+            worked = explain_once(pool, llm, now, again)
         except Exception as err:
             explain_log.error("explain worker loop error: %s", type(err).__name__)
             worked = False
@@ -168,8 +171,10 @@ def main() -> None:
             provider = PaddleOcrProvider(values["BAIDU_OCR_ACCESS_TOKEN"], client)
             model = os.environ.get("GEMINI_MODEL") or DEFAULT_MODEL
             parser = GeminiParser(values["GEMINI_API_KEY"], client, model)
+            # Groq goes first. What its reply lacks, Gemini writes.
+            again = llm.gemini(values["GEMINI_API_KEY"], client, model)
             explainer = threading.Thread(
-                target=explain_loop, args=(pool, llm.from_env(client), stop, clock), daemon=True
+                target=explain_loop, args=(pool, llm.from_env(client), stop, clock, again), daemon=True
             )
             explainer.start()
             run_loop(pool, store, provider, stop, clock, parser=parser)

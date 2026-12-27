@@ -17,7 +17,7 @@ from ..domain.explanations import (
     outdated,
     parse_reply,
 )
-from .ports import BeginJob, Claim, ClaimedJob, Code, GiveBack, Llm, LlmError
+from .ports import BeginJob, Claim, ClaimedJob, Code, GiveBack, Llm, LlmCut, LlmError
 
 log = logging.getLogger("npa.explain")
 
@@ -37,6 +37,7 @@ class WriteExplanations:
     begin: BeginJob
     give_back: GiveBack
     llm: Llm
+    again: Llm  # asked for the questions that the first reply lacks
     now: Clock
 
     def __call__(self, job: Claim) -> None:
@@ -46,30 +47,51 @@ class WriteExplanations:
         groups = batches(todo)
         with ThreadPoolExecutor(max_workers=PARALLEL) as threads:
             results = list(threads.map(self._explain, groups))
-        found = [e for r in results if not isinstance(r, LlmError) for e in r]
-        errors = [r for r in results if isinstance(r, LlmError)]
-        if groups and len(errors) == len(groups):
-            self._fail(job, loaded, errors[-1].code)
+        found = [e for written, _ in results for e in written]
+        codes = [code for _, code in results if code]
+        if codes and not found:
+            self._fail(job, loaded, codes[-1])
         else:
-            self._finish(job, loaded, found)
+            self._finish(job, loaded, found, codes[-1] if codes else None, len(todo) - len(found))
 
-    def _explain(self, batch: list[Item]) -> list[Explanation] | LlmError:
-        try:
-            return parse_reply(batch, self.llm(build_prompt(batch), REPLY_SCHEMA))
-        except LlmError as err:
-            return err
-        except Exception:  # Exception text can hold reply content, so it is dropped.
-            return LlmError("provider_error")
+    def _explain(self, batch: list[Item]) -> tuple[list[Explanation], Code | None]:
+        """What was written, and why some is missing. A question is asked for twice at most."""
+        found: list[Explanation] = []
+        left = batch
+        for llm in (self.llm, self.again):
+            try:
+                try:
+                    reply, cut = llm(build_prompt(left), REPLY_SCHEMA), False
+                except LlmCut as err:
+                    reply, cut = err.reply, True
+                found += parse_reply(left, reply, cut=cut)
+            except LlmError as err:
+                return found, err.code
+            except Exception:  # Exception text can hold reply content, so it is dropped.
+                return found, "provider_error"
+            written = {e.question_id for e in found}
+            left = [i for i in batch if i.question_id not in written]
+            if not left:
+                return found, None
+        return found, "bad_reply"
 
-    def _finish(self, job: Claim, loaded: list[Item], found: list[Explanation]) -> None:
+    def _finish(
+        self, job: Claim, loaded: list[Item], found: list[Explanation], code: Code | None, missing: int
+    ) -> None:
+        """Saves what was written. With a `code` some is missing: the next try asks only for that."""
         now = self.now()
         items = {i.question_id: i for i in loaded}
+        state, retry_at = after_failure(job.attempts, code, now) if code else ("done", None)
         with self.begin(job) as work:
             work.hold_key()
-            if not work.finish(now):
+            if not work.finish(state, code, retry_at, now):
                 return  # lost the lease: another claim writes the result
             work.save([(items[e.question_id], e) for e in found])
             _queue_changed(work, loaded)
+        if code:
+            log.warning(
+                "explain job %s: %s, %s questions still without an explanation", job.id, code, missing
+            )
 
     def _fail(self, job: Claim, loaded: list[Item], code: Code) -> None:
         now = self.now()

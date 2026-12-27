@@ -179,6 +179,7 @@ PROVIDERS: dict[str, tuple[Callable[..., Any], Any, str, Any]] = {
             "model": "m",
             "temperature": 0.2,
             "response_format": {"type": "json_object"},
+            "max_completion_tokens": 8192,
             "messages": [
                 {"role": "system", "content": SYSTEM_SCHEMA},
                 {"role": "user", "content": "prompt"},
@@ -387,7 +388,7 @@ STATEMENTS = {
     "select q.id, q.number": "read questions",
     "select question_id, content_hash": "read explanations",
     "select 1 from tests where id = %s for share": "hold test",
-    "update explain_jobs set state = 'done'": "job done",
+    "update explain_jobs set state = %s": "job done",
     "insert into keys.question_explanations": "save",
     "insert into explain_jobs": "queue",
 }
@@ -778,7 +779,7 @@ def test_only_the_questions_reach_the_provider(
     first, second = sent
     assert first["messages"] == [{"role": "system", "content": system}, {"role": "user", "content": prompt}]
     assert second["contents"] == [{"role": "user", "parts": [{"text": prompt}]}]
-    assert (first["model"], len(first), len(second)) == ("openai/gpt-oss-120b", 4, 2)
+    assert (first["model"], len(first), len(second)) == ("openai/gpt-oss-120b", 5, 2)
     assert saved(h, tid)[1]["correct"] == "ZORB because"
     assert ours(caplog) == [("npa.explain", "WARNING", "llm provider groq failed: provider_error")]
     assert "zorb" not in caplog.text.lower()
@@ -818,8 +819,11 @@ def test_a_group_that_fails_does_not_stop_the_others(
     ai = Ai(fail={"A": LlmError("quota_exceeded"), "C": RuntimeError("SECRET reply")})
     with caplog.at_level(logging.DEBUG):
         run(h, ai)
-    assert (states(h, tid), list(saved(h, tid))) == (["done"], [2])
-    assert ours(caplog) == []
+    [job] = jobs(h, tid)
+    assert (job["state"], job["error_code"], list(saved(h, tid))) == ("queued", "provider_error", [2])
+    left = f"explain job {job['id']}: provider_error, 2 questions still without an explanation"
+    assert ours(caplog) == [("npa.explain", "WARNING", left)]
+    assert "SECRET" not in caplog.text
 
 
 @pytest.mark.parametrize(

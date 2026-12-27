@@ -61,6 +61,14 @@ def test_parse_keeps_only_batch_numbers() -> None:
     ]
 
 
+def test_the_last_entry_of_a_cut_reply_is_dropped() -> None:
+    batch = [item(1), item(2)]
+    whole = reply((1, "first", [("A", "no")]), (2, "half a sen", []))
+    assert [e.correct for e in parse_reply(batch, whole, cut=True)] == ["first"]
+    assert parse_reply(batch, reply((1, "half", [])), cut=True) == []
+    assert parse_reply(batch, {"items": "nope"}, cut=True) == []
+
+
 def test_parse_drops_empty_and_trims() -> None:
     batch = [item(1), item(2)]
     out = parse_reply(batch, reply((1, "", []), (2, "y" * 1000, [("A", "z" * 1000)])))

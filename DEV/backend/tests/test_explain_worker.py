@@ -9,7 +9,7 @@ import pytest
 from test_explain_db import call, new_key, typed_test
 
 from conftest import Harness
-from npa_api.tutoring.application.ports import LlmError
+from npa_api.tutoring.application.ports import LlmCut, LlmError
 from npa_api.worker import explain_once as run_once
 
 QUESTIONS = [
@@ -114,7 +114,100 @@ def test_partial_batch_failure_keeps_others(h: Harness, test_id: str) -> None:
     call(h, "select app.explain_enqueue(%s)", test_id)
     run_once(h.db.app_pool, FakeLlm(fail={21}), Clock(h.now))
     assert len(rows(h, test_id)) == 20
-    assert job_state(h, test_id) == "done"
+    assert job_state(h, test_id) == "queued"  # five are missing, so the job is not done (#209)
+
+
+def asked(llm: FakeLlm) -> list[list[int]]:
+    return [[int(n) for n in re.findall(r"^Question (\d+) ", p, re.M)] for p in llm.prompts]
+
+
+class Cut(FakeLlm):
+    """Writes the first `writes` questions of what it is asked, the last one only in part."""
+
+    def __init__(self, writes: int) -> None:
+        super().__init__()
+        self.writes = writes
+
+    def __call__(self, prompt: str, schema: dict[str, Any]) -> dict[str, Any]:
+        reply = super().__call__(prompt, schema)
+        raise LlmCut({"items": reply["items"][: self.writes]})
+
+
+def cut_test(h: Harness, email: str) -> str:
+    """One passage with ten questions, waiting to be explained."""
+    _, tid, _ = typed_test(h, email, QUESTIONS[:10], KEY[:10])
+    call(h, "select app.explain_enqueue(%s)", tid)
+    return tid
+
+
+def test_what_a_cut_reply_lacks_is_asked_for_in_the_same_job(h: Harness) -> None:
+    tid = cut_test(h, "xw-c1@test.local")
+    first, again = Cut(writes=7), FakeLlm()
+    run_once(h.db.app_pool, first, Clock(h.now), again)
+    # The seventh may be half an explanation. The six before it are not paid for twice.
+    assert (asked(first), asked(again)) == ([list(range(1, 11))], [[7, 8, 9, 10]])
+    assert [r["number"] for r in rows(h, tid)] == list(range(1, 11))
+    assert job_state(h, tid) == "done"
+
+
+def test_a_cut_reply_that_breaks_the_reader_costs_only_its_own_group(h: Harness, test_id: str) -> None:
+    call(h, "select app.explain_enqueue(%s)", test_id)
+
+    def broken(prompt: str, schema: dict[str, Any]) -> dict[str, Any]:
+        if "Question 21 " in prompt:
+            raise LlmCut(None)  # type: ignore[arg-type]
+        return FakeLlm()(prompt, schema)
+
+    assert run_once(h.db.app_pool, broken, Clock(h.now))
+    assert (len(rows(h, test_id)), job_state(h, test_id)) == (20, "queued")
+
+
+def test_a_question_left_out_of_a_whole_reply_is_asked_for_again_too(h: Harness) -> None:
+    tid = cut_test(h, "xw-c2@test.local")
+    again = FakeLlm()
+
+    def forgetful(prompt: str, schema: dict[str, Any]) -> dict[str, Any]:
+        return {"items": FakeLlm()(prompt, schema)["items"][:9]}
+
+    run_once(h.db.app_pool, forgetful, Clock(h.now), again)
+    assert (asked(again), len(rows(h, tid)), job_state(h, tid)) == ([[10]], 10, "done")
+
+
+def test_a_job_that_still_lacks_some_keeps_the_rest_tries_later_and_ends_as_failed(
+    h: Harness, caplog: pytest.LogCaptureFixture
+) -> None:
+    tid = cut_test(h, "xw-c3@test.local")
+    clock, first, again = Clock(h.now), Cut(writes=2), Cut(writes=2)
+
+    def job() -> tuple[Any, ...]:
+        [row] = h.owner_rows("select * from explain_jobs where test_id = %s", (tid,))
+        return row["state"], row["error_code"], row["lease_until"], row["finished_at"]
+
+    seen = []
+    for wait in (0, 61, 301):
+        clock.at += timedelta(seconds=wait)
+        assert run_once(h.db.app_pool, first, clock, again)
+        seen.append((job(), len(rows(h, tid))))
+    assert seen == [
+        (("queued", "bad_reply", h.now + timedelta(seconds=60), None), 2),
+        (("queued", "bad_reply", h.now + timedelta(seconds=361), None), 4),
+        (("failed", "bad_reply", None, h.now + timedelta(seconds=362)), 6),
+    ]
+    assert run_once(h.db.app_pool, first, clock, again) is False  # two calls a try, three tries, no more
+    assert [len(numbers) for numbers in asked(first)] == [10, 8, 6]
+    assert [len(numbers) for numbers in asked(again)] == [9, 7, 5]
+    assert [m.split(": ")[1] for m in caplog.messages] == [
+        f"bad_reply, {n} questions still without an explanation" for n in (8, 6, 4)
+    ]
+
+
+def test_a_key_changed_during_the_last_incomplete_try_is_queued(h: Harness) -> None:
+    tid = cut_test(h, "xw-c4@test.local")
+    h.owner_rows("update explain_jobs set attempts = 2 where test_id = %s", (tid,))
+    again = During(lambda: new_key(h, tid, {1: ["B"]}), fail_all=True)
+    run_once(h.db.app_pool, Cut(writes=5), Clock(h.now), again)
+    assert job_states(h, tid) == ["failed", "queued"]
+    assert accepted(h, tid) == dict.fromkeys(range(1, 5), ["A"])
 
 
 def test_all_batches_fail_requeues_then_fails(h: Harness, test_id: str) -> None:
@@ -237,7 +330,8 @@ def test_unanswered_question_or_draft_key_queues_nothing(h: Harness, test_id: st
     llm = During(lambda: None)
     llm.fail = {21}
     run_once(h.db.app_pool, llm, Clock(h.now))
-    assert job_states(h, test_id) == ["done"]
+    assert job_states(h, test_id) == ["queued"]  # the same job, for its next try
+    h.owner_rows("delete from explain_jobs")
     _, tid, _ = typed_test(h, "xw-t6@test.local", SMALL, KEY[:3])
     call(h, "select app.explain_enqueue(%s)", tid)
     run_once(h.db.app_pool, During(lambda: new_key(h, tid, {1: ["B"]}, approved=False)), Clock(h.now))

@@ -1040,6 +1040,18 @@ def network(
         logging.getLogger(name).setLevel(level)
 
 
+def test_what_the_first_reply_lacks_goes_to_gemini(
+    network: list[httpx.Request], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def loop(pool: Any, llm: Any, stop: threading.Event, now: Any, again: Any) -> None:
+        again("prompt", {})
+        stop.set()
+
+    monkeypatch.setattr(worker, "explain_loop", loop)
+    worker.main()
+    assert [r.url.path for r in network] == ["/v1beta/models/gemini-test:generateContent"]
+
+
 def test_the_worker_does_both_jobs_and_stops_after_the_ones_in_progress(
     h: Harness,
     cookie: str,
