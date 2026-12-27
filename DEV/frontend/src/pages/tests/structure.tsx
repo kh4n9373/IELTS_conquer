@@ -42,6 +42,8 @@ const ORDER: QuestionType[] = ['sentence_completion', 'multiple_choice', 'multip
 const isChoice = (type: QuestionType) => GROUP_OF[type] === 'multiple_choice';
 const hasOptions = (type: QuestionType) => isChoice(type) || GROUP_OF[type] === 'matching' || type === 'summary_completion';
 const letters = (answer: string) => answer.toUpperCase().match(/[A-Z]/g) ?? [];
+/** A stored key such as "red" is no letter: reading its letters would show D as picked. */
+const choiceAnswer = (type: QuestionType, answer: string) => (type === 'multiple_choice' && !/^[a-z][\s.,;:!?]*$/i.test(answer) ? '' : answer);
 
 /** `answer` is the text in the answer box: "B", "A, C", "TRUE", or variants split by ";". */
 /** `group` is the uid of the first question of a "choose two" set, graded together in either order. */
@@ -78,7 +80,7 @@ function fromServer(sections: Section[], items: KeyItem[]): DraftSection[] {
     unitsSecondary: s.unitsSecondary,
     qs: withGroups(s.questions.map((q) => {
       const answers = items.find((i) => i.number === q.number)?.answers ?? [];
-      const draft: DraftQ = { uid: next(), number: q.number, type: q.questionType, prompt: q.prompt, options: q.options, wordLimit: q.wordLimit, answer: isChoice(q.questionType) ? answers[0] ?? '' : answers.join('; ') };
+      const draft: DraftQ = { uid: next(), number: q.number, type: q.questionType, prompt: q.prompt, options: q.options, wordLimit: q.wordLimit, answer: isChoice(q.questionType) ? choiceAnswer(q.questionType, answers[0] ?? '') : answers.join('; ') };
       stored.set(draft.uid, { id: q.id, answers: JSON.stringify(keyAnswers(draft)), typed: false });
       return draft;
     }), s.questions.map((q) => q.answerGroup ?? null)),
@@ -400,7 +402,8 @@ function QuestionsEditor({ sections, items, tab, onReload }: { sections: Section
               const optionLabel = q.type === 'summary_completion' ? m.bank : m.options;
               const toggle = (letter: string) => {
                 if (q.type === 'multiple_choice') return patchQ(q.uid, { answer: letter });
-                const set = new Set(picked);
+                // A letter that is no option has no button to take it out again.
+                const set = new Set([...picked].filter((l) => LETTERS.indexOf(l) < q.options.length));
                 if (set.has(letter)) set.delete(letter);
                 else set.add(letter);
                 patchQ(q.uid, { answer: [...set].sort().join(', ') });
@@ -448,6 +451,8 @@ function QuestionsEditor({ sections, items, tab, onReload }: { sections: Section
                           <select aria-label={m.answerOf(n)} value={q.answer} onChange={(e) => patchQ(q.uid, { answer: e.target.value })}>
                             <option value="">—</option>
                             {(fixed ?? bank).map((o) => <option key={o} value={o}>{o}</option>)}
+                            {/* A key such as "A" for "A fish", or a misread one, is shown as it is stored. */}
+                            {q.answer && !(fixed ?? bank).includes(q.answer) && <option value={q.answer}>{q.answer}</option>}
                           </select>
                         ) : (
                           <input type="text" aria-label={m.answerOf(n)} value={q.answer} placeholder={m.answerHint} onChange={(e) => patchQ(q.uid, { answer: e.target.value })} />

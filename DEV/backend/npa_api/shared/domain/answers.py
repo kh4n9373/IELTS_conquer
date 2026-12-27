@@ -99,11 +99,16 @@ def choices(question_type: str, options: list[str]) -> list[str]:
 
 
 def pickable(question_type: str, options: Sequence[str], accepted: Sequence[str]) -> bool:
-    """Whether some option in the list the room shows is right. Always so when it shows no list."""
-    if not listed(question_type, options):
+    """Whether some pick is right. Always so for free text, or when the options are only on paper."""
+    values = choices(question_type, list(options))
+    if not values:
         return True
-    keys = key_values(question_type, accepted, options)
-    return any(canon(question_type, o, options) in keys for o in options)
+    # The stricter rules: without them a key "NG" marks a student who writes NOT GIVEN wrong.
+    keys = {canonical(question_type, a, "standard-1", options) for a in accepted}
+    picks = {canonical(question_type, v, "standard-1", options) for v in values}
+    if question_type == "multiple_choice_multi":  # a pick is a set of letters, of any size
+        return any(k and set(k.split(",")) <= picks for k in keys)
+    return not picks.isdisjoint(keys)
 
 
 def marked_choices(

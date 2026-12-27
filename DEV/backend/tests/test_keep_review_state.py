@@ -79,7 +79,7 @@ def test_sending_every_answer_back_reviews_none_of_them(h: Harness, cookie: str,
     before = h.call(cookie, "GET", f"/api/tests/{tid}/key").json["items"]
     save(h, cookie, tid, whole)
     assert h.call(cookie, "GET", f"/api/tests/{tid}/key").json["items"] == before
-    assert publish(h, cookie, tid).json["blockers"] == ["unreviewed_answer"]
+    assert publish(h, cookie, tid).json["blockers"] == ["unreviewed_answer", "answer_not_option"]
 
 
 def test_the_page_edits_another_question(h: Harness, cookie: str, tid: str) -> None:
@@ -87,7 +87,7 @@ def test_the_page_edits_another_question(h: Harness, cookie: str, tid: str) -> N
     one, two, three = page(h, cookie, tid)
     save(h, cookie, tid, [one, two, three | {"prompt": "They eat only ___."}])
     assert h.call(cookie, "GET", f"/api/tests/{tid}/key").json["items"] == before
-    assert publish(h, cookie, tid).json["blockers"] == ["unreviewed_answer"]
+    assert publish(h, cookie, tid).json["blockers"] == ["unreviewed_answer", "answer_not_option"]
 
 
 # ---- answers typed beside their question ----

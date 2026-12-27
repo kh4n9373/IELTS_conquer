@@ -78,7 +78,7 @@ def test_editing_another_question_keeps_flags_and_blocks_publishing(teacher: Pag
     expect(teacher.get_by_role("heading", name="Chưa xuất bản được")).to_be_visible()
     expect(teacher.get_by_role("button", name="Xuất bản đề")).to_be_disabled()
     res = teacher.request.post(f"{WEB_URL}/api/tests/{tid}/publish")
-    assert (res.status, res.json()["blockers"]) == (409, ["unreviewed_answer"])
+    assert (res.status, res.json()["blockers"]) == (409, ["unreviewed_answer", "answer_not_option"])
 
 
 @pytest.mark.e2e
