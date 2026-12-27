@@ -74,11 +74,12 @@ class PostgresClaimedJob:
     def hold_key(self) -> None:
         self.tx.execute("select 1 from tests where id = %s for share", (self.job.test_id,))
 
-    def finish(self, now: datetime) -> bool:
+    def finish(self, state: str, code: str | None, retry_at: datetime | None, now: datetime) -> bool:
+        ended = None if state == "queued" else now
         updated = self.tx.execute(
-            """update explain_jobs set state = 'done', finished_at = %s, error_code = null, lease_until = null
+            """update explain_jobs set state = %s, error_code = %s, lease_until = %s, finished_at = %s
                where id = %s and state = 'running' and attempts = %s""",
-            (now, self.job.id, self.job.attempts),
+            (state, code, retry_at, ended, self.job.id, self.job.attempts),
         ).rowcount
         return updated == 1
 

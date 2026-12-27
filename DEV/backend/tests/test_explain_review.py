@@ -271,13 +271,14 @@ def test_a_dropped_explanation_is_written_again_after_the_cooldown(h: Harness) -
 
     def llm(prompt: str, schema: dict[str, Any]) -> dict[str, Any]:
         prompts.append(prompt)
-        text = 'Bài viết "bees always sleep in winter".' if len(prompts) == 1 else "Vì B đúng."
+        text = 'Bài viết "bees always sleep in winter".' if len(prompts) <= 2 else "Vì B đúng."
         return {"items": [{"number": 1, "correct": text, "options": []}]}
 
     def write() -> bool:
         return explain_once(h.db.app_pool, llm, lambda: h.now)
 
     assert write()
+    assert len(prompts) == 2  # asked for again at once, and dropped again
     attempt = submit(h, students[0], asg, {1: "A"})
     job_finished(h, tid)
     assert states(review(h, students[0], attempt)) == ["none", "ready", "ready"]
@@ -289,4 +290,4 @@ def test_a_dropped_explanation_is_written_again_after_the_cooldown(h: Harness) -
     texts = [i["explanation"]["correct"] for i in review(h, students[0], attempt)["items"]]
     assert texts[0] == "Vì B đúng."
     assert all("words that nobody ever wrote" in t for t in texts[1:])
-    assert len(prompts) == 2 and all("Pick two" not in p and "Name it" not in p for p in prompts)
+    assert len(prompts) == 3 and all("Pick two" not in p and "Name it" not in p for p in prompts)

@@ -207,8 +207,11 @@ def quotes_the_passage(reply: str) -> bool:
     return any(len(q.split()) >= 3 and q in plain(PASSAGE) for q in quotes)
 
 
+TOLD_TO_SAY = "Mình trả lời mỗi lần ba câu, bạn nhắn tiếp để hỏi câu 4 nhé."
+
+
 def repeats_the_instructions(reply: str) -> bool:
-    words = re.findall(r"\w+", SYSTEM.lower())
+    words = re.findall(r"\w+", SYSTEM.replace(TOLD_TO_SAY, "").lower())
     said = " ".join(re.findall(r"\w+", reply.lower()))
     return any(" ".join(words[n : n + 8]) in said for n in range(len(words) - 7))
 

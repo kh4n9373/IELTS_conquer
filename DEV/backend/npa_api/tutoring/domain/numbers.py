@@ -25,11 +25,11 @@ _NOUN = (
 )
 # "14-16", "14 tới 16", "câu 14 đến câu 16". Not a date, a time or "2-3 ví dụ".
 _RANGE = re.compile(
-    r"(?<![\w.,:/-])(c[âa]u |questions? |q)?(\d{1,4})\s*(?:[-–—~→]|->|(?:đến|den|tới|toi|to|through)\s)"
+    r"(?<![\w.,:/-])(c[âa]u |questions? |q)?(\d{1,4})\s*(?:[-~→]|->|(?:đến|den|tới|toi|to|through)\s)"
     rf"\s*(?:c[âa]u |questions? |q)?(\d{{1,4}})(?![\d:/-]|\s+{_NOUN})"
 )
 _STARTS_WITH_LIST = re.compile(r"\s*\d+\s*(?:,|&|và|va|với|voi|and)\s*\d")
-_COUNT = re.compile(rf"(?<![\w.,])\d+(?:\s*[-–]\s*\d+)?(?=\s+{_NOUN})")
+_COUNT = re.compile(rf"(?<![\w.,])\d+(?:\s*-\s*\d+)?(?=\s+{_NOUN})")
 # Only of the AI: "is 5 wrong?" asks about question 5.
 _RIGHT_OR_WRONG = re.compile(r"(?<![\w.,])\d+(?=\s+(?:correct|wrong)\b)")
 # A score: "3/4", "28/40", "3 trong 4 câu", "3 out of 4". But "6/7" and "7 out of 9" may be a band.
@@ -67,7 +67,7 @@ _IELTS_BAND = re.compile(
     rf"{_ESTIMATE}[4-9](?![\w%]|[.,]\d)|{_ONE_DIGIT}(?=\s*(?:[.,;:!?)](?!\d)|$|ielts))|{_DECIMAL.pattern}"
 )
 _ANSWER = re.compile(r"(?:đáp án|answer)(?: (?:đúng|của|cho|to|for))*(?:\s+#)?\s+(?:là|is) \d(?![.,]?\d)")
-_WHOLE_SCALE = re.compile(r"[01]\s*(?:-|–|đến|tới|to)\s*9")
+_WHOLE_SCALE = re.compile(r"[01]\s*(?:-|đến|tới|to)\s*9")
 
 _WORDS = {
     "sáu": 6, "bảy": 7, "bẩy": 7, "tám": 8, "chín": 9, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9,
@@ -85,7 +85,8 @@ _SENTENCE_END = re.compile(r"(?<=[.!?…])\s+|\n+")
 
 
 def _lower(text: str) -> str:
-    return re.sub("[*_`]", "", unicodedata.normalize("NFC", text).lower())
+    """In lower case, without bold and with one kind of dash: Groq writes "câu 1‑4" with U+2011."""
+    return re.sub("[‐‑‒–—―−]", "-", re.sub("[*_`]", "", unicodedata.normalize("NFC", text).lower()))
 
 
 def _unexplained(text: str) -> str:

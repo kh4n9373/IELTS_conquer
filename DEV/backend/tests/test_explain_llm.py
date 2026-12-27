@@ -5,7 +5,7 @@ from typing import Any
 import httpx
 import pytest
 
-from npa_api.tutoring.application.ports import LlmError
+from npa_api.tutoring.application.ports import LlmCut, LlmError
 from npa_api.tutoring.infrastructure import llm
 from npa_api.tutoring.infrastructure.llm import from_env, groq, with_fallback
 
@@ -117,6 +117,69 @@ def test_gemini_chat_maps_assistant_to_model() -> None:
     assert seen[0]["systemInstruction"] == {"parts": [{"text": "sys"}]}
     assert [c["role"] for c in seen[0]["contents"]] == ["user", "model", "user"]
     assert seen[0]["contents"][1]["parts"] == [{"text": "Hello"}]
+
+
+def answers(groq: tuple[str, str], gemini: tuple[str, str], asked: list[str]) -> httpx.Client:
+    """Both providers: the text of each and why it stopped there."""
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        if req.url.host == "api.groq.com":
+            asked.append("groq")
+            choice = {"message": {"content": groq[0]}, "finish_reason": groq[1]}
+            return httpx.Response(200, json={"choices": [choice]})
+        asked.append("gemini")
+        candidate = {"content": {"parts": [{"text": gemini[0]}]}, "finishReason": gemini[1]}
+        return httpx.Response(200, json={"candidates": [candidate]})
+
+    return client(handler)
+
+
+@pytest.fixture
+def both_keys(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("GROQ_API_KEY", "k")
+    monkeypatch.setenv("GEMINI_API_KEY", "g")
+
+
+@pytest.mark.parametrize("reason", ["length", "content_filter"])
+def test_a_chat_reply_that_stopped_midway_goes_to_the_other_provider(both_keys: None, reason: str) -> None:
+    asked: list[str] = []
+    chat = llm.chat_from_env(answers(("Vì đoạn B nói rằng", reason), ("Trọn câu.", "STOP"), asked))
+    assert chat is not None
+    assert (chat("sys", HISTORY), asked) == ("Trọn câu.", ["groq", "gemini"])
+
+
+@pytest.mark.parametrize("reason", ["MAX_TOKENS", "SAFETY"])
+def test_a_chat_reply_that_both_providers_cut_is_an_error(both_keys: None, reason: str) -> None:
+    chat = llm.chat_from_env(answers(("Vì đoạn", "length"), ("Vì đoạn", reason), []))
+    assert chat is not None
+    with pytest.raises(LlmError, match="bad_reply"):
+        chat("sys", HISTORY)
+
+
+def test_a_whole_reply_of_either_provider_is_taken() -> None:
+    http = answers(('{"a":1}', "stop"), ('{"a":2}', "STOP"), [])
+    assert [groq("k", http)("p", SCHEMA), llm.gemini("g", http)("p", SCHEMA)] == [{"a": 1}, {"a": 2}]
+
+
+def test_a_cut_explanation_reply_says_so_and_keeps_what_came() -> None:
+    http = answers(('{"items":[1]}', "length"), ('{"items":[2]}', "MAX_TOKENS"), [])
+    for provider, came in ((groq("k", http), [1]), (llm.gemini("g", http), [2])):
+        with pytest.raises(LlmCut) as err:
+            provider("p", SCHEMA)
+        assert (err.value.code, err.value.reply) == ("bad_reply", {"items": came})
+
+
+def test_what_groq_wrote_before_the_cut_is_not_asked_of_gemini_again(both_keys: None) -> None:
+    asked: list[str] = []
+    with pytest.raises(LlmCut):
+        from_env(answers(('{"items":[1]}', "length"), ("{}", "STOP"), asked))("p", SCHEMA)
+    assert asked == ["groq"]
+
+
+def test_a_cut_reply_that_cannot_be_read_goes_to_the_other_provider(both_keys: None) -> None:
+    asked: list[str] = []
+    http = answers(('{"items":[{"num', "length"), ('{"a":1}', "STOP"), asked)
+    assert (from_env(http)("p", SCHEMA), asked) == ({"a": 1}, ["groq", "gemini"])
 
 
 def test_chat_empty_text_is_bad_reply() -> None:

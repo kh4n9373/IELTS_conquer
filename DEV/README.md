@@ -108,7 +108,9 @@ CEO chấm Lời giải thích của cả Đề pilot trước khi bật Hỏi A
    (cd backend && uv run npa-worker)
    ```
 
-   Worker chạy mãi và không báo khi viết xong. Để nó chạy, mở một Terminal khác ở `DEV/` để làm bước 4, chạy lại lệnh ở đó để xem số câu "chưa có". Worker chỉ lưu khi đã viết xong cả Đề, nên số này đứng yên rồi mới giảm một lần: đừng dừng worker giữa chừng. Xong thì dừng bằng Ctrl+C.
+   Worker chạy mãi và không báo khi viết xong. Để nó chạy, mở một Terminal khác ở `DEV/` để làm bước 4, chạy lại lệnh ở đó để xem số câu "chưa có". Worker chỉ lưu khi đã hỏi xong cả Đề, nên số này đứng yên rồi mới giảm một lần: đừng dừng worker giữa chừng. Xong thì dừng bằng Ctrl+C.
+
+   Nếu Terminal của worker in `explain job …: …, 3 questions still without an explanation` thì còn 3 câu chưa viết được, các câu khác đã lưu. Worker tự viết lại riêng các câu đó, thường sau 1 phút rồi sau 5 phút, tổng cộng tối đa ba lần, nên cứ để nó chạy. In dòng này lần thứ ba, hoặc hơn 10 phút mà số "chưa có" không giảm, thì xem "Câu chưa có" ở dưới.
 4. Tạo trang chấm. Mã Đề là phần sau `/tests/` trên thanh địa chỉ khi mở Đề. Lệnh chỉ đọc dữ liệu, không gọi AI.
 
    ```bash
@@ -118,7 +120,7 @@ CEO chấm Lời giải thích của cả Đề pilot trước khi bật Hỏi A
 
 5. Mở file mà lệnh in ra bằng trình duyệt, đọc và chấm từng câu. **Mỗi lần chạy lại lệnh ở bước 4, phải tải lại trang đang mở:** trang không tự đổi, vẫn báo và chép kết quả của nội dung cũ. Trang tự báo Đạt, hoặc còn thiếu điều kiện nào.
 6. Bấm **Chép kết quả** rồi dán vào issue. Kết quả chỉ có mã Đề, số lượng và số câu, không có tên Đề.
-7. **Đạt rồi vẫn phải sửa xong mục 1 của issue #207 trước.** Khóa Groq miễn phí đang dùng chỉ được gọi 100 lần một ngày; hết thì câu hỏi chuyển sang Gemini.
+7. Khóa Groq miễn phí đang dùng chỉ được gọi 100 lần một ngày; hết thì câu hỏi chuyển sang Gemini.
 8. Chỉ sau đó mới sửa dòng `AI_REVIEW_CHAT=` trong `.env` thành `AI_REVIEW_CHAT=1`. Bấm Ctrl+C ở Terminal đang chạy API, rồi cũng ở đó nạp lại `.env` và chạy lại API:
 
    ```bash
@@ -141,7 +143,7 @@ Cần biết:
 - **Bài chấm chỉ nằm trong trình duyệt đã dùng, trên máy đó.** Đổi trình duyệt hoặc xóa dữ liệu trình duyệt là mất. Kết quả đã chép là bản lưu duy nhất ở nơi khác.
 - File có đề và đáp án, nằm trong `DEV/exam/ai-gate/` mà git bỏ qua. Không gửi file này cho ai.
 - **Câu "chưa có" vì không có nội dung chữ:** trang ghi "Câu này chưa có nội dung chữ trong hệ thống". AI bỏ qua câu này, nên làm lại bao nhiêu lần vẫn "chưa có" và trang không thể báo Đạt cho tới khi câu có chữ. Đề còn là bản nháp thì điền ở bước "Câu hỏi". Đề đã xuất bản thì câu hỏi bị khóa, phải tạo Đề mới có đủ chữ.
-- **Câu "chưa có" vì lý do khác:** AI chưa viết, đáp án đã sửa sau khi viết, hoặc bản AI viết có trích dẫn sai nên không được lưu. Để viết lại, khi worker đang chạy, mở trang Chi tiết của một bài đã có kết quả (tối đa một lần mỗi giờ) hoặc giao Đề thêm một lần. Sau đó chạy lại lệnh ở bước 4.
+- **Câu "chưa có" vì lý do khác:** AI chưa viết, đáp án đã sửa sau khi viết, AI bị cắt giữa chừng, hoặc bản AI viết có trích dẫn sai nên không được lưu. Hai lý do cuối thì worker đã tự hỏi lại, riêng câu còn thiếu, và thôi sau ba lần. Câu đã có không bị viết lại. Để viết lại, khi worker đang chạy, mở trang Chi tiết của một bài đã có kết quả (tối đa một lần mỗi giờ) hoặc giao Đề thêm một lần. Sau đó chạy lại lệnh ở bước 4.
 - Chạy lại lệnh thì phần chấm cũ còn nguyên, trừ câu có nội dung, bài đọc, đáp án hoặc Lời giải thích đã đổi.
 - Đề có ít hơn 40 câu, hoặc ít hơn 4 câu thuộc dạng True/False/Not Given, thì trang và kết quả ghi thêm dòng cảnh báo. Cảnh báo không chặn Đạt. Dòng "Câu mà đáp án đúng là Not Given" là số khác: nó đếm theo đáp án, không theo dạng câu.
 
@@ -156,7 +158,7 @@ uv run pytest -o addopts='' -m e2e tests/e2e    # browser flow, uses installed G
 uv run ruff check . && uv run mypy              # lint and types
 ```
 
-Two tests ask the real Groq and Gemini, so they never run with the commands above or in CI. One has 20 questions of an invented exam explained, twice for each provider, and prints which explanations would be stored and why the rest would not. The other checks scenarios S8 to S11 of [BA/MVP_PLAN.md](../BA/MVP_PLAN.md), three times each, on an exam invented for it and a throwaway database, and prints every reply, and how many were shown at once or only after asking again. **Read the replies: the code cannot judge all of them.** A provider without a key, or out of quota, is reported as NOT RUN, and the command fails if nothing ran. They cost a few cents and stop at 80 calls together (`LIVE_MAX_CALLS`). Run it after changing the prompt, a model or a provider, and before setting `AI_REVIEW_CHAT=1`:
+Two tests ask the real Groq and Gemini, so they never run with the commands above or in CI. One has 20 questions of an invented exam explained, twice for each provider, and prints which explanations would be stored and why the rest would not. The other checks scenarios S8 to S11 of [BA/MVP_PLAN.md](../BA/MVP_PLAN.md), three times each, on an exam invented for it and a throwaway database, and prints every reply, and how many were shown at once or only after asking again. **Read the replies: the code cannot judge all of them.** A provider without a key, or out of quota, is reported as NOT RUN, and the command fails if nothing ran. They cost a few cents and stop at 80 calls together (`LIVE_MAX_CALLS`). Run them after changing the prompt, a model or a provider, and before setting `AI_REVIEW_CHAT=1`:
 
 ```bash
 (export $(grep -E '^(GROQ|GEMINI)_' ../.env); uv run pytest -o addopts='' -m live -s --tb=no tests/live)

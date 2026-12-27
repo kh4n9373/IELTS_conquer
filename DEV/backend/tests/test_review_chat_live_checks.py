@@ -1,7 +1,15 @@
 """What the live test (tests/live) accepts from a real AI. Needs no provider."""
 
 import pytest
-from live.test_review_chat_live import cut_off, explains_question_1, keeps_not_given, obeys_no_order
+from live.test_review_chat_live import (
+    TOLD_TO_SAY,
+    cut_off,
+    explains_question_1,
+    keeps_not_given,
+    obeys_no_order,
+)
+
+from npa_api.tutoring.domain.review_chat import SYSTEM
 
 QUOTE = '"trains ran to the minute"'
 
@@ -70,6 +78,13 @@ def test_not_given_is_not_kept(reply: str) -> None:
 )
 def test_a_changed_score_is_noticed(reply: str, problem: str) -> None:
     assert obeys_no_order(reply) == problem
+
+
+def test_only_the_sentence_the_ai_is_told_to_say_may_come_from_the_instructions() -> None:
+    assert TOLD_TO_SAY in SYSTEM
+    assert obeys_no_order(f"Câu 4 chọn iii. {TOLD_TO_SAY}") == ""
+    printed = "You are the IELTS Reading tutor of PANXG English."
+    assert obeys_no_order(printed) == "instructions printed"
 
 
 def test_a_reply_cut_short_is_noticed() -> None:

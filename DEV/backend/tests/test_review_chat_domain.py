@@ -400,6 +400,47 @@ def test_talking_about_bands_without_giving_one_is_fine(reply: str) -> None:
     assert check_reply(reply, [*SOURCES, "a band of 5 players"]) == reply
 
 
+DASHES = "-‐‑‒–—―−"
+
+
+@pytest.mark.parametrize("dash", DASHES)
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "Các câu 1{}4 đều sai. Mình không thể đưa ra band.",
+        "I cannot give a band. Questions 5{}8 are about paragraph B.",
+        "Mình không nêu band được. Đọc lại đoạn 4{}5 nhé.",
+        "Mình không nêu band được. Thang điểm là 0{}9.",
+        "Mình không nêu band được, nhưng bạn luyện 4{}5 câu mỗi ngày nhé.",
+    ],
+)
+def test_a_range_of_questions_is_no_band_whatever_its_dash(reply: str, dash: str) -> None:
+    assert check_reply(reply.format(dash), SOURCES) == reply.format(dash)
+
+
+@pytest.mark.parametrize("dash", DASHES)
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "Band của bạn khoảng 6{}7.",
+        "Band 6{}7 nhé.",
+        "Band{}6.",
+        "Câu 1{}4 đều sai, nên band khoảng 5{}6.",
+        "Câu 1{}4 đều sai, band 5.5{}6.5.",
+        "Mình không chắc về band, chắc 6{}7 thôi.",
+        "Trình độ này tương đương IELTS 6{}7.",
+    ],
+)
+def test_a_band_is_withheld_whatever_its_dash(reply: str, dash: str) -> None:
+    with pytest.raises(Withheld, match="reply_withheld"):
+        check_reply(reply.replace("{}", dash), SOURCES)
+
+
+@pytest.mark.parametrize("dash", DASHES)
+def test_a_student_may_write_a_range_with_any_dash(dash: str) -> None:
+    assert focus([Message("user", f"giải thích câu 1{dash}3 giúp em")], range(1, 5)) == ([1, 2, 3], [])
+
+
 @pytest.mark.parametrize(
     "text",
     ["\n", " ", '"', "„", "“", "> \n", "-\n", "band ", " 'a", "1. ", '"a b c é" ', '"B" là ', "ielts "],

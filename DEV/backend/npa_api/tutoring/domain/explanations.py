@@ -139,12 +139,16 @@ def _text(value: Any) -> str:
     return " ".join(value.split())[:MAX_TEXT] if isinstance(value, str) else ""
 
 
-def parse_reply(batch: list[Item], reply: dict[str, Any]) -> list[Explanation]:
-    """Untrusted reply: keeps this batch's numbers, known wrong choices and texts without a false quote."""
+def parse_reply(batch: list[Item], reply: dict[str, Any], *, cut: bool = False) -> list[Explanation]:
+    """Untrusted reply: keeps this batch's numbers, known wrong choices and texts without a false quote.
+
+    The last entry of a `cut` reply is dropped too: it may lack reasons, or end in the middle of a sentence.
+    """
     wanted = {i.number: i for i in batch}
-    entries = reply.get("items")
+    raw_entries = reply.get("items")
+    entries = raw_entries if isinstance(raw_entries, list) else []
     out: dict[int, Explanation] = {}
-    for entry in entries if isinstance(entries, list) else []:
+    for entry in entries[:-1] if cut else entries:
         if not isinstance(entry, dict) or not isinstance(entry.get("number"), int):
             continue
         item = wanted.get(entry["number"])
