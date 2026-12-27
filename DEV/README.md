@@ -94,7 +94,7 @@ cd ..
 
 Every line of the last check must end in `OK`. If one does not, do not use the models: they are not the ones that were tested. Then set `OCR_ENGINE=mineru` in `.env`, load it again and start the worker. To go back, empty `OCR_ENGINE` and start the worker again. Files that wait are read by the engine that runs then.
 
-- Run one worker on a machine, and expect about 16 seconds a page. A file that takes more than 10 minutes fails, so about 37 pages is the limit.
+- Run one worker on a machine, and expect about 16 seconds a page. A scan of more than 30 pages is refused at once: at the 16 to 19 seconds a page measured on an M1 Pro, 30 pages take up to 9.5 of the 10 minutes a file may take. On a slower machine a shorter file can run out of time too.
 - Ctrl+C lets the file being read finish first, which can take 10 minutes.
 - In a drawing, only the question numbers are reliable. Its questions get an empty text, which the teacher fills in.
 - Known misreadings: `3½` can become `31⁄2`, and a framed list of only two rows can lose its letters.

@@ -14,12 +14,16 @@ from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
+import pypdfium2 as pdfium
+
 from ..application.ocr_ports import OcrJobExpired, OcrStatus
 from ..domain.ocr import OcrError, OcrLine, OcrPage
 from .ocr_text import block_lines, parse_bbox, plain_lines
+from .pdf import PDFIUM_LOCK
 
 # With the 4 minutes Gemini may take, a file still fits in the 15 minutes a worker holds a job.
 LIMIT_SECONDS = 600
+MAX_SCAN_PAGES = 30  # about 18 seconds each. The web texts `pdfFlow.tooLong` name this number.
 CHECK_SECONDS = 120
 MAX_RESULT_BYTES = 20 * 1024 * 1024
 CONTAINERS = frozenset({"list", "index", "image", "table", "chart", "code"})
@@ -77,6 +81,14 @@ def read_result(path: Path) -> list[OcrPage]:
         raise OcrError("bad_result") from None
 
 
+def page_count(path: Path) -> int:
+    try:
+        with PDFIUM_LOCK, pdfium.PdfDocument(str(path)) as document:
+            return len(document)
+    except pdfium.PdfiumError:
+        raise OcrError("bad_result") from None
+
+
 class MineruOcrProvider:
     """`submit` returns only when the file is read. The pages of the last file stay in memory."""
 
@@ -118,6 +130,8 @@ class MineruOcrProvider:
 
     def submit(self, path: Path) -> str:
         """Moves the file at `path` away: if the worker is killed, the process removes the only copy."""
+        if page_count(path) > MAX_SCAN_PAGES:
+            raise OcrError("scan_too_long")
         with path.open("rb") as handle:
             digest = hashlib.file_digest(handle, "sha256").hexdigest()
         if digest == self._digest:

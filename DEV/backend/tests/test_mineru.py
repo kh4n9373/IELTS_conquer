@@ -1,5 +1,6 @@
 """Scans read by MinerU on this machine. A fake process stands in for it, except in the last test."""
 
+import hashlib
 import json
 import os
 import signal
@@ -8,18 +9,22 @@ import sys
 import threading
 import time
 import traceback
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
+from fakes import make_pdf
 from PIL import Image, ImageDraw, ImageFont
 
 from npa_api import worker
+from npa_api.authoring.application.ocr_jobs import LEASE, LEASE_MARGIN
 from npa_api.authoring.application.ocr_ports import OcrJobExpired
 from npa_api.authoring.domain.key_import import parse_key_lines
 from npa_api.authoring.domain.ocr import OcrError, OcrPage, key_lines
 from npa_api.authoring.infrastructure import mineru
-from npa_api.authoring.infrastructure.gemini import INSTRUCTIONS
+from npa_api.authoring.infrastructure.gemini import INSTRUCTIONS, TIMEOUT_SECONDS, GeminiParser
 from npa_api.authoring.infrastructure.mineru import PICTURE_END, PICTURE_START, MineruOcrProvider
 
 FAKE = Path(__file__).parent / "fake_ocr.py"
@@ -33,12 +38,12 @@ def provider(tmp_path: Path, what: str, file: Path | None = None, limit: float =
     return MineruOcrProvider(command, tmp_path / "home", limit)
 
 
-def pdf(tmp_path: Path, content: bytes = b"%PDF-1.4 invented") -> Path:
+def pdf(tmp_path: Path, content: bytes | None = None) -> Path:
     """As the worker leaves it: alone in a folder of its own."""
     folder = tmp_path / "download"
     folder.mkdir(exist_ok=True)
     path = folder / "source.pdf"
-    path.write_bytes(content)
+    path.write_bytes(content or make_pdf())
     return path
 
 
@@ -196,8 +201,82 @@ def test_an_oversized_result_is_refused(tmp_path: Path, monkeypatch: pytest.Monk
     assert caught.value.code == "bad_result"
 
 
-def test_the_question_parser_is_told_what_the_picture_marks_mean() -> None:
-    assert f"Text between {PICTURE_START} and {PICTURE_END}" in INSTRUCTIONS
+# ---- what the question parser is told ----
+
+
+def request_for(*texts: str) -> bytes:
+    sent: list[bytes] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        sent.append(request.read())
+        return httpx.Response(500)
+
+    parser = GeminiParser("key", httpx.Client(transport=httpx.MockTransport(answer)))
+    with pytest.raises(OcrError):
+        parser(list(enumerate(texts, 1)))
+    return sent[0]
+
+
+@pytest.mark.parametrize(
+    ("text", "digest"),
+    [
+        ("1 What is it?", "8ffb5c17aac8ed56351a9a265f2b3fce291736e043809f81742430eb4e0fbb64"),
+        ("see [Picture] here", "53197046e8937e074af1df2c2ae8f98e8eef335ae224c38daba1957fd0e5efcb"),
+    ],
+)
+def test_without_a_drawing_the_request_is_the_one_before_mineru(text: str, digest: str) -> None:
+    """The digests come from the code before #239. Replace them only when the prompt is changed on purpose."""
+    assert hashlib.sha256(request_for(text, "two")).hexdigest() == digest
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["[Picture]", "[End of picture]\n1 A", "[Picture] 1\n[End of picture]", "[End of picture]\n[Picture]"],
+)
+def test_an_exam_that_prints_a_mark_gets_no_extra_instruction(text: str) -> None:
+    system = json.loads(request_for(text, "two"))["systemInstruction"]["parts"][0]["text"]
+    assert system == INSTRUCTIONS
+
+
+def test_with_a_drawing_the_parser_is_told_what_the_marks_mean() -> None:
+    sent = json.loads(request_for("one", f"1 A\n{PICTURE_START}\n24 rim\n{PICTURE_END}\n2 B"))
+    system = sent["systemInstruction"]["parts"][0]["text"]
+    assert system.startswith(INSTRUCTIONS)
+    extra = " ".join(system.removeprefix(INSTRUCTIONS).split())
+    assert f"between {PICTURE_START} and {PICTURE_END}" in extra
+    assert "one entry for each question number in it, with an empty prompt" in extra
+    assert "Return each number once" in extra
+    assert "also printed outside the drawing, take it from there" in extra
+
+
+# ---- the limits ----
+
+
+def test_a_reading_and_the_questions_fit_in_the_time_a_worker_holds_a_job() -> None:
+    limit = worker.mineru_provider()._limit
+    assert timedelta(seconds=limit + TIMEOUT_SECONDS) + LEASE_MARGIN <= LEASE
+
+
+def test_the_longest_file_fits_in_the_time_limit() -> None:
+    measured = 18.5  # seconds a page with the start of MinerU, on a busy M1 Pro (docs/adr/0004)
+    assert mineru.MAX_SCAN_PAGES * measured <= mineru.LIMIT_SECONDS
+
+
+def test_a_file_with_too_many_pages_is_refused_before_it_is_read(tmp_path: Path) -> None:
+    ocr = reader(tmp_path)
+    with pytest.raises(OcrError) as caught:
+        ocr.submit(pdf(tmp_path, make_pdf(mineru.MAX_SCAN_PAGES + 1, None)))
+    assert caught.value.code == "scan_too_long"
+    assert not (tmp_path / "runs").exists()
+    ocr.submit(pdf(tmp_path, make_pdf(mineru.MAX_SCAN_PAGES, None)))
+    assert runs(tmp_path) == 1
+
+
+def test_a_file_that_is_no_pdf_is_a_bad_result(tmp_path: Path) -> None:
+    with pytest.raises(OcrError) as caught:
+        reader(tmp_path).submit(pdf(tmp_path, b"%PDF-1.4 broken"))
+    assert caught.value.code == "bad_result"
+    assert not (tmp_path / "runs").exists()
 
 
 # ---- the process ----
@@ -355,7 +434,7 @@ def test_a_job_id_from_elsewhere_has_expired(tmp_path: Path, job_id: str) -> Non
 def test_only_the_last_reading_is_kept(tmp_path: Path) -> None:
     ocr = reader(tmp_path)
     first = ocr.submit(pdf(tmp_path))
-    second = ocr.submit(pdf(tmp_path, b"%PDF another"))
+    second = ocr.submit(pdf(tmp_path, make_pdf(2)))
     assert ocr.status(second).state == "done"
     with pytest.raises(OcrJobExpired):
         ocr.status(first)

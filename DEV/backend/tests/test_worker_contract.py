@@ -33,7 +33,7 @@ from npa_api.authoring.application.ocr_ports import OcrJobExpired, OcrStatus
 from npa_api.authoring.application.structure import StructureBody
 from npa_api.authoring.domain.key_import import KeyLine
 from npa_api.authoring.domain.ocr import OcrError, OcrLine, OcrPage
-from npa_api.authoring.infrastructure.mineru import MineruOcrProvider
+from npa_api.authoring.infrastructure.mineru import MAX_SCAN_PAGES, MineruOcrProvider
 from npa_api.testing import url_for
 from npa_api.tutoring.application.ports import LlmError
 
@@ -1269,3 +1269,15 @@ def test_a_reading_with_another_number_of_pages_stores_nothing(
     s, out = seed(h, cookie, "scan"), Outside(h)
     assert read_once(h, mineru(tmp_path, "result", *texts), out)
     assert (s.job["error_code"], s.job["provider_job_id"], s.texts) == ("bad_result", None, [])
+
+
+def test_a_scan_with_too_many_pages_fails_for_good_and_says_why(
+    h: Harness, cookie: str, tmp_path: Path
+) -> None:
+    pages = MAX_SCAN_PAGES + 1
+    s, out = seed(h, cookie, "scan", pages=pages, data=make_pdf(pages, None)), Outside(h)
+    assert read_once(h, mineru(tmp_path), out)
+    assert s.settled == ("failed", 1, "scan_too_long", None, True)
+    assert (readings(tmp_path), s.texts) == (0, [])
+    shown = h.call(cookie, "GET", f"/api/tests/{s.test_id}").json
+    assert shown["ocr"] == {"state": "failed", "errorCode": "scan_too_long"}
