@@ -7,10 +7,13 @@ from typing import Any
 from uuid import UUID
 
 from ...shared.domain.answers import LETTERS, canon, choices, key_values, lettered
+from ...shared.domain.jobs import MAX_ATTEMPTS
 from .review_chat import false_quotes
 
 BATCH_SIZE = 20
 MAX_TEXT = 600
+# Groq, Gemini when Groq fails, and Gemini for what the reply lacks.
+REQUESTS_PER_TRY = 3
 
 
 @dataclass(frozen=True)
@@ -65,6 +68,30 @@ def batches(items: list[Item], size: int = BATCH_SIZE) -> list[list[Item]]:
     for i in sorted(items, key=lambda x: x.number):
         by_passage.setdefault(i.passage, []).append(i)
     return [group[n : n + size] for group in by_passage.values() for n in range(0, len(group), size)]
+
+
+def not_rewritable(
+    numbers: list[int], questions: dict[int, UUID], items: list[Item], stored: dict[UUID, Stored]
+) -> dict[int, str]:
+    """Why the AI may not write some of `numbers` again. `items` are the questions it can explain."""
+    can_explain = {i.question_id for i in items}
+    out = {}
+    for n in numbers:
+        row = stored.get(questions[n]) if n in questions else None
+        if n not in questions:
+            out[n] = "không có trong Đề này"
+        elif row is None:
+            out[n] = "chưa có Lời giải thích, hoặc đang chờ AI viết"
+        elif row.source != "ai":
+            out[n] = "Lời giải thích là của giáo viên, AI không ghi đè"
+        elif questions[n] not in can_explain:
+            out[n] = "chưa có đáp án hoặc nội dung chữ nên AI không viết được"
+    return out
+
+
+def most_requests(items: list[Item]) -> int:
+    """How often one job may call an AI for `items`, when all goes wrong."""
+    return len(batches(items)) * REQUESTS_PER_TRY * MAX_ATTEMPTS
 
 
 _TEXT = {"type": "string"}

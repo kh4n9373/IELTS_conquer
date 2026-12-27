@@ -1,5 +1,7 @@
 import os
 import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from uuid import UUID
 
@@ -8,9 +10,17 @@ from psycopg.rows import dict_row
 
 from .identity.domain.passwords import hash_password
 from .shared.domain.text import normalize_email
-from .shared.infrastructure.db import migrate
+from .shared.infrastructure.db import Conn, migrate
 from .tutoring.domain.ai_gate import gate_data, render
+from .tutoring.domain.explanations import most_requests, not_rewritable, outdated
 from .tutoring.infrastructure.ai_gate import read_test
+from .tutoring.infrastructure.explanation_jobs import queue_explanations
+from .tutoring.infrastructure.explanations import (
+    delete_ai_explanations,
+    lock_test,
+    read_items,
+    read_stored,
+)
 
 # Exam text and answers: git ignores DEV/exam/.
 AI_GATE_DIR = Path(__file__).parents[2] / "exam" / "ai-gate"
@@ -46,26 +56,37 @@ def create_admin_command() -> None:
     print(f"Admin created: {email}")
 
 
-def ai_gate_command() -> None:
-    """Writes the page on which the PO grades the explanations of one test. Only reads, and calls no AI."""
-    if len(sys.argv) != 2:
-        sys.exit("Cách dùng: npa-ai-gate <mã Đề>")
+def _test_id(text: str) -> UUID:
     try:
-        test_id = UUID(sys.argv[1])
+        return UUID(text)
     except ValueError:
         sys.exit("Mã Đề không đúng. Mã là phần sau /tests/ trên thanh địa chỉ khi mở Đề.")
+
+
+@contextmanager
+def _owner_transaction() -> Iterator[Conn]:
+    """Ends the command with a message when the database is away or not migrated."""
     url = _required("DATABASE_OWNER_URL")
     try:
         conn = psycopg.connect(url, row_factory=dict_row, connect_timeout=10)
     except psycopg.Error:  # its text may hold the address and the password
         sys.exit("Không kết nối được cơ sở dữ liệu. Kiểm tra Docker đang chạy và DATABASE_OWNER_URL.")
     with conn:
-        conn.read_only = True
-        conn.isolation_level = psycopg.IsolationLevel.REPEATABLE_READ
         try:
-            test = read_test(conn, test_id)
+            yield conn
         except (psycopg.errors.UndefinedTable, psycopg.errors.UndefinedColumn):
             sys.exit("Cơ sở dữ liệu chưa được cập nhật. Chạy npa-migrate rồi chạy lại lệnh này.")
+
+
+def ai_gate_command() -> None:
+    """Writes the page on which the PO grades the explanations of one test. Only reads, and calls no AI."""
+    if len(sys.argv) != 2:
+        sys.exit("Cách dùng: npa-ai-gate <mã Đề>")
+    test_id = _test_id(sys.argv[1])
+    with _owner_transaction() as conn:
+        conn.read_only = True
+        conn.isolation_level = psycopg.IsolationLevel.REPEATABLE_READ
+        test = read_test(conn, test_id)
     if test is None:
         sys.exit("Không có Đề nào mang mã này.")
     if not test.approved:
@@ -88,4 +109,42 @@ def ai_gate_command() -> None:
     print(
         f"{len(questions)} câu, {explained} có Lời giải thích, {len(questions) - explained} chưa có,"
         f" {false} câu có trích dẫn không tìm thấy trong đề"
+    )
+
+
+def ai_rewrite_command() -> None:
+    """Deletes chosen AI explanations and queues the job that writes them again. Calls no AI itself."""
+    args = [a for a in sys.argv[1:] if a != "--yes"]
+    if len(args) < 2:
+        sys.exit("Cách dùng: npa-ai-rewrite <mã Đề> <số câu> [<số câu> ...] [--yes]")
+    test_id = _test_id(args[0])
+    if not all(a.isascii() and a.isdigit() for a in args[1:]):
+        sys.exit("Số câu phải là các số cách nhau bằng dấu cách, ví dụ: 12 30")
+    numbers = sorted({int(a) for a in args[1:]})
+    with _owner_transaction() as conn:
+        test = lock_test(conn, test_id)
+        if test is None:
+            sys.exit("Không có Đề nào mang mã này.")
+        if test["status"] == "draft":
+            sys.exit("Đề này chưa xuất bản nên không có gì để viết lại.")
+        questions, items = test["questions"], read_items(conn, test_id)
+        stored = read_stored(conn, list(questions.values()))
+        refused = not_rewritable(numbers, questions, items, stored)
+        if refused:
+            reasons = [f"Câu {n}: {reason}" for n, reason in refused.items()]
+            sys.exit("\n".join(["Chưa đổi gì, vì có câu không viết lại được:", *reasons]))
+        chosen = [questions[n] for n in numbers]
+        todo = outdated(items, {k: v for k, v in stored.items() if k not in chosen})
+        print(f"Đề: {test['title']}")
+        print(f"Viết lại Lời giải thích của {len(numbers)} câu: {', '.join(map(str, numbers))}")
+        if len(todo) > len(numbers):
+            print(f"Worker viết luôn {len(todo) - len(numbers)} câu khác đang thiếu hoặc đã cũ")
+        print(f"Worker sẽ gọi AI tối đa {most_requests(todo)} lần, tính cả các lần thử lại")
+        if "--yes" not in sys.argv:
+            print("Chưa đổi gì. Chạy lại lệnh này kèm --yes để xóa bản cũ và xếp hàng viết lại.")
+            return
+        delete_ai_explanations(conn, chosen)
+        queue_explanations(conn, test["teacher_id"], test_id)
+    print(
+        "Đã xóa bản cũ và xếp hàng. Học viên không thấy Lời giải thích của các câu này tới khi AI viết xong."
     )

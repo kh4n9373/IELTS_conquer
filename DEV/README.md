@@ -130,13 +130,13 @@ CEO chấm Lời giải thích của cả Đề pilot trước khi bật Hỏi A
 
 ### Khi trang báo "Chưa đạt"
 
-Giữ `AI_REVIEW_CHAT` trống, tức là chưa mở Hỏi AI. **App chưa có cách sửa, ẩn hay bắt AI viết lại một Lời giải thích đã lưu** (issue #204). Tùy lý do trang nêu:
+Giữ `AI_REVIEW_CHAT` trống, tức là chưa mở Hỏi AI. Tùy lý do trang nêu:
 
 - **Chưa chấm:** chấm nốt.
 - **Chưa có Lời giải thích:** xem "Câu chưa có" ở dưới.
 - **Mâu thuẫn, vì đáp án đã duyệt sai:** mở Đề, vào bước "Duyệt đáp án", bấm **Sửa đáp án**. AI viết lại Lời giải thích của câu đó khi worker chạy. Các bài đã nộp được chấm lại, học viên đã có kết quả thấy điểm mới ngay. Đáp án đang đúng thì không đổi.
-- **Lời giải thích sai, mâu thuẫn hoặc trích dẫn không có trong đề, còn đáp án đúng:** hiện chưa xử lý được trong app. Giao thêm Đề hay chạy lại worker cũng không viết lại câu này. Dán kết quả vào issue và chờ có chức năng sửa.
-- **Học viên thật đang được giao Đề đó:** nếu chưa ai bắt đầu làm thì bấm **Hủy bài giao** được. Đã có người bắt đầu thì không hủy được, và họ đọc được cả Lời giải thích sai khi kết quả được Công bố.
+- **Lời giải thích sai, mâu thuẫn hoặc trích dẫn không có trong đề, còn đáp án đúng:** bắt AI viết lại câu đó, xem [Viết lại vài câu](#viết-lại-vài-câu) ở dưới. Giao thêm Đề hay chạy lại worker thì không viết lại câu này.
+- **Học viên thật đang được giao Đề đó:** nếu chưa ai bắt đầu làm thì bấm **Hủy bài giao** được. Đã có người bắt đầu thì không hủy được, và họ đọc được cả Lời giải thích sai khi kết quả được Công bố, trừ câu đã cho viết lại.
 
 Cần biết:
 
@@ -146,6 +146,21 @@ Cần biết:
 - **Câu "chưa có" vì lý do khác:** AI chưa viết, đáp án đã sửa sau khi viết, AI bị cắt giữa chừng, hoặc bản AI viết có trích dẫn sai nên không được lưu. Hai lý do cuối thì worker đã tự hỏi lại, riêng câu còn thiếu, và thôi sau ba lần. Câu đã có không bị viết lại. Để viết lại, khi worker đang chạy, mở trang Chi tiết của một bài đã có kết quả (tối đa một lần mỗi giờ) hoặc giao Đề thêm một lần. Sau đó chạy lại lệnh ở bước 4.
 - Chạy lại lệnh thì phần chấm cũ còn nguyên, trừ câu có nội dung, bài đọc, đáp án hoặc Lời giải thích đã đổi.
 - Đề có ít hơn 40 câu, hoặc ít hơn 4 câu thuộc dạng True/False/Not Given, thì trang và kết quả ghi thêm dòng cảnh báo. Cảnh báo không chặn Đạt. Dòng "Câu mà đáp án đúng là Not Given" là số khác: nó đếm theo đáp án, không theo dạng câu.
+
+### Viết lại vài câu
+
+```bash
+set -a; source .env; set +a
+(cd backend && uv run npa-ai-rewrite <mã Đề> 12 30)         # chỉ xem trước, không đổi gì
+(cd backend && uv run npa-ai-rewrite <mã Đề> 12 30 --yes)   # xóa bản cũ, xếp hàng viết lại
+```
+
+Lệnh in tên Đề, các câu và số lần gọi AI tối đa. Lệnh không gọi AI: **worker gọi, và tốn tiền.** Worker chưa chạy thì chạy như bước 3. Worker đang chạy từ trước khi cập nhật code thì phải tắt rồi chạy lại trước khi dùng lệnh.
+
+- **Bản cũ bị xóa hẳn ngay khi có `--yes`.** Từ lúc đó học viên không thấy Lời giải thích của câu này, chỉ thấy là đang viết, tới khi có bản mới. Worker tắt thì cứ chờ như vậy. AI lỗi cả ba lần thì câu đó không có Lời giải thích; làm tiếp như "Câu chưa có vì lý do khác" ở trên.
+- Có một câu không viết lại được thì lệnh nêu câu đó và không đổi câu nào: câu không có trong Đề, chưa có Lời giải thích (gồm câu đang chờ viết), Lời giải thích của giáo viên, hoặc câu không có đáp án hay nội dung chữ.
+- Câu khác của Đề đang thiếu Lời giải thích hoặc có bản đã cũ cũng được worker viết trong lần này; lệnh in ra số câu đó.
+- Viết xong thì chạy lại lệnh ở bước 4, tải lại trang và **chấm lại các câu đó**: điểm chấm bản cũ không tính cho bản có nội dung khác. Bản mới vẫn có thể sai.
 
 ## Test
 
