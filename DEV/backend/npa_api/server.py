@@ -9,7 +9,7 @@ from fastapi import FastAPI
 
 from .app import build_app
 from .delivery.infrastructure.sweep_thread import SweepThread
-from .identity.application.ports import GoogleVerifier
+from .identity.application.ports import GoogleVerifier, Mailer
 from .identity.infrastructure.google import TokenInfoVerifier
 from .identity.infrastructure.mail import ConsoleMailer
 from .shared.infrastructure.db import open_pool
@@ -17,9 +17,20 @@ from .shared.infrastructure.logs import quiet_http_logs
 from .shared.infrastructure.storage import create_store
 from .tutoring.infrastructure.llm import MAX_CHATS, at_most, chat_from_env
 
+log = logging.getLogger("npa.api")
+
 
 def is_production() -> bool:
-    return os.environ.get("APP_ENV") == "production"
+    """Any value but an empty one or `development`: a misspelled APP_ENV must not print password links."""
+    return os.environ.get("APP_ENV", "") not in ("", "development")
+
+
+def create_mailer() -> Mailer | None:
+    """No real provider is chosen yet (BA question 1). Production starts anyway: only mail is off."""
+    if not is_production():
+        return ConsoleMailer()
+    log.warning("No mail provider is set up: password links are not sent")
+    return None
 
 
 def create_google() -> GoogleVerifier | None:
@@ -53,7 +64,7 @@ def create_app() -> FastAPI:
 
     return build_app(
         pool=pool,
-        mailer=ConsoleMailer(),
+        mailer=create_mailer(),
         public_url=os.environ.get("PUBLIC_URL", "http://localhost:5173"),
         secure_cookies=is_production(),
         lifespan=lifespan,

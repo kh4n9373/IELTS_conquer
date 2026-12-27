@@ -35,7 +35,10 @@ class CreateTeacher:
         with self.begin(identity) as work:
             created = work.teachers.create(email, placeholder, display_name)
             work.audit(action="teacher.create", entity="user", entity_id=created, after={"email": email})
-        sent = self.send_password_link(email, ACTIVATION_TTL, "Kích hoạt tài khoản giáo viên")
+        try:
+            sent = self.send_password_link(email, ACTIVATION_TTL, "Kích hoạt tài khoản giáo viên")
+        except DomainError:  # no mail provider; the teacher exists and can sign in with Google
+            sent = False
         return {
             "id": created,
             "email": email,

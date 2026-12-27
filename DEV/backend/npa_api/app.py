@@ -94,7 +94,7 @@ def _error(status: int, code: str) -> JSONResponse:
 def build_app(
     *,
     pool: Pool,
-    mailer: Mailer,
+    mailer: Mailer | None,
     public_url: str,
     secure_cookies: bool,
     now: Clock | None = None,
