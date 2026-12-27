@@ -13,7 +13,7 @@ from test_m3_room import api, enter_room, field
 from test_manual_flow import shot, teacher_page
 
 OPTIONS = ["i. " + "Zorbs sleep under rivers. " * 11 + "Always.", "ii. " + "Moss and caves. " * 16 + "Never."]
-NAMES = ("pick", "refused", "stuck", "time", "two", "submit", "again", "back")
+NAMES = ("pick", "refused", "stuck", "time", "two", "submit", "again", "back", "wide", "phone")
 STUDENTS = [f"long-{name}@test.local" for name in NAMES]
 SAVED, UNSENT = "Đã lưu lúc", "Chưa gửi được 1 câu"
 KEY = ["i", "moss", "caves", "river"]
@@ -82,8 +82,7 @@ def status(page: Page) -> Any:
 
 
 def submit(page: Page) -> None:
-    # By keyboard: a text box can lie over the button (#221).
-    page.get_by_role("alertdialog").get_by_role("button", name="Nộp bài").press("Enter")
+    page.get_by_role("alertdialog").get_by_role("button", name="Nộp bài").click()
 
 
 def score(page: Page, right: int) -> None:
@@ -106,6 +105,60 @@ def test_a_long_option_and_every_later_answer_are_saved(browser: Browser) -> Non
     page.get_by_role("button", name="Nộp bài").click()
     submit(page)
     score(page, 4)
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize(("name", "width", "height"), [("wide", 1280, 720), ("phone", 390, 700)])
+def test_the_submit_dialog_covers_every_answer_box(
+    browser: Browser, name: str, width: int, height: int
+) -> None:
+    """#221: a text box lay over the dialog and took the clicks meant for its buttons."""
+    page = room(browser, name, browser.new_context(viewport={"width": width, "height": height}))
+    page.get_by_role("button", name=re.compile("^Câu 3")).click()  # a phone shows one question at a time
+    page.get_by_role("button", name=re.compile("^Nộp")).click()
+    button = page.get_by_role("alertdialog").get_by_role("button", name="Nộp bài")
+    expect(button).to_be_visible()
+    shot(page, f"dialog-{name}")
+    behind = button.evaluate("""(button) => {
+      const veil = button.closest('.exam-veil');
+      const sheet = document.querySelector('.exam-sheet');
+      const top = (el) => {
+        const r = el.getBoundingClientRect();
+        return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+      };
+      const over = (a, b) => a.top < b.bottom && a.bottom > b.top && a.right > b.left && a.left < b.right;
+      const target = button.getBoundingClientRect();
+      const dialog = button.closest('.exam-dialog').getBoundingClientRect();
+      const wrong = [];
+      let dialogs = 0, buttons = 0;
+      for (let y = 0; y <= sheet.scrollHeight - sheet.clientHeight; y += 10) {
+        sheet.scrollTop = y;
+        if (!button.contains(top(button))) wrong.push(`button at ${y}`);
+        for (const box of sheet.querySelectorAll('input, select')) {
+          const r = box.getBoundingClientRect(), s = sheet.getBoundingClientRect();
+          const middle = r.y + r.height / 2;
+          if (middle < s.top || middle > s.bottom) continue;
+          if (over(r, dialog)) dialogs += 1;
+          if (over(r, target)) buttons += 1;
+          if (!veil.contains(top(box))) wrong.push(`${box.id} at ${y}`);
+        }
+      }
+      return { dialogs, buttons, wrong };
+    }""")
+    assert behind["dialogs"], "no answer box was ever behind the dialog"
+    # On a phone the button stands over the bottom bar, where no answer box goes.
+    assert behind["buttons"] or name == "phone", "no answer box was ever behind the button"
+    assert behind["wrong"] == []
+    # The hardest place: a text box right behind the button, and a real mouse.
+    button.evaluate("""(button) => {
+      const middle = (el) => { const r = el.getBoundingClientRect(); return r.y + r.height / 2; };
+      const sheet = document.querySelector('.exam-sheet');
+      sheet.scrollTop += middle(document.querySelector('#exam-q3')) - middle(button);
+    }""")
+    place = button.bounding_box()
+    assert place
+    page.mouse.click(place["x"] + place["width"] / 2, place["y"] + place["height"] / 2)
+    score(page, 0)
 
 
 @pytest.mark.e2e

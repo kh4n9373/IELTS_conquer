@@ -126,15 +126,15 @@ button.danger-solid::before { background: var(--ink); }
 .field { display: grid; gap: 4px; min-width: 0; }
 .field label, legend { font-size: 0.8125rem; font-weight: 600; padding: 0; }
 fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: 8px; min-width: 0; }
-.input-wrap { position: relative; display: block; }
+.input-wrap { position: relative; isolation: isolate; display: block; }
 .input-wrap::after {
-  content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 100%; z-index: 0; pointer-events: none;
+  content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 100%; z-index: -1; pointer-events: none;
   background: var(--mark); opacity: 0.55; transform: scaleX(0); transform-origin: left;
   transition: transform 0.55s var(--ease);
 }
 .input-wrap:focus-within::after { transform: scaleX(1); }
 input[type='text'], input[type='email'], input[type='password'], input[type='number'], input[type='tel'], .field select {
-  position: relative; z-index: 1; width: 100%; min-height: 48px; padding: 10px 2px;
+  width: 100%; min-height: 48px; padding: 10px 2px;
   font: inherit; font-size: 1.0625rem; color: inherit;
   background: transparent; border: 0; border-bottom: 1.5px solid var(--line-strong); border-radius: 0;
   transition: border-color 0.2s;
