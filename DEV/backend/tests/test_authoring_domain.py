@@ -183,8 +183,9 @@ def test_each_reason_that_blocks_publishing() -> None:
     assert reasons(pdf=False, authoring="manual") == []
     assert reasons(sections=[], questions=[], items=[]) == ["no_sections"]
     choice = question(1, question_type="multiple_choice", options=["only"])
-    assert reasons(questions=[choice], authoring="manual") == ["incomplete_question"]
-    assert reasons(questions=[choice]) == []  # a PDF shows its own options
+    letter = [item(1, answers=["A"])]
+    assert reasons(questions=[choice], items=letter, authoring="manual") == ["incomplete_question"]
+    assert reasons(questions=[choice], items=letter) == []  # a PDF shows its own options
     assert reasons(questions=[question(1, prompt="")], authoring="manual") == ["incomplete_question"]
     for page in (0, 4):
         assert reasons(sections=[{"passage_pages": [page], "question_pages": []}]) == ["page_out_of_range"]

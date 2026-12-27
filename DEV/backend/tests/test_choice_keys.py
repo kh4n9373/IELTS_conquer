@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 from fakes import make_pdf
 from test_exam_keys import make
+from test_exam_keys import structure as ranges
 from test_explain_db import assign, typed_test
 from test_explain_review import submit
 from test_key_import import post, put_key
@@ -93,7 +94,11 @@ def test_a_pdf_test_without_stored_options_is_still_published(h: Harness) -> Non
     h.create_user(address := email(), "teacher")
     [user] = h.owner_rows("select id from users where email = %s", (address,))
     t = {"a": h.login(address), "id": user["id"]}
-    tid = make(h, t)  # 13 TRUE/FALSE, 13 written, 14 multiple choice
+    tid = make(h, t)
+    parts = ranges()  # 13 questions, made TRUE/FALSE here, then 13 written ones and 14 multiple choice
+    for part in parts[0]["ranges"]:
+        part["questionType"] = "tfng"
+    assert h.call(t["a"], "PUT", f"/api/tests/{tid}/structure", {"sections": parts}).status == 200
     items = [
         {"number": n, "answers": ["TRUE" if n <= 13 else "rain" if n <= 26 else "F"]} for n in range(1, 41)
     ]

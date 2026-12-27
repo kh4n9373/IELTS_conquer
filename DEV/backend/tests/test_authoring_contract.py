@@ -480,7 +480,8 @@ def test_audit_of_structure_publish_and_archive(h: Harness, me: Teacher) -> None
     tid = make(h, me.cookie)
     three = {"number": 3, "questionType": "short_answer"}
     four = {"number": 4, "questionType": "short_answer"}
-    typed = [q | {"answers": [f"zebra{q['number']}"]} for q in (CHOICE, WORDS, three, four)]
+    typed = [q | {"answers": [f"zebra{q['number']}"]} for q in (WORDS, three, four)]
+    typed.insert(0, CHOICE | {"answers": ["A"]})
     save(h, me.cookie, tid, typed)
     h.owner_rows(
         """update keys.answer_key_items set reviewed_at = null, reviewed_by = null
@@ -491,10 +492,10 @@ def test_audit_of_structure_publish_and_archive(h: Harness, me: Teacher) -> None
     # 4 is gone. 1 and 2 changed, but only 1 had a review to lose. 3 is as it was.
     changed = [CHOICE | {"options": ["blue", "red"]}, WORDS | {"wordLimit": 3}, three | {"prompt": "?"}]
     save(h, me.cookie, tid, changed)
-    save(h, me.cookie, tid, [changed[0] | {"answers": ["zebra"]}, changed[1] | {"answers": []}])
+    save(h, me.cookie, tid, [changed[0] | {"answers": ["B"]}, changed[1] | {"answers": []}])
     save(h, me.cookie, tid, [changed[0], changed[1] | {"answers": ["zebra"]}])
     # A changed question loses its review first; the answer sent with it is then reviewed.
-    save(h, me.cookie, tid, [CHOICE | {"answers": ["zebra"], "answerFrom": "typing"}, changed[1]])
+    save(h, me.cookie, tid, [CHOICE | {"answers": ["B"], "answerFrom": "typing"}, changed[1]])
     assert blockers(h, me, tid) == []
     assert publish(h, me, tid).status == 200
     assert archive(h, me, tid).status == archive(h, me, tid).status == 200

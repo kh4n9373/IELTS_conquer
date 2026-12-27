@@ -410,12 +410,12 @@ def no_jobs(h: Harness) -> None:
 
 
 def publish(h: Harness, cookie: str, *sections: tuple[str, list[dict[str, Any]]]) -> str:
-    """Each section is its passage and its questions. The answer to question n is `a<n>`."""
+    """Each section is its passage and its questions. The answer to question n is `a<n>`, or its own."""
     tid = create(h, cookie)
     body = [{"title": "S", "body": text, "questions": questions} for text, questions in sections]
-    key = {
-        "items": [{"number": q["number"], "answers": [f"a{q['number']}"]} for _, qs in sections for q in qs]
-    }
+    questions = [q for _, qs in sections for q in qs]
+    answers = [q.get("answers", [f"a{q['number']}"]) for q in questions]
+    key = {"items": [{"number": q["number"], "answers": a} for q, a in zip(questions, answers, strict=True)]}
     assert h.call(cookie, "PUT", f"/api/tests/{tid}/structure", {"sections": body}).status == 200
     assert h.call(cookie, "PUT", f"/api/tests/{tid}/key/items", key).status == 200
     assert h.call(cookie, "POST", f"/api/tests/{tid}/key/review", key).status == 200
@@ -679,7 +679,7 @@ def test_a_text_the_teacher_wrote_meanwhile_stays(h: Harness, cookie: str, writt
 
 def test_a_rewrite_replaces_the_whole_row(h: Harness, cookie: str) -> None:
     pick = {"number": 1, "questionType": "multiple_choice", "prompt": "Pick", "options": ["x", "y"]}
-    tid = publish(h, cookie, ("P", [pick]))
+    tid = publish(h, cookie, ("P", [pick | {"answers": ["A"]}]))
     qid = h.owner_rows("select id from questions where test_id = %s", (tid,))[0]["id"]
 
     def write(answer: str, wrong: str) -> dict[str, Any]:
