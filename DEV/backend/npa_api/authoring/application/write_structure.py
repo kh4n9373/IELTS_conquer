@@ -3,7 +3,8 @@
 from typing import Any
 from uuid import UUID
 
-from ..domain.answer_key import split_sent
+from ...shared.domain.answers import pickable
+from ..domain.answer_key import StoredAnswer, split_sent
 from ..domain.structure import changed_questions, kept_questions
 from .ports import KeyStore, TestStore
 from .structure import QuestionBody, StructureBody
@@ -21,21 +22,29 @@ def write_structure(
 
     sent = {q.number: q for s in body.sections for q in s.questions}
 
+    def still_writing(number: int) -> bool:
+        """The teacher's own answer stands while its options follow: typed on this visit, or typed before
+        and none of the options so far, so it did not mean another one."""
+        q, item = sent.get(number), stored.get(number)
+        if q is None or item is None or q.answers != item.answers:
+            return False
+        kind, _, options = old[kept[number]]
+        unmatched = item.origin == "manual" and not pickable(kind, options, item.answers)
+        return q.answerFrom == "typed" or (q.answerFrom == "stored" and unmatched)
+
     removed = cleared = 0
-    stored: dict[int, list[str]] = {}
+    stored: dict[int, StoredAnswer] = {}
     key = keys.latest_version(test_id)
     if key is not None:
         removed = keys.delete_others(key.id, set(kept.values()))
         keys.renumber(key.id, {was: n for n, was in kept.items() if was != n})
-        stored = {n: item.answers for n, item in keys.answers(key.id).items()}
+        stored = keys.answers(key.id)
         changed = changed_questions({n: old[was] for n, was in kept.items()}, new)
-        # Still writing the question: the answer typed a moment ago stands while its options follow.
-        writing = {n for n, q in sent.items() if q.answerFrom == "typed" and q.answers == stored.get(n)}
-        cleared = keys.clear_reviews(key.id, set(changed) - writing)
+        cleared = keys.clear_reviews(key.id, [n for n in changed if not still_writing(n)])
 
     def to_store(q: QuestionBody) -> bool:
         if q.answerFrom is None:
-            return q.answers != stored.get(q.number)
+            return q.number not in stored or q.answers != stored[q.number].answers
         # An answer the page only holds never replaces the key. It is stored, unreviewed, for a question
         # that was deleted elsewhere in the meantime.
         return q.answerFrom == "typing" or (q.number not in kept and bool(q.answers))

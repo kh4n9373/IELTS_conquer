@@ -111,6 +111,21 @@ def test_a_typed_test_is_published_without_a_second_review(h: Harness, cookie: s
     assert publish(h, cookie, tid).status == 200
 
 
+@pytest.mark.parametrize(
+    ("before", "reviewed"),
+    [(["Late", "Early"], True), (["i. Early", "ii. Late"], False)],  # "ii" was no option yet, or another one
+)
+def test_options_finished_on_a_later_visit(
+    h: Harness, cookie: str, before: list[str], reviewed: bool
+) -> None:
+    tid = create(h, cookie)
+    q = {"number": 1, "questionType": "matching_headings", "prompt": "Paragraph", "answers": ["ii"]}
+    save(h, cookie, tid, [q | {"options": before}])
+    known = q | {"id": ids(h, cookie, tid)[1], "answerFrom": "stored"}
+    save(h, cookie, tid, [known | {"options": ["i. Late", "ii. Early"]}])
+    assert state(h, cookie, tid) == {1: ("ii", reviewed, False)}
+
+
 def test_typed_earlier_never_reviews_what_is_not_reviewed(h: Harness, cookie: str, tid: str) -> None:
     sent = [q | {"answerFrom": "typed"} for q in page(h, cookie, tid)]
     sent[1]["options"] = ["red", "blue", "green"]
