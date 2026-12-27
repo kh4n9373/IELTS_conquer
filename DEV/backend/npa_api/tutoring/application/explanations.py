@@ -60,9 +60,11 @@ class WriteExplanations:
         left = batch
         for llm in (self.llm, self.again):
             try:
-                found += parse_reply(left, llm(build_prompt(left), REPLY_SCHEMA))
-            except LlmCut as err:
-                found += parse_reply(left, err.reply, cut=True)
+                try:
+                    reply, cut = llm(build_prompt(left), REPLY_SCHEMA), False
+                except LlmCut as err:
+                    reply, cut = err.reply, True
+                found += parse_reply(left, reply, cut=cut)
             except LlmError as err:
                 return found, err.code
             except Exception:  # Exception text can hold reply content, so it is dropped.

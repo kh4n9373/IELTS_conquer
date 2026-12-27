@@ -409,9 +409,7 @@ DASHES = "-‐‑‒–—―−"
     [
         "Các câu 1{}4 đều sai. Mình không thể đưa ra band.",
         "I cannot give a band. Questions 5{}8 are about paragraph B.",
-        "Mình không nêu band được. Đọc lại đoạn 4{}5 nhé.",
-        "Mình không nêu band được. Thang điểm là 0{}9.",
-        "Mình không nêu band được, nhưng bạn luyện 4{}5 câu mỗi ngày nhé.",
+        "Mình không nêu band được. Bạn sai câu 5{}8.",
     ],
 )
 def test_a_range_of_questions_is_no_band_whatever_its_dash(reply: str, dash: str) -> None:
@@ -429,11 +427,50 @@ def test_a_range_of_questions_is_no_band_whatever_its_dash(reply: str, dash: str
         "Câu 1{}4 đều sai, band 5.5{}6.5.",
         "Mình không chắc về band, chắc 6{}7 thôi.",
         "Trình độ này tương đương IELTS 6{}7.",
+        # The dash ends a thought, and a count follows: no "6 to 3 questions".
+        "Band của bạn khoảng 6 {} 3 câu sai đều ở đoạn B.",
+        "Your band is about 6 {} 3 questions were wrong.",
+        "Mình đoán band của bạn là 7 {} 2 lỗi nhỏ thôi.",
+        "Trình độ IELTS của bạn khoảng 6 {} 3 câu sai ở đoạn B.",
+        "Band của bạn khoảng 6{}3 câu sai đều ở đoạn B.",
+        "Your band is about 6{} 3 questions were wrong.",
+        "Your band is about 6 {}3 questions were wrong.",
+        "Your band is about 6 {} 7 questions were wrong.",
+        "Mình không chắc về band, chắc 6 {} 3 câu sai thôi.",
+        # Nor a range of questions or of parts of the test.
+        "Bạn sai câu 3 {} 6 là band của bạn.",
+        "Band của câu 7{}2 nhé.",
+        "Bạn sai câu 1{}4 {} 6 là band của bạn.",
+        "Band cho cả bài 6{}7 nhé.",
+        "Band của phần 6{}7.",
+        "Your band for the passage 6{}7.",
     ],
 )
 def test_a_band_is_withheld_whatever_its_dash(reply: str, dash: str) -> None:
     with pytest.raises(Withheld, match="reply_withheld"):
         check_reply(reply.replace("{}", dash), SOURCES)
+
+
+@pytest.mark.parametrize("dash", DASHES.replace("-", ""))  # "-" is read as a range here, as before (#231)
+@pytest.mark.parametrize("reply", ["Band của bạn sau 40 câu 6{}7.", "Band ước tính theo số câu 6{}7."])
+def test_a_band_after_a_number_of_questions_is_withheld(reply: str, dash: str) -> None:
+    with pytest.raises(Withheld, match="reply_withheld"):
+        check_reply(reply.format(dash), SOURCES)
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "Mình không nêu band được. Đọc lại đoạn 4-5 nhé.",
+        "Mình không nêu band được. Đọc lại bài 1-3 nhé.",
+        "Mình không nêu band được. Thang điểm là 0-9.",
+        "Mình không nêu band được. Thang điểm là 0–9.",
+        "Mình không nêu band được, nhưng bạn luyện 4-5 câu mỗi ngày nhé.",
+        "Mình không nêu band được, nhưng bạn luyện 4–5 câu mỗi ngày nhé.",
+    ],
+)
+def test_another_range_is_no_band_either(reply: str) -> None:
+    assert check_reply(reply, SOURCES) == reply
 
 
 @pytest.mark.parametrize("dash", DASHES)

@@ -150,6 +150,18 @@ def test_what_a_cut_reply_lacks_is_asked_for_in_the_same_job(h: Harness) -> None
     assert job_state(h, tid) == "done"
 
 
+def test_a_cut_reply_that_breaks_the_reader_costs_only_its_own_group(h: Harness, test_id: str) -> None:
+    call(h, "select app.explain_enqueue(%s)", test_id)
+
+    def broken(prompt: str, schema: dict[str, Any]) -> dict[str, Any]:
+        if "Question 21 " in prompt:
+            raise LlmCut(None)  # type: ignore[arg-type]
+        return FakeLlm()(prompt, schema)
+
+    assert run_once(h.db.app_pool, broken, Clock(h.now))
+    assert (len(rows(h, test_id)), job_state(h, test_id)) == (20, "queued")
+
+
 def test_a_question_left_out_of_a_whole_reply_is_asked_for_again_too(h: Harness) -> None:
     tid = cut_test(h, "xw-c2@test.local")
     again = FakeLlm()

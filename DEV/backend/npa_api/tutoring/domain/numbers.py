@@ -9,12 +9,20 @@ import unicodedata
 
 # "3", "3, 5 và 6", "3-5". Stops before a decimal.
 _LIST = r"\d+(?:(?:-|\s*(?:,|&|(?:và|va|với|voi|and|đến|den|to)\s)\s*)\d+)*(?![.,]?\d)"
+_DASHES = "‐‑‒–—―−"
+_FROM_TO = re.compile(rf"(\d+)[-{_DASHES}](\d+)")
 _WHICH = r"(?: số| so| thứ| number| no)?[ #]*"
 # After ":" only a list: "missed two questions: 1 and 3", but not "band sau 40 câu: 6".
 _COLON = r"(?::\s*(?=\d+(?:, | và | and )\d))?"
-_QUESTION = re.compile(rf"(?<!\w)(?:c[âa]u(?: h[ỏo]i)?|questions?|q\.?){_WHICH}{_COLON}({_LIST})")
+_CALLED = rf"(?<!\w)(?:c[âa]u(?: h[ỏo]i)?|questions?|q\.?){_WHICH}"
+_QUESTION = re.compile(rf"{_CALLED}{_COLON}({_LIST})")
+# Groq writes "câu 1‑4" with U+2011. Only here is any dash a range: elsewhere "6—7" may be a band, as it is
+# after a number of questions ("40 câu 6—7").
+_QUESTION_RANGE = re.compile(rf"(?<!\d )(?<!số ){_CALLED}\d+[{_DASHES}]\d+(?![.,]?\d)")
+# A test has three or four parts, so "cả bài 6-7" gives a band.
 _PLACE = re.compile(
-    r"(?<!\w)(?:đoạn(?: văn)?|doan|dòng|dong|phần|phan|bài(?: đọc)?|bai|trang|ý|cách|bước|ví dụ|vi du"
+    r"(?<!\w)(?!(?:phần|phan|bài|bai|passages?|sections?|parts?)[^\d\n]{0,12}\d-[4-9](?!\d))"
+    r"(?:đoạn(?: văn)?|doan|dòng|dong|phần|phan|bài(?: đọc)?|bai|trang|ý|cách|bước|ví dụ|vi du"
     r"|paragraphs?|passages?|lines?|sections?|parts?|pages?|steps?|options?|examples?)"
     rf"{_WHICH}{_LIST}"
 )
@@ -25,11 +33,12 @@ _NOUN = (
 )
 # "14-16", "14 tới 16", "câu 14 đến câu 16". Not a date, a time or "2-3 ví dụ".
 _RANGE = re.compile(
-    r"(?<![\w.,:/-])(c[âa]u |questions? |q)?(\d{1,4})\s*(?:[-~→]|->|(?:đến|den|tới|toi|to|through)\s)"
+    rf"(?<![\w.,:/-])(c[âa]u |questions? |q)?(\d{{1,4}})"
+    rf"\s*(?:[-{_DASHES}~→]|->|(?:đến|den|tới|toi|to|through)\s)"
     rf"\s*(?:c[âa]u |questions? |q)?(\d{{1,4}})(?![\d:/-]|\s+{_NOUN})"
 )
 _STARTS_WITH_LIST = re.compile(r"\s*\d+\s*(?:,|&|và|va|với|voi|and)\s*\d")
-_COUNT = re.compile(rf"(?<![\w.,])\d+(?:\s*-\s*\d+)?(?=\s+{_NOUN})")
+_COUNT = re.compile(rf"(?<![\w.,])\d+(?:[-–]\d+)?(?=\s+{_NOUN})")
 # Only of the AI: "is 5 wrong?" asks about question 5.
 _RIGHT_OR_WRONG = re.compile(r"(?<![\w.,])\d+(?=\s+(?:correct|wrong)\b)")
 # A score: "3/4", "28/40", "3 trong 4 câu", "3 out of 4". But "6/7" and "7 out of 9" may be a band.
@@ -67,7 +76,7 @@ _IELTS_BAND = re.compile(
     rf"{_ESTIMATE}[4-9](?![\w%]|[.,]\d)|{_ONE_DIGIT}(?=\s*(?:[.,;:!?)](?!\d)|$|ielts))|{_DECIMAL.pattern}"
 )
 _ANSWER = re.compile(r"(?:đáp án|answer)(?: (?:đúng|của|cho|to|for))*(?:\s+#)?\s+(?:là|is) \d(?![.,]?\d)")
-_WHOLE_SCALE = re.compile(r"[01]\s*(?:-|đến|tới|to)\s*9")
+_WHOLE_SCALE = re.compile(r"[01]\s*(?:-|–|đến|tới|to)\s*9")
 
 _WORDS = {
     "sáu": 6, "bảy": 7, "bẩy": 7, "tám": 8, "chín": 9, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9,
@@ -85,14 +94,18 @@ _SENTENCE_END = re.compile(r"(?<=[.!?…])\s+|\n+")
 
 
 def _lower(text: str) -> str:
-    """In lower case, without bold and with one kind of dash: Groq writes "câu 1‑4" with U+2011."""
-    return re.sub("[‐‑‒–—―−]", "-", re.sub("[*_`]", "", unicodedata.normalize("NFC", text).lower()))
+    return re.sub("[*_`]", "", unicodedata.normalize("NFC", text).lower())
+
+
+def _goes_down(text: str) -> bool:
+    """ "6-3 câu" is no range: the 6 is something else."""
+    return any(int(first) >= int(last) for first, last in _FROM_TO.findall(text))
 
 
 def _unexplained(text: str) -> str:
     """The text without the numbers that the word next to them explains."""
-    for pattern in (_QUESTION, _PLACE, _SHARE, _COUNT):
-        text = pattern.sub(" # ", text)
+    for pattern in (_QUESTION_RANGE, _QUESTION, _PLACE, _SHARE, _COUNT):
+        text = pattern.sub(lambda m: m[0] if _goes_down(m[0]) else " # ", text)
     return text
 
 

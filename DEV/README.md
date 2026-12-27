@@ -110,7 +110,7 @@ CEO chấm Lời giải thích của cả Đề pilot trước khi bật Hỏi A
 
    Worker chạy mãi và không báo khi viết xong. Để nó chạy, mở một Terminal khác ở `DEV/` để làm bước 4, chạy lại lệnh ở đó để xem số câu "chưa có". Worker chỉ lưu khi đã hỏi xong cả Đề, nên số này đứng yên rồi mới giảm một lần: đừng dừng worker giữa chừng. Xong thì dừng bằng Ctrl+C.
 
-   Nếu Terminal của worker in `explain job …: …, 3 questions still without an explanation` thì còn 3 câu chưa viết được, các câu khác đã lưu. Worker tự viết lại riêng các câu đó, thường sau 1 phút rồi sau 5 phút, tổng cộng tối đa ba lần, nên cứ để nó chạy. In dòng này lần thứ ba, hoặc hơn 10 phút mà số "chưa có" không giảm, thì xem "Câu chưa có" ở dưới.
+   Nếu Terminal của worker in `explain job …: …, 3 questions still without an explanation` thì còn 3 câu chưa viết được, các câu khác đã lưu. Worker tự viết lại riêng các câu đó, thường sau 1 phút rồi sau 5 phút, tổng cộng tối đa ba lần, nên cứ để nó chạy. Lần nào không viết thêm được câu nào thì dòng chỉ là `explain job …: bad_reply` (hoặc mã lỗi khác), không có số câu. In dòng `explain job …` lần thứ ba, hoặc hơn 10 phút mà số "chưa có" không giảm, thì xem "Câu chưa có" ở dưới.
 4. Tạo trang chấm. Mã Đề là phần sau `/tests/` trên thanh địa chỉ khi mở Đề. Lệnh chỉ đọc dữ liệu, không gọi AI.
 
    ```bash
