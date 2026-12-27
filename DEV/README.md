@@ -118,7 +118,7 @@ CEO chấm Lời giải thích của cả Đề pilot trước khi bật Hỏi A
 
 5. Mở file mà lệnh in ra bằng trình duyệt, đọc và chấm từng câu. **Mỗi lần chạy lại lệnh ở bước 4, phải tải lại trang đang mở:** trang không tự đổi, vẫn báo và chép kết quả của nội dung cũ. Trang tự báo Đạt, hoặc còn thiếu điều kiện nào.
 6. Bấm **Chép kết quả** rồi dán vào issue. Kết quả chỉ có mã Đề, số lượng và số câu, không có tên Đề.
-7. **Đạt rồi vẫn phải đo Groq trước** (issue #196).
+7. **Đạt rồi vẫn phải sửa xong mục 1 của issue #207 trước.** Khóa Groq miễn phí đang dùng chỉ được gọi 100 lần một ngày; hết thì câu hỏi chuyển sang Gemini.
 8. Chỉ sau đó mới sửa dòng `AI_REVIEW_CHAT=` trong `.env` thành `AI_REVIEW_CHAT=1`. Bấm Ctrl+C ở Terminal đang chạy API, rồi cũng ở đó nạp lại `.env` và chạy lại API:
 
    ```bash
