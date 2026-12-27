@@ -129,11 +129,12 @@ def outcome(batch: list[Item], reply: dict[str, Any]) -> list[tuple[Item, str, d
         entry, sources, explanation = entries.get(item.number, {}), quotable(item), kept.get(item.question_id)
         kind = item.question_type
         written = {
-            canon(kind, str(o.get("answer"))): o.get("reason") for o in reversed(entry.get("options") or [])
+            canon(kind, str(o.get("answer")), item.options): o.get("reason")
+            for o in reversed(entry.get("options") or [])
         }
-        wrong = [v for c in choices(kind, item.options) if (v := canon(kind, c))]
+        wrong = [v for c in choices(kind, item.options) if (v := canon(kind, c, item.options))]
         reasons = {}
-        for value in [v for v in wrong if v not in key_values(kind, item.accepted)]:
+        for value in [v for v in wrong if v not in key_values(kind, item.accepted, item.options)]:
             if explanation and value in explanation.options:
                 reasons[value] = "kept"
             elif explanation:

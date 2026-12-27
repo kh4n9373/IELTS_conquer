@@ -68,7 +68,7 @@ def _choices(q: GateQuestion) -> list[Row]:
     out = []
     for c in marked_choices(kind, q.item.options, q.item.accepted, None) or []:
         key = c["mark"] == "key"
-        reason = None if key else reasons.get(canon(kind, c["label"] or c["text"]))
+        reason = None if key else reasons.get(canon(kind, c["label"] or c["text"], q.item.options))
         out.append({"label": c["label"], "text": c["text"], "key": key, "reason": reason})
     return out
 
@@ -87,7 +87,7 @@ def _question(q: GateQuestion, passages: list[str]) -> Row:
         "key": item.accepted,
         "tfng": item.question_type == "tfng",  # what the pilot gate counts: not Yes/No/Not Given
         "notGiven": item.question_type in ("tfng", "ynng")
-        and "not given" in key_values(item.question_type, item.accepted),
+        and "not given" in key_values(item.question_type, item.accepted, item.options),
         "explanation": q.explanation.correct if q.explanation else None,
         "quotes": [{"text": t, "real": real} for text in texts for t, real in checked_quotes(text, sources)],
         "passage": passages.index(item.passage),

@@ -154,14 +154,16 @@ def parse_reply(batch: list[Item], reply: dict[str, Any]) -> list[Explanation]:
         sources = quotable(item)
         if false_quotes(correct, sources):
             continue
-        allowed = {canon(item.question_type, c) for c in choices(item.question_type, item.options)}
-        allowed -= key_values(item.question_type, item.accepted)
+        kind, options = item.question_type, item.options
+        allowed = {canon(kind, c, options) for c in choices(kind, options)}
+        allowed -= key_values(kind, item.accepted, options)
         reasons: dict[str, str] = {}
         raw = entry.get("options")
         for opt in raw if isinstance(raw, list) else []:
             if not isinstance(opt, dict) or not isinstance(opt.get("answer"), str):
                 continue
-            answer, reason = canon(item.question_type, opt["answer"]), _text(opt.get("reason"))
+            answer = canon(kind, opt["answer"], options)
+            reason = _text(opt.get("reason"))
             if answer in allowed and reason and not false_quotes(reason, sources):
                 reasons.setdefault(answer, reason)
         out[item.number] = Explanation(item.question_id, correct, reasons)

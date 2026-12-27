@@ -112,17 +112,18 @@ def test_parse_survives_garbage() -> None:
 
 def test_chosen_reason_forms() -> None:
     e = Explanation(uuid4(), "c", {"false": "x", "not given": "ng"})
-    assert chosen_reason(e.options, "tfng", ["TRUE"], "F") == "x"
-    assert chosen_reason(e.options, "tfng", ["TRUE"], "NG") == "ng"
-    assert chosen_reason(e.options, "tfng", ["TRUE"], None) is None
-    assert chosen_reason(e.options, "tfng", ["TRUE"], "  ") is None
-    assert chosen_reason(e.options, "tfng", ["TRUE"], "t") is None
+    assert chosen_reason(e.options, "tfng", [], ["TRUE"], "F") == "x"
+    assert chosen_reason(e.options, "tfng", [], ["TRUE"], "NG") == "ng"
+    assert chosen_reason(e.options, "tfng", [], ["TRUE"], None) is None
+    assert chosen_reason(e.options, "tfng", [], ["TRUE"], "  ") is None
+    assert chosen_reason(e.options, "tfng", [], ["TRUE"], "t") is None
 
 
 def test_chosen_reason_multi_joins_wrong_letters() -> None:
     e = Explanation(uuid4(), "c", {"b": "not b", "d": "not d"})
-    assert chosen_reason(e.options, "multiple_choice_multi", ["A, C"], "a, b, d") == "not b\nnot d"
-    assert chosen_reason(e.options, "multiple_choice", ["B"], "b") is None
+    four = ["w", "x", "y", "z"]
+    assert chosen_reason(e.options, "multiple_choice_multi", four, ["A, C"], "a, b, d") == "not b\nnot d"
+    assert chosen_reason(e.options, "multiple_choice", ["x", "y"], ["B"], "b") is None
 
 
 def test_parse_multi_drops_key_letters() -> None:

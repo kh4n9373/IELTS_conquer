@@ -18,7 +18,9 @@ def sheet_of(data: dict[str, Any]) -> AnswerSheet:
         rules=data["rules"],
         test_type=data["testType"],
         questions=[
-            GradableQuestion(q["number"], q["type"], q["wordLimit"], q["group"], tuple(q["accepted"]))
+            GradableQuestion(
+                q["number"], q["type"], q["wordLimit"], q["group"], tuple(q["accepted"]), tuple(q["options"])
+            )
             for q in data["questions"]
         ],
         answers={a["number"]: a["value"] for a in data["answers"] if a["value"] is not None},

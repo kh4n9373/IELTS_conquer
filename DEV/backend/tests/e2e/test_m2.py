@@ -68,7 +68,7 @@ def test_teacher_authors_and_publishes_a_test(servers: None) -> None:  # noqa: P
         teacher.get_by_role("link", name="Tạo đề đầu tiên").click()
 
         # Two passages, four questions, as the parser found them.
-        matching = {"options": ["Dr Lee", "Ms Kim", "Mr Park"]}
+        matching = {"options": ["A. Dr Lee", "B. Ms Kim", "C. Mr Park", "D. Mrs Tran"]}
         tid = create_pdf_test(
             teacher,
             "Reading thử nghiệm",

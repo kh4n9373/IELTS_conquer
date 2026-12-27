@@ -155,7 +155,7 @@ def _items(row: Row, questions: list[Row], feedback: list[Row], *, generating: b
         accepted, given, correct = mark.get("accepted", []), mark.get("given"), mark.get("correct", False)
         explanation = stored and {
             "correct": stored["correct"],
-            "chosen": chosen_reason(stored["options"], kind, accepted, given),
+            "chosen": chosen_reason(stored["options"], kind, q["options"], accepted, given),
         }
         items.append(
             {

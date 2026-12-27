@@ -16,6 +16,7 @@ class GradableQuestion:
     word_limit: int | None
     answer_group: int | None
     accepted: tuple[str, ...]
+    options: tuple[str, ...] = ()  # empty when they are not stored, as in a PDF test
 
 
 @dataclass(frozen=True)
@@ -27,7 +28,7 @@ class Mark:
 
 
 def _accepted(q: GradableQuestion, rules: RuleSet) -> set[str]:
-    return {canonical(q.question_type, a, rules) for a in q.accepted}
+    return {canonical(q.question_type, a, rules, q.options) for a in q.accepted}
 
 
 def _strip_article(s: str) -> str:
@@ -43,7 +44,7 @@ def _given(answers: Mapping[int, str], number: int) -> str | None:
 
 
 def _grade_single(q: GradableQuestion, given: str, rules: RuleSet) -> Mark:
-    s = canonical(q.question_type, given, rules)
+    s = canonical(q.question_type, given, rules, q.options)
     if q.word_limit is not None and len(s.split()) > q.word_limit:
         return Mark(q.number, given, False, "over_word_limit")
     accepted = _accepted(q, rules)
@@ -52,7 +53,8 @@ def _grade_single(q: GradableQuestion, given: str, rules: RuleSet) -> Mark:
 
 
 def _over_limit(q: GradableQuestion, given: str, rules: RuleSet) -> bool:
-    return q.word_limit is not None and len(canonical(q.question_type, given, rules).split()) > q.word_limit
+    words = canonical(q.question_type, given, rules, q.options).split()
+    return q.word_limit is not None and len(words) > q.word_limit
 
 
 def _grade_group(
@@ -63,7 +65,7 @@ def _grade_group(
     for q in sorted(group, key=lambda x: x.number):
         g = _given(answers, q.number)
         if g is not None and not _over_limit(q, g, rules):
-            owners.setdefault(canonical(q.question_type, g, rules), q.number)
+            owners.setdefault(canonical(q.question_type, g, rules, q.options), q.number)
     slots = {q.number: _accepted(q, rules) for q in group}
     taken: dict[int, str] = {}  # slot -> input
 
@@ -87,7 +89,7 @@ def _grade_group(
         elif _over_limit(q, g, rules):
             marks[q.number] = Mark(q.number, g, False, "over_word_limit")
         else:
-            pick = canonical(q.question_type, g, rules)
+            pick = canonical(q.question_type, g, rules, q.options)
             ok = owners[pick] == q.number and pick in scored
             marks[q.number] = Mark(q.number, g, ok, "correct" if ok else "wrong")
     return marks

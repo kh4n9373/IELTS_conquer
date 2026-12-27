@@ -5,7 +5,7 @@ import { useI18n } from '../../lib/i18n';
 import { testsApi } from '../../lib/tests-api';
 import { detailKey, useTest } from './editor';
 
-type CheckId = 'pdf' | 'pages' | 'questions' | 'answers' | 'reviewed' | 'ielts';
+type CheckId = 'pdf' | 'pages' | 'questions' | 'answers' | 'reviewed' | 'options' | 'ielts';
 
 /** Which blocker codes (from the server) make each checklist row fail. */
 const BLOCKS: Record<CheckId, string[]> = {
@@ -14,6 +14,7 @@ const BLOCKS: Record<CheckId, string[]> = {
   questions: ['no_sections', 'question_gap', 'missing_type', 'incomplete_question'],
   answers: ['missing_answer'],
   reviewed: ['unreviewed_answer'],
+  options: ['answer_not_option'],
   ielts: ['ielts_shape'],
 };
 
@@ -40,7 +41,7 @@ export function PublishPage() {
   if (readiness.isError) return <ErrorAlert error={readiness.error} />;
   const blockers = readiness.data.blockers;
   const ready = blockers.length === 0;
-  const checks = (Object.keys(BLOCKS) as CheckId[]).filter((id) => (id !== 'ielts' || test.testType === 'ielts_standard') && (test.authoring === 'pdf' || (id !== 'pdf' && id !== 'pages')));
+  const checks = (Object.keys(BLOCKS) as CheckId[]).filter((id) => (id !== 'ielts' || test.testType === 'ielts_standard') && (id !== 'options' || blockers.includes('answer_not_option')) && (test.authoring === 'pdf' || (id !== 'pdf' && id !== 'pages')));
   const title = test.status === 'published' ? t.tests.publish.done : test.status === 'archived' ? t.tests.publish.archived : ready ? t.tests.publish.ready : t.tests.publish.blocked;
 
   return (
