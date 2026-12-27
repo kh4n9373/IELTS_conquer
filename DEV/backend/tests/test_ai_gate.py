@@ -186,6 +186,20 @@ def test_a_grade_is_dropped_when_only_the_question_the_key_or_the_passage_change
     assert kept(third)[0] == [False, False, False]
 
 
+def test_a_grade_is_dropped_when_only_an_option_changed(
+    h: Harness, gate_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tid = three(h, "gate-20@test.local")
+    explain_all(h, tid)
+    before = make(h, monkeypatch, gate_dir, tid)["questions"]
+    h.owner_rows(
+        "update questions set options = array['wax', 'clay'] where test_id = %s and number = 2", (tid,)
+    )
+    after = make(h, monkeypatch, gate_dir, tid)["questions"]
+    assert after[1]["choices"][1]["text"] == "clay" and after[1]["explanation"] == "WHY-TWO"
+    assert [a["hash"] == b["hash"] for a, b in zip(before, after, strict=True)] == [True, False, True]
+
+
 def test_an_explanation_for_an_answer_that_was_removed_is_missing(
     h: Harness, gate_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -104,17 +104,17 @@ class Live:
 
     calls = 0
 
-    def __init__(self, name: str, connect: Callable[[str, httpx.Client], Chat]) -> None:
+    def __init__(self, name: str, connect: Callable[[str, httpx.Client], Callable[..., Any]]) -> None:
         self.name = name
         self.stopped = "" if (key := os.environ.get(f"{name.upper()}_API_KEY")) else "no API key"
         self.status, self.retry_after = 0, ""
-        self.replies: list[str] = []  # to the current question: two when the first one was withheld
-        self.chat = connect(key or "", httpx.Client(event_hooks={"response": [self.seen]}))
+        self.replies: list[Any] = []  # to the current question: two when the first one was withheld
+        self.ask = connect(key or "", httpx.Client(event_hooks={"response": [self.seen]}))
 
     def seen(self, response: httpx.Response) -> None:
         self.status, self.retry_after = response.status_code, response.headers.get("retry-after", "")
 
-    def __call__(self, system: str, messages: list[dict[str, str]]) -> str:
+    def __call__(self, *prompt: Any) -> Any:
         for tries in range(1, RETRIES + 2):
             if Live.calls >= MAX_CALLS:
                 self.stopped = f"limit of {MAX_CALLS} calls reached"
@@ -123,7 +123,7 @@ class Live:
             Live.calls += 1
             self.status, self.retry_after = 0, ""
             try:
-                self.replies.append(self.chat(system, messages))
+                self.replies.append(self.ask(*prompt))
                 return self.replies[-1]
             except LlmError as err:
                 if self.status in (401, 402, 403):

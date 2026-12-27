@@ -40,6 +40,7 @@ packages = ["npa_api"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["tests/live"]
 addopts = "-m 'not e2e and not pilot and not live'"
 markers = [
   "e2e: browser flow, needs Chrome and the web dev server",
