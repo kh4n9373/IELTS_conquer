@@ -100,3 +100,16 @@ class StructureBody(Body):
             for i, s in enumerate(self.sections)
             for q in s.questions
         ]
+
+
+class SaveNumber(Body):
+    """`page` is a random number the page picks when it loads; `number` goes up with each of its saves."""
+
+    page: Annotated[int, Field(ge=0, lt=2**53)]
+    number: Annotated[int, Field(ge=1, lt=2**31)]
+
+
+class StructureSave(StructureBody):
+    """What the page sends. Without `save` (a page opened before it existed) it is always written."""
+
+    save: SaveNumber | None = None

@@ -67,7 +67,8 @@ def test_editing_another_question_keeps_flags_and_blocks_publishing(teacher: Pag
     question(teacher, 3).get_by_label("Đề câu hỏi").fill("They mostly eat ___.")
     expect_saved(teacher)
     question(teacher, 3).get_by_label("Đề câu hỏi").fill("They all eat ___.")
-    teacher.get_by_role("link", name="3. Duyệt đáp án").click()
+    with confirmed_save(teacher):
+        teacher.get_by_role("link", name="3. Duyệt đáp án").click()
     expect(teacher.get_by_text("Đã duyệt 1/3")).to_be_visible()
     expect(row).to_have_text(label)
     shot(teacher, "keep-key")

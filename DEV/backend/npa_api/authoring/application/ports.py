@@ -55,6 +55,10 @@ class TestStore(Protocol):
 
     def question_ids(self, test_id: UUID) -> dict[UUID, int]: ...
 
+    def accept_save(self, test_id: UUID, page: int, number: int) -> bool:
+        """Remembers this save of an open page. False: that page already had this one or a newer one saved."""
+        ...
+
     def replace_structure(
         self, test_id: UUID, teacher_id: UUID, body: StructureBody, ids: Mapping[int, UUID]
     ) -> None:

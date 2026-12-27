@@ -58,6 +58,14 @@ class PostgresTests:
         rows = self.tx.execute("select id, number from questions where test_id = %s", (test_id,))
         return {r["id"]: r["number"] for r in rows}
 
+    def accept_save(self, test_id: UUID, page: int, number: int) -> bool:
+        updated = self.tx.execute(
+            """update tests set page_saves = page_saves || jsonb_build_object(%(page)s::text, %(number)s::int)
+               where id = %(id)s and coalesce((page_saves ->> %(page)s::text)::int, 0) < %(number)s""",
+            {"id": test_id, "page": str(page), "number": number},
+        ).rowcount
+        return updated == 1
+
     def replace_structure(
         self, test_id: UUID, teacher_id: UUID, body: StructureBody, ids: Mapping[int, UUID]
     ) -> None:
