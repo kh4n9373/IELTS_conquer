@@ -29,13 +29,17 @@ from npa_api.tutoring.domain.explanations import (
 from npa_api.tutoring.domain.review_chat import false_quotes
 from npa_api.tutoring.infrastructure.llm import GROQ_MODEL, gemini, groq
 
-HEADINGS = [
-    "i. A teacher's early life",
-    "ii. New research in an old place",
-    "iii. Saved by those who cared",
-    "iv. Problems with keeping time",
-    "v. The price of a watch",
-]
+# As an imported exam has them: the list is in the prompt, and the options are what the student picks.
+HEADINGS = """Choose the correct heading for the paragraph.
+
+i  A teacher's early life
+ii  New research in an old place
+iii  Saved by those who cared
+iv  Problems with keeping time
+v  The price of a watch
+
+"""
+NUMERALS = ["i", "ii", "iii", "iv", "v"]
 PARAGRAPHS = ["A", "B", "C", "D"]
 QUESTIONS: list[tuple[str, str, list[str], list[str]]] = [
     ("tfng", "The first clock garden was in front of the customs house.", [], ["TRUE"]),
@@ -90,9 +94,9 @@ QUESTIONS: list[tuple[str, str, list[str], list[str]]] = [
         ],
         ["B,C"],
     ),
-    ("matching_headings", "Choose the correct heading for paragraph B.", HEADINGS, ["iv"]),
-    ("matching_headings", "Choose the correct heading for paragraph C.", HEADINGS, ["iii"]),
-    ("matching_headings", "Choose the correct heading for paragraph D.", HEADINGS, ["ii"]),
+    ("matching_headings", HEADINGS + "Paragraph B", NUMERALS, ["iv"]),
+    ("matching_headings", HEADINGS + "Paragraph C", NUMERALS, ["iii"]),
+    ("matching_headings", HEADINGS + "Paragraph D", NUMERALS, ["ii"]),
     ("matching_information", "Which paragraph compares two sources of income?", PARAGRAPHS, ["C"]),
     ("matching_information", "Which paragraph says why a group was not upset?", PARAGRAPHS, ["B"]),
     ("sentence_completion", "The society asked visitors to pay a modest ______.", [], ["fee"]),
@@ -132,8 +136,10 @@ def outcome(batch: list[Item], reply: dict[str, Any]) -> list[tuple[Item, str, d
         for value in [v for v in wrong if v not in key_values(kind, item.accepted)]:
             if explanation and value in explanation.options:
                 reasons[value] = "kept"
-            else:
+            elif explanation:
                 reasons[value] = why_dropped(written.get(value), sources)
+            else:
+                reasons[value] = "dropped with its explanation"
         texts = [explanation.correct, *explanation.options.values()] if explanation else []
         state = "kept" if explanation else why_dropped(entry.get("correct"), sources)
         out.append((item, state, reasons, [t for t in texts if len(t) == MAX_TEXT]))

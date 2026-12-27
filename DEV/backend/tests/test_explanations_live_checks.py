@@ -22,5 +22,7 @@ def test_each_question_tells_why_its_explanation_was_kept_or_not() -> None:
         "not written",
     ]
     assert found[0][2] == {"false": "kept", "not given": "false quote ['\"words that nobody wrote\"']"}
+    assert found[1][2] == dict.fromkeys(["true", "not given"], "dropped with its explanation")
+    assert list(found[11][2]) == ["i", "ii", "iii", "v"]  # not the key, iv
     assert found[4][2] == {"true": "not written", "false": "kept"}
     assert [len(long) for *_, long in found[:6]] == [0, 0, 0, 0, 1, 0]
