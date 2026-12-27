@@ -111,6 +111,19 @@ def pickable(question_type: str, options: Sequence[str], accepted: Sequence[str]
     return not picks.isdisjoint(keys)
 
 
+def typed_ahead(question_type: str, options: Sequence[str], accepted: Sequence[str]) -> bool:
+    """Whether no part of the key is an option of the stored list yet, so it did not mean another one."""
+    if listed(question_type, options):
+        return not pickable(question_type, options, accepted)
+    if not options:
+        return False
+    keys = [normalize(a) for a in accepted]
+    # Letters only: the "feed" of a multiple choice is a word, not D, E and F.
+    if not all(re.fullmatch(r"[a-z](?:[\s,]+[a-z])*", k) for k in keys):
+        return False
+    return set(LETTERS[: len(options)].casefold()).isdisjoint("".join(keys))
+
+
 def marked_choices(
     question_type: str, options: list[str], accepted: list[str], given: str | None
 ) -> list[dict[str, Any]] | None:

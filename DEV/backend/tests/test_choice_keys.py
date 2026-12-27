@@ -138,18 +138,64 @@ def test_a_published_test_with_such_a_key_is_repaired_by_a_correction(h: Harness
     assert result(h, student.cookie, attempt)["correct"] == 1
 
 
-@pytest.mark.parametrize(("key", "reviewed"), [("C", True), ("B", False)])
-def test_a_letter_typed_before_its_option_was_written_stays_reviewed(
-    h: Harness, cookie: str, key: str, reviewed: bool
+PINK = ["pink", *COLOURS[1:]]
+MULTI, SINGLE = "multiple_choice_multi", "multiple_choice"
+ROMAN = ["i. red", "ii. blue"]
+
+
+@pytest.mark.parametrize(
+    ("kind", "key", "saves", "reviewed"),
+    [
+        # Nothing in the key was an option yet, so it did not mean another one.
+        (SINGLE, "C", [COLOURS[:2], COLOURS[:3]], True),
+        (SINGLE, "D", [COLOURS[:2], COLOURS[:3], COLOURS], True),
+        (MULTI, "C, D", [COLOURS[:2], COLOURS], True),
+        ("matching_headings", "iii", [ROMAN, [*ROMAN, "iii. green"]], True),
+        # Part of the key was an option, and options changed.
+        (MULTI, "C, D", [COLOURS[:2], COLOURS[:3], COLOURS], False),  # C was one by the last save
+        (MULTI, "A, E", [COLOURS, PINK, [*PINK, "white"]], False),
+        (MULTI, "A, E", [COLOURS, [*PINK, "white"]], False),
+        (MULTI, "A, E", [COLOURS, [*COLOURS, "white"]], False),
+        (SINGLE, "B", [COLOURS[:2], COLOURS[:3]], False),
+        (SINGLE, "A", [COLOURS, PINK], False),
+        (SINGLE, "A", [COLOURS, COLOURS[::-1]], False),
+        (SINGLE, "D", [COLOURS, COLOURS[1:], [*COLOURS[1:], "white"]], False),
+        (MULTI, "A, C", [COLOURS, COLOURS[::-1]], False),
+        (MULTI, "A, D", [COLOURS, COLOURS[1:], [*COLOURS[1:], "white"]], False),
+        ("matching_headings", "ii", [ROMAN, ["i. blue", "ii. red"]], False),
+        ("matching_headings", "ii", [ROMAN, ROMAN[:1], ["i. red", "ii. green"]], False),
+        # Words, not letters typed ahead.
+        (MULTI, "feed", [COLOURS[:3], [*COLOURS, "white", "feed"]], False),
+        # The list was only on paper, or its values are fixed.
+        (SINGLE, "B", [[], COLOURS], False),
+        ("tfng", "TREU", [[], ["TREU", "FALSE"]], False),
+        ("tfng", "TRUE", [["A. TRUE", "B. FALSE"], ["A. FALSE", "B. TRUE"]], False),
+    ],
+)
+def test_changed_options_keep_a_review_only_when_no_part_of_the_key_was_an_option(
+    h: Harness, cookie: str, kind: str, key: str, saves: list[list[str]], reviewed: bool
 ) -> None:
-    """On a later visit. "C" meant no option yet; "B" did, so new options can change what it means."""
+    """The key is typed and reviewed in step 3; the options change on later visits."""
     tid = create(h, cookie)
-    q = question("multiple_choice", COLOURS[:2]) | {"answers": [key]}
+    [saved] = structure(h, cookie, tid, [question(kind, saves[0])]).json["sections"][0]["questions"]
+    items = {"items": [{"number": 1, "answers": [key]}]}
+    assert h.call(cookie, "PUT", f"/api/tests/{tid}/key/items", items).status == 200
+    assert h.call(cookie, "POST", f"/api/tests/{tid}/key/review", items).status == 200
+    for options in saves[1:]:
+        later = question(kind, options) | {"id": saved["id"], "answers": [key], "answerFrom": "stored"}
+        assert structure(h, cookie, tid, [later]).status == 200
+    assert ("unreviewed_answer" not in blockers(h, cookie, tid)) is reviewed
+    assert (h.call(cookie, "POST", f"/api/tests/{tid}/publish").status == 200) is reviewed
+
+
+@pytest.mark.parametrize(("kind", "key"), [(SINGLE, "F"), (MULTI, "E, F"), ("tfng", "TREU")])
+def test_another_type_always_needs_a_review_again(h: Harness, cookie: str, kind: str, key: str) -> None:
+    tid = create(h, cookie)
+    q = question(kind, [] if kind == "tfng" else COLOURS) | {"answers": [key]}
     [saved] = structure(h, cookie, tid, [q]).json["sections"][0]["questions"]
-    later = q | {"id": saved["id"], "answerFrom": "stored", "options": COLOURS[:3]}
+    later = question("short_answer", []) | {"id": saved["id"], "answers": [key], "answerFrom": "stored"}
     assert structure(h, cookie, tid, [later]).status == 200
-    [item] = h.call(cookie, "GET", f"/api/tests/{tid}/key").json["items"]
-    assert (item["answers"], item["reviewed"]) == ([key], reviewed)
+    assert blockers(h, cookie, tid) == ["unreviewed_answer"]
 
 
 def test_a_key_is_refused_exactly_when_no_choice_is_right() -> None:

@@ -3,7 +3,7 @@
 from typing import Any
 from uuid import UUID
 
-from ...shared.domain.answers import pickable
+from ...shared.domain.answers import lettered, typed_ahead
 from ..domain.answer_key import StoredAnswer, split_sent
 from ..domain.structure import changed_questions, kept_questions
 from .ports import KeyStore, TestStore
@@ -29,8 +29,10 @@ def write_structure(
         if q is None or item is None or q.answers != item.answers:
             return False
         kind, _, options = old[kept[number]]
-        unmatched = item.origin == "manual" and not pickable(kind, options, item.answers)
-        return q.answerFrom == "typed" or (q.answerFrom == "stored" and unmatched)
+        if q.answerFrom == "stored" and lettered(kind) and q.questionType != kind:
+            return False
+        ahead = item.origin == "manual" and typed_ahead(kind, options, item.answers)
+        return q.answerFrom == "typed" or (q.answerFrom == "stored" and ahead)
 
     removed = cleared = 0
     stored: dict[int, StoredAnswer] = {}
