@@ -215,6 +215,54 @@ def test_going_back_to_the_old_answer_and_leaving_while_a_save_is_running(
     assert state(teacher, tid)[1] == FLAGGED
 
 
+def stall_a_wrong_pick(page: Page, tid: str) -> Route:
+    """The save of a wrong pick arrives but never ends for the page; then the right one is picked."""
+    held: list[Route] = []
+    page.goto(f"{WEB_URL}/tests/{tid}/structure")
+
+    def hold(route: Route) -> None:
+        assert route.fetch().ok
+        held.append(route)
+
+    page.route(STRUCTURE, hold, times=1)
+    pick(page, WRONG)
+    for _ in range(100):
+        if held:
+            break
+        page.wait_for_timeout(50)
+    assert answers(page, tid)[2][0] == ["A"]
+    pick(page, RIGHT)
+    return held[0]
+
+
+@pytest.mark.e2e
+def test_publishing_during_a_stalled_save_uses_the_last_answer(teacher: Page, tid: str) -> None:
+    items = [{"number": 1, "answers": ["TRUE"]}]
+    api(teacher, "PUT", f"/api/tests/{tid}/key/items", {"items": items})
+    api(teacher, "POST", f"/api/tests/{tid}/key/review", {"items": items})
+    stalled = stall_a_wrong_pick(teacher, tid)
+    teacher.get_by_role("link", name="4. Xuất bản").click()
+    teacher.get_by_role("button", name="Xuất bản đề").click()
+    expect(teacher.get_by_text("Đề đã xuất bản")).to_be_visible()
+    assert answers(teacher, tid)[2] == (["B"], True, False)
+    stalled.abort()
+
+
+@pytest.mark.e2e
+def test_a_save_that_never_ends_does_not_hold_back_later_edits(teacher: Page, tid: str) -> None:
+    stalled = stall_a_wrong_pick(teacher, tid)
+    with confirmed_save(teacher):
+        teacher.get_by_role("link", name="3. Duyệt đáp án").click()
+    assert answers(teacher, tid)[2] == (["B"], True, False)
+    teacher.get_by_role("link", name=re.compile("^2")).click()
+    with confirmed_save(teacher):
+        question(teacher, 3).get_by_label("Đề câu hỏi").fill("They all eat ___.")
+        pick(teacher, WRONG)
+    assert answers(teacher, tid)[2] == (["A"], True, False)
+    assert state(teacher, tid)[1] == FLAGGED
+    stalled.abort()
+
+
 @pytest.mark.e2e
 def test_leaving_after_a_lost_save_and_going_back_to_the_old_answer(teacher: Page, tid: str) -> None:
     teacher.goto(f"{WEB_URL}/tests/{tid}/structure")
