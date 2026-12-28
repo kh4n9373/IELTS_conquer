@@ -173,7 +173,7 @@ export const testsApi = {
   create: (body: CreateTest) => api.post<TestSummary>('/api/tests', body),
   get: (id: string) => api.get<TestDetail>(base(id)),
   update: (id: string, body: Partial<CreateTest>) => api.patch<TestSummary>(base(id), body),
-  putStructure: (id: string, sections: StructureSection[]) => api.put<TestDetail>(`${base(id)}/structure`, { sections }),
+  putStructure: (id: string, sections: StructureSection[], save: { page: number; number: number }) => api.put<TestDetail>(`${base(id)}/structure`, { sections, save }),
   readiness: (id: string) => api.get<{ ready: boolean; blockers: string[] }>(`${base(id)}/readiness`),
   /** `process` is the teacher's consent to OCR the file and parse its questions. */
   uploadPdf: (id: string, file: File, process = false) =>

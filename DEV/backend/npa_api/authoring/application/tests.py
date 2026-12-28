@@ -10,7 +10,7 @@ from ...shared.domain.identity import Identity
 from ..domain.readiness import readiness
 from ..domain.test import Test
 from .ports import Begin, NewTest, Row, TestStore
-from .structure import StructureBody
+from .structure import StructureSave
 from .test_queries import detail, load
 from .write_structure import write_structure
 
@@ -74,11 +74,14 @@ class UpdateTest:
 class SaveStructure:
     begin: Begin
 
-    def __call__(self, identity: Identity, test_id: UUID, body: StructureBody) -> Row:
+    def __call__(self, identity: Identity, test_id: UUID, body: StructureSave) -> Row:
+        """A save older than one already accepted from the same page is answered with what is stored."""
         with self.begin(identity) as work:
             # The test is locked first: inserting before this would let unique-key errors
             # reveal another tenant's structure.
             test = lock_draft(work.tests, test_id)
+            if body.save and not work.tests.accept_save(test_id, body.save.page, body.save.number):
+                return detail(work.rows, test_id)
             counts = write_structure(work.tests, work.keys, test_id, test.teacher_id, body)
             work.audit(action="test.structure", entity="test", entity_id=test_id, after=counts)
             return detail(work.rows, test_id)

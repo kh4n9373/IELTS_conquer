@@ -12,7 +12,7 @@ from ...shared.api.http import GuardedRoute, IdentityDep, access
 from ...shared.application.fields import CamelBody, NameField
 from ...shared.domain.identity import Role
 from ..application.ports import NewTest
-from ..application.structure import Minutes, StructureBody
+from ..application.structure import Minutes, StructureSave
 from ..application.test_queries import TestQueries
 from ..application.tests import ArchiveTest, CreateTest, NotReady, PublishTest, SaveStructure, UpdateTest
 from ..domain.test import Authoring, SourceType, TestType
@@ -87,7 +87,7 @@ def update_test(id: UUID, body: PatchBody, use: UseCases, identity: IdentityDep)
 
 @router.put("/api/tests/{id}/structure")
 @access(TEACHER)
-def put_structure(id: UUID, body: StructureBody, use: UseCases, identity: IdentityDep) -> Any:
+def put_structure(id: UUID, body: StructureSave, use: UseCases, identity: IdentityDep) -> Any:
     return use.save_structure(identity, id, body)
 
 

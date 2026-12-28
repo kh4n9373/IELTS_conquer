@@ -58,6 +58,9 @@ const unsaved = new Map<string, DraftSection[]>();
 /** What the server last had for each question here, by uid. A save marks as reviewed only what differs from it.
  * `answers` is null from sending a typed answer until the last save is confirmed: a failed save may still have arrived. */
 const stored = new Map<number, { id: string | null; answers: string | null; typed: boolean }>();
+/** Tells the server which open page a save comes from, so it can skip one that arrives after a newer one.
+ * New on every load: a duplicated tab must not share it. */
+const PAGE = Math.floor(Math.random() * Number.MAX_SAFE_INTEGER);
 let saveSeq = 0;
 /** The number of the last save started for each test. Leaving the step can start one while another is running. */
 const lastSave = new Map<string, number>();
@@ -269,7 +272,7 @@ function QuestionsEditor({ sections, items, tab, onReload }: { sections: Section
       });
       const seq = ++saveSeq;
       lastSave.set(test.id, seq);
-      const saved = await testsApi.putStructure(test.id, built);
+      const saved = await testsApi.putStructure(test.id, built, { page: PAGE, number: seq });
       const ids = new Map(saved.sections.flatMap((s) => s.questions).map((q) => [q.number, q.id]));
       // An older save says nothing about what a newer one left on the server.
       if (lastSave.get(test.id) === seq) questions.forEach((q, i) => {
