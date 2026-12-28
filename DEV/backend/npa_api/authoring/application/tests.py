@@ -82,9 +82,16 @@ class SaveStructure:
             test = lock_draft(work.tests, test_id)
             if body.save and not work.tests.accept_save(test_id, body.save.page, body.save.number):
                 return detail(work.rows, test_id)
-            counts = write_structure(work.tests, work.keys, test_id, test.teacher_id, body)
+            page = body.save.page if body.save else None
+            counts, kept = write_structure(
+                work.tests, work.keys, test_id, test.teacher_id, body, page, body.new_ids(test_id)
+            )
             work.audit(action="test.structure", entity="test", entity_id=test_id, after=counts)
-            return detail(work.rows, test_id)
+            saved = detail(work.rows, test_id)
+            # Told only to the page that sent something else, so it shows what is stored.
+            if page is not None and kept:
+                saved["keptAnswers"] = [{"number": n, "answers": answers} for n, answers in kept.items()]
+            return saved
 
 
 @dataclass(frozen=True)

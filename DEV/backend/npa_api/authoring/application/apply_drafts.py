@@ -3,7 +3,7 @@
 from collections.abc import Sequence
 from uuid import UUID
 
-from ..domain.answer_key import Origin
+from ..domain.answer_key import Correction, Origin
 from ..domain.key_import import KeyDraft, decide
 from .ports import KeyStore, TestStore
 
@@ -18,6 +18,7 @@ def apply_drafts(
     stored = {} if key is None else keys.answers(key.id)
     counts = {"filled": 0, "flagged": 0, "kept": 0, "unmatched": 0}
     conflicts: list[int] = []
+    correction: Correction | None = None
     for draft in drafts:
         decision = decide(draft, questions, stored.get(draft.number))
         if decision == "unmatched":
@@ -39,7 +40,8 @@ def apply_drafts(
             key = key or keys.latest_version(test_id, create=True)
             assert key is not None  # noqa: S101
             flagged = decision == "fill_flagged"
-            keys.upsert(key.id, {draft.number: draft.answers}, origin)
+            correction = correction or Correction(tests.next_key_revision(test_id))
+            keys.upsert(key.id, {draft.number: draft.answers}, origin, correction)
             keys.mark_source(key.id, draft, flagged=flagged)
             counts["filled"] += 1
             counts["flagged"] += int(flagged)

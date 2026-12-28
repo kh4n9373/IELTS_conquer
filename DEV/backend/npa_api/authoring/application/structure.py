@@ -1,7 +1,7 @@
 """The one question schema. Teachers send it, the PDF parser returns it, and both write through here."""
 
 from typing import Annotated, Literal
-from uuid import UUID
+from uuid import UUID, uuid5
 
 from pydantic import Field, field_validator, model_validator
 
@@ -35,13 +35,21 @@ class RangeBody(Body):
         return self
 
 
+class TypedAt(Body):
+    """When an answer was typed: the page's own count then, and the `keyRevision` it had last read."""
+
+    number: Annotated[int, Field(ge=0, lt=2**31)]
+    revision: Annotated[int, Field(ge=0, lt=2**31)]
+
+
 class QuestionBody(Body):
     """One question. `answers` None leaves the key alone; [] clears this question's answer.
 
     `id` says which stored question this is, whatever its number is now; null is a new one.
     `answerFrom` says where the page has `answers` from: the teacher changed them since the last save
     (`typing`), typed them on this visit and saved them (`typed`), or only opened them (`stored`).
-    Without it, an answer that differs from the stored one counts as typed."""
+    Without it, an answer that differs from the stored one counts as typed.
+    `uid` is the page's own number for a question it has no id for: sent twice, it is still one question."""
 
     id: Annotated[UUID, Field(strict=False)] | None = None
     number: Number
@@ -52,6 +60,8 @@ class QuestionBody(Body):
     answerGroup: Number | None = None  # noqa: N815  # "choose two": graded together, either order
     answers: Annotated[list[str], Field(max_length=20)] | None = None
     answerFrom: Literal["typing", "typed", "stored"] | None = None  # noqa: N815
+    typedAt: TypedAt | None = None  # noqa: N815
+    uid: Annotated[int, Field(ge=1, lt=2**53)] | None = None
 
     @field_validator("answers")
     @classmethod
@@ -82,6 +92,9 @@ class StructureBody(Body):
         ids = [i for i in self.ids().values() if i is not None]
         if len(ids) != len(set(ids)):
             raise ValueError("repeated question id")
+        uids = [q.uid for s in self.sections for q in s.questions if q.uid is not None]
+        if len(uids) != len(set(uids)):
+            raise ValueError("repeated question uid")
         return self
 
     def ids(self) -> dict[int, UUID | None]:
@@ -113,3 +126,14 @@ class StructureSave(StructureBody):
     """What the page sends. Without `save` (a page opened before it existed) it is always written."""
 
     save: SaveNumber | None = None
+
+    def new_ids(self, test_id: UUID) -> dict[int, UUID]:
+        """By number, for the questions the page has no id for: the same question always gets the same one."""
+        if self.save is None:
+            return {}
+        return {
+            q.number: uuid5(test_id, f"{self.save.page}:{q.uid}")
+            for s in self.sections
+            for q in s.questions
+            if q.id is None and q.uid is not None
+        }

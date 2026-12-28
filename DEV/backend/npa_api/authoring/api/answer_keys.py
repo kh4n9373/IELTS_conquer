@@ -11,6 +11,7 @@ from ...shared.api.http import GuardedRoute, HttpError, IdentityDep, access
 from ...shared.application.fields import Body, CamelBody
 from ..application.answer_keys import ImportKey, KeyQueries, ReviewAnswers, ScanKey, TypeAnswers
 from ..application.key_corrections import CorrectAnswerKey, CorrectionHistory
+from ..application.structure import SaveNumber
 from ..domain.answer_key import normalize_answers, parse_pasted_key
 from .tests import TEACHER
 
@@ -48,6 +49,7 @@ KeyItems = Annotated[list[KeyItemBody], Field(min_length=1, max_length=MAX_QUEST
 class TypedBody(Body):
     items: KeyItems | None = None
     pasted: Annotated[str, Field(min_length=1, max_length=20_000)] | None = None
+    save: SaveNumber | None = None
 
     @model_validator(mode="after")
     def exactly_one(self) -> "TypedBody":
@@ -93,7 +95,7 @@ def get_key(id: UUID, use: UseCases, identity: IdentityDep) -> Any:
 @router.put("/api/tests/{id}/key/items")
 @access(TEACHER)
 def put_key_items(id: UUID, body: TypedBody, use: UseCases, identity: IdentityDep) -> Any:
-    return use.type_answers(identity, id, typed_answers(body.items, body.pasted))
+    return use.type_answers(identity, id, typed_answers(body.items, body.pasted), body.save)
 
 
 @router.post("/api/tests/{id}/key/review")

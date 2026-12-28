@@ -9,7 +9,7 @@ from psycopg.types.json import Jsonb
 
 from ...shared.infrastructure.db import Conn
 from ..application.ports import Row
-from ..domain.answer_key import AnswerKey, Origin, StoredAnswer
+from ..domain.answer_key import AnswerKey, Correction, Origin, StoredAnswer
 from ..domain.key_import import KeyDraft
 from ..domain.regions import BBox
 
@@ -62,21 +62,44 @@ class PostgresAnswerKeys:
 
     def answers(self, version_id: UUID) -> dict[int, StoredAnswer]:
         rows = self.tx.execute(
-            """select question_number, answers, origin, reviewed_at is not null as reviewed
+            """select question_number, answers, origin, reviewed_at is not null as reviewed,
+                      corrected_revision, corrected_page, corrected_number
                from keys.answer_key_items where version_id = %s""",
             (version_id,),
         )
-        return {r["question_number"]: StoredAnswer(r["answers"], r["origin"], r["reviewed"]) for r in rows}
+        return {
+            r["question_number"]: StoredAnswer(
+                r["answers"],
+                r["origin"],
+                r["reviewed"],
+                None
+                if r["corrected_revision"] is None
+                else Correction(r["corrected_revision"], r["corrected_page"], r["corrected_number"]),
+            )
+            for r in rows
+        }
 
-    def upsert(self, version_id: UUID, items: Mapping[int, Sequence[str]], origin: Origin) -> None:
+    def upsert(
+        self,
+        version_id: UUID,
+        items: Mapping[int, Sequence[str]],
+        origin: Origin,
+        correction: Correction | None = None,
+    ) -> None:
+        c = correction
+        corrected = (None, None, None) if c is None else (c.revision, c.page, c.number)
         for number, answers in items.items():
             self.tx.execute(
                 """insert into keys.answer_key_items
-                     (version_id, teacher_id, question_number, answers, origin)
-                   select id, teacher_id, %s, %s, %s from keys.answer_key_versions where id = %s
+                     (version_id, teacher_id, question_number, answers, origin,
+                      corrected_revision, corrected_page, corrected_number)
+                   select id, teacher_id, %s, %s, %s, %s, %s, %s from keys.answer_key_versions where id = %s
                    on conflict (version_id, question_number) do update set
                      answers = excluded.answers,
                      origin = excluded.origin,
+                     corrected_revision = excluded.corrected_revision,
+                     corrected_page = excluded.corrected_page,
+                     corrected_number = excluded.corrected_number,
                      reviewed_at = case when keys.answer_key_items.answers = excluded.answers
                                         then keys.answer_key_items.reviewed_at end,
                      reviewed_by = case when keys.answer_key_items.answers = excluded.answers
@@ -85,7 +108,7 @@ class PostgresAnswerKeys:
                                         then keys.answer_key_items.source_page end,
                      source_bbox = case when keys.answer_key_items.answers = excluded.answers
                                         then keys.answer_key_items.source_bbox end""",
-                (number, list(answers), origin, version_id),
+                (number, list(answers), origin, *corrected, version_id),
             )
 
     def flag(self, version_id: UUID, number: int) -> None:

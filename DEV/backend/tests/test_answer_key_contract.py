@@ -175,8 +175,9 @@ def scan(h: Harness, me: authoring.Teacher, tid: str, *lines: str, **line: Any) 
 def test_key_json(h: Harness, me: authoring.Teacher) -> None:
     tid = new_test(h, me.cookie)
     empty = get(h, me, tid, "/key")
-    assert empty == {"version": None, "approvedAt": None, "items": [], "scan": None, "source": None}
-    assert list(empty) == ["version", "approvedAt", "items", "scan", "source"]
+    assert empty == {"version": None, "approvedAt": None, "items": [], "keyRevision": 0, "scan": None,
+                     "source": None}  # fmt: skip
+    assert list(empty) == ["version", "approvedAt", "items", "keyRevision", "scan", "source"]
 
     asset(h, tid, "student_pdf", pages=9)
     add_key(h, tid, {1: (["old"], "manual", True, False)})
@@ -200,6 +201,7 @@ def test_key_json(h: Harness, me: authoring.Teacher) -> None:
             {"number": 12, "answers": ["Moss", "fern"], "origin": "scan", "flagged": True, "note": "why",
              "reviewed": False, "reviewedAt": None, **region},
         ],
+        "keyRevision": 0,
         "scan": {"state": "queued", "errorCode": "e_queued"},
         "source": {"kind": "key_source", "pageCount": 1, "hasTextLayer": None, "revision": str(file)},
     }  # fmt: skip
@@ -438,12 +440,13 @@ def test_typed_answers_are_stored_in_the_newest_version(h: Harness, me: authorin
     assert answer(res) == (200, {k: whole[k] for k in ("version", "approvedAt", "items")})
     assert list(res.json) == ["version", "approvedAt", "items"]
     unread = {"reviewed_at": None, "reviewed_by": None, "source_page": None, "source_bbox": None}
+    now = {"origin": "manual", "corrected_revision": 1}
     new = old[1] | unread | {"question_number": 4, "answers": ["Fern", "ash"], "note": None, "flagged": False}
     assert items(h, tid, 2) == {
-        1: old[1] | {"origin": "manual"},
-        2: old[2] | unread | {"origin": "manual", "answers": ["oak"]},
+        1: old[1] | now,
+        2: old[2] | unread | now | {"answers": ["oak"]},
         3: old[3],
-        4: new | {"origin": "manual"},
+        4: new | now,
     }
     assert items(h, tid, 1) == first
     assert audit(h, tid)[2:] == [("key.update", None, {"questions": [1, 2, 4], "count": 3})]
@@ -552,12 +555,14 @@ def test_a_file_never_replaces_what_the_teacher_typed_or_reviewed(
             assert all(box is not None and box != OLD_BOX for box in boxes.values())
             assert boxes[1][3] < boxes[2][3] < boxes[3][3] < boxes[4][3]  # each from its own line
         read = {k: v for k, v in old[6].items() if k != "source_bbox"} | {"origin": origin, "source_page": 1}
+        read |= {"corrected_revision": 1}
         fresh = read | {"note": None}
         assert new == {
             1: fresh | {"question_number": 1, "answers": ["moss"], "flagged": False},
             2: fresh | {"question_number": 2, "answers": ["one two three"], "flagged": True},
             3: read | {"question_number": 3, "answers": ["fern"], "flagged": False},
-            4: read | {"question_number": 4, "answers": ["same"], "flagged": True, "origin": "import"},
+            4: read | {"question_number": 4, "answers": ["same"], "flagged": True, "origin": "import",
+                       "corrected_revision": None},
             6: old[6],
             7: old[7] | {"flagged": True},
             8: old[8],
@@ -565,7 +570,7 @@ def test_a_file_never_replaces_what_the_teacher_typed_or_reviewed(
             10: fresh | {"question_number": 10, "answers": ["moss"], "flagged": True},
             12: old[12],
             13: old[13] | {"flagged": True},
-        }
+        }  # fmt: skip
         assert items(h, tid, 1) == first
 
 
@@ -890,9 +895,9 @@ def test_the_order_of_the_writes(
             assert request(h, me, tid).status in (200, 202)
         found[action] = done
     assert found == {
-        "type": ["update answer_key_items", "insert audit_log"],
+        "type": ["update tests", "update answer_key_items", "insert audit_log"],
         "review": ["update answer_key_items", "insert audit_log"],
-        "import": ["update answer_key_items", "insert audit_log"],
+        "import": ["update tests", "update answer_key_items", "insert audit_log"],
         "scan": ["delete ocr_jobs", "update test_assets", "insert ocr_jobs", "insert audit_log"],
     }
     tid = new_test(h, me.cookie)
@@ -901,6 +906,7 @@ def test_the_order_of_the_writes(
         assert post(h, me, tid, "import").status == 200
     assert first == [
         "insert answer_key_versions",
+        "update tests",
         "insert answer_key_items",
         "update answer_key_items",
         "insert audit_log",

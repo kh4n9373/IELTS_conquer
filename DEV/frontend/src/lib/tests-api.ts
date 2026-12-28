@@ -97,6 +97,8 @@ export type KeyData = {
   version: number | null;
   approvedAt: string | null;
   items: KeyItem[];
+  /** Goes up each time the key is changed outside the Questions step. */
+  keyRevision: number;
   scan: JobState | null;
   source: KeySource | null;
 };
@@ -127,6 +129,8 @@ export type Correction = {
 };
 export type KeyHistory = { version: number | null; submittedAttempts: number; corrections: Correction[] };
 
+/** When the teacher typed an answer: the page's count then, and the key revision it had last read. */
+export type TypedAt = { number: number; revision: number };
 export type StructureQuestion = {
   /** The stored question this one is, whatever its number is now; null for a new one. */
   id: string | null;
@@ -139,6 +143,9 @@ export type StructureQuestion = {
   answers?: string[];
   /** Changed since the last save, typed on this visit and saved, or only opened. Only the first is reviewed by a save. */
   answerFrom?: 'typing' | 'typed' | 'stored';
+  typedAt?: TypedAt;
+  /** This page's own number for a new question, so a save sent twice does not make it twice. */
+  uid?: number;
 };
 export type StructureSection = {
   title: string;
@@ -153,7 +160,17 @@ export type StructureSection = {
   questions?: StructureQuestion[];
 };
 
+/** `keptAnswers`: where the key holds another answer than the one sent. */
+export type SavedStructure = TestDetail & { keptAnswers?: { number: number; answers: string[] }[] };
+
 export type CreateTest = { title: string; sourceType: SourceType; testType: TestType; durationMinutes: number; authoring?: Authoring };
+
+/** Tells the server which open page a change comes from and in which order, so an older one never undoes a newer one.
+ * New on every load: a duplicated tab must not share it. */
+const PAGE = Math.floor(Math.random() * Number.MAX_SAFE_INTEGER);
+let count = 0;
+export const pageCount = () => count;
+export const nextSave = () => ({ page: PAGE, number: ++count });
 
 const base = (id: string) => `/api/tests/${id}`;
 
@@ -173,7 +190,7 @@ export const testsApi = {
   create: (body: CreateTest) => api.post<TestSummary>('/api/tests', body),
   get: (id: string) => api.get<TestDetail>(base(id)),
   update: (id: string, body: Partial<CreateTest>) => api.patch<TestSummary>(base(id), body),
-  putStructure: (id: string, sections: StructureSection[], save: { page: number; number: number }) => api.put<TestDetail>(`${base(id)}/structure`, { sections, save }),
+  putStructure: (id: string, sections: StructureSection[], save: { page: number; number: number }) => api.put<SavedStructure>(`${base(id)}/structure`, { sections, save }),
   readiness: (id: string) => api.get<{ ready: boolean; blockers: string[] }>(`${base(id)}/readiness`),
   /** `process` is the teacher's consent to OCR the file and parse its questions. */
   uploadPdf: (id: string, file: File, process = false) =>
@@ -185,7 +202,7 @@ export const testsApi = {
   // Answer routes. Only the key editor may call these: preview must never import them.
   getKey: (id: string) => api.get<KeyData>(`${base(id)}/key`),
   putKeyItems: (id: string, body: { items: { number: number; answers: string[] }[] } | { pasted: string }) =>
-    api.put<SavedKey>(`${base(id)}/key/items`, body),
+    api.put<SavedKey>(`${base(id)}/key/items`, { ...body, save: nextSave() }),
   /** Sends the answers on screen: the server refuses the review if the stored ones differ. */
   reviewKey: (id: string, items: { number: number; answers: string[] }[]) => api.post<SavedKey>(`${base(id)}/key/review`, { items }),
   /** Published tests only: a new key version, and every finished attempt graded with it. */
