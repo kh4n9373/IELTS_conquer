@@ -274,18 +274,15 @@ function QuestionsEditor({ sections, items, tab, onReload }: { sections: Section
       lastSave.set(test.id, seq);
       const saved = await testsApi.putStructure(test.id, built, { page: PAGE, number: seq });
       const ids = new Map(saved.sections.flatMap((s) => s.questions).map((q) => [q.number, q.id]));
-      // An older save says nothing about what a newer one left on the server, and the cache does not get its
-      // questions, so its edits stay in `unsaved` until the newer one is confirmed.
-      if (lastSave.get(test.id) === seq) {
-        questions.forEach((q, i) => {
-          const { number, answers, answerFrom } = sent[i]!;
-          stored.set(q.uid, { id: ids.get(number)!, answers: JSON.stringify(answers), typed: answerFrom !== 'stored' });
-        });
-        client.setQueryData(detailKey(test.id), (old: typeof test | undefined) => (old ? { ...old, sections: saved.sections } : old));
-        if (unsaved.get(test.id) === list) unsaved.delete(test.id);
-        if (latest.current === list) setDirty(false);
-      }
+      // An older save says nothing about what a newer one left on the server.
+      if (lastSave.get(test.id) === seq) questions.forEach((q, i) => {
+        const { number, answers, answerFrom } = sent[i]!;
+        stored.set(q.uid, { id: ids.get(number)!, answers: JSON.stringify(answers), typed: answerFrom !== 'stored' });
+      });
+      client.setQueryData(detailKey(test.id), (old: typeof test | undefined) => (old ? { ...old, sections: saved.sections } : old));
       client.invalidateQueries({ queryKey: ['test', test.id] });
+      if (unsaved.get(test.id) === list) unsaved.delete(test.id);
+      if (latest.current === list) setDirty(false);
     },
   });
 

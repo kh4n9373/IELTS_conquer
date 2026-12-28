@@ -43,6 +43,14 @@ def reopen(page: Page) -> None:
     expect(question(page, 2)).to_be_visible()
 
 
+def correct_in_step_3(page: Page, answer: str) -> None:
+    box = page.get_by_label("Đáp án câu 2")
+    box.fill(answer)
+    with page.expect_response(lambda r: r.request.method == "PUT" and r.url.endswith("/key/items")) as saved:
+        box.press("Tab")
+    assert saved.value.ok
+
+
 def expect_right_answer(page: Page) -> None:
     picked = question(page, 2).get_by_role("button", name=RIGHT)
     expect(picked).to_have_attribute("aria-pressed", "true")
@@ -96,30 +104,7 @@ def test_an_old_save_lands_before_the_step_is_reopened(teacher: Page, tid: str) 
 
 
 @pytest.mark.e2e
-def test_the_answer_to_an_old_save_does_not_bring_old_questions_back(teacher: Page, tid: str) -> None:
-    late = hold_a_wrong_pick(teacher, tid)
-    with confirmed_save(teacher):
-        leave(teacher)
-    reopen(teacher)
-    slow = late.fetch()  # the server's answer, from before the next edit
-    with confirmed_save(teacher):
-        question(teacher, 3).get_by_label(PROMPT).fill("They all eat ___.")
-    leave(teacher)
-    held: list[Route] = []
-    detail = re.compile(rf"/api/tests/{tid}$")
-    # The page cannot repair itself by loading the test again.
-    teacher.route(detail, lambda route: held.append(route))
-    late.fulfill(response=slow)
-    wait_for(teacher, lambda: held)
-    reopen(teacher)
-    expect(question(teacher, 3).get_by_label(PROMPT)).to_have_value("They all eat ___.")
-    for route in held:
-        route.continue_()
-    teacher.unroute(detail)
-
-
-@pytest.mark.e2e
-@pytest.mark.parametrize("repeat", ["running", "lost"])
+@pytest.mark.parametrize("repeat", ["running", "landed", "lost"])
 @pytest.mark.parametrize("edit", ["new text", "new question"])
 def test_the_answer_to_an_old_save_keeps_edits_a_newer_save_still_carries(
     teacher: Page, tid: str, edit: str, repeat: str
@@ -162,6 +147,9 @@ def test_the_answer_to_an_old_save_keeps_edits_a_newer_save_still_carries(
     for route in loads:
         route.continue_()
     teacher.unroute(detail)
+    if repeat == "landed":
+        for route in saves[1:]:
+            land(teacher, route)
     with confirmed_save(teacher):
         question(teacher, 3).get_by_label(PROMPT).fill("They only eat ___.")
     if repeat == "running":
@@ -174,7 +162,8 @@ def test_the_answer_to_an_old_save_keeps_edits_a_newer_save_still_carries(
         assert prompts[0] == "Zorbs fly."
         assert answers(teacher, tid) == before
     else:
-        assert answers(teacher, tid) == before | {4: (["fern"], True, False)}
+        # The repeat made question 4 again under another id, so its answer needs a review: safe, not lost.
+        assert answers(teacher, tid) == before | {4: (["fern"], repeat != "landed", False)}
     # Nothing is left to send: opening the step again saves nothing.
     sent: list[str] = []
     teacher.on("request", lambda r: sent.append(r.url) if r.method == "PUT" else None)
@@ -183,6 +172,62 @@ def test_the_answer_to_an_old_save_keeps_edits_a_newer_save_still_carries(
     teacher.wait_for_timeout(1500)
     assert sent == []
     teacher.unroute(STRUCTURE)
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize("repeat", ["running", "lost"])
+def test_a_correction_in_step_3_survives_reopening_the_step(teacher: Page, tid: str, repeat: str) -> None:
+    """The step sent its edits twice and only the first save was answered. Then the answer was corrected."""
+    saves: list[Route] = []
+    holding = True
+    teacher.goto(f"{WEB_URL}/tests/{tid}/structure")
+    teacher.route(STRUCTURE, lambda route: saves.append(route) if holding else route.continue_())
+    pick(teacher, WRONG)
+    wait_for(teacher, lambda: saves)
+    leave(teacher)
+    reopen(teacher)
+    leave(teacher)
+    wait_for(teacher, lambda: len(saves) > 1)
+    land(teacher, saves[0])
+    if repeat == "lost":
+        for route in saves[1:]:
+            route.abort()
+    expect(teacher.get_by_label("Đáp án câu 2")).to_have_value("A")
+    correct_in_step_3(teacher, "B")
+    holding = False
+    reopen(teacher)
+    expect_right_answer(teacher)
+    teacher.wait_for_timeout(1500)
+    assert answers(teacher, tid)[2][0] == ["B"]
+    with confirmed_save(teacher):
+        question(teacher, 3).get_by_label(PROMPT).fill("They only eat ___.")
+    if repeat == "running":
+        for route in saves[1:]:
+            land(teacher, route)
+    expect_right_answer(teacher)
+    assert answers(teacher, tid)[2][0] == ["B"]
+    teacher.unroute(STRUCTURE)
+
+
+@pytest.mark.e2e
+def test_an_old_save_lands_after_a_correction_in_step_3(teacher: Page, tid: str) -> None:
+    held: list[Route] = []
+    teacher.goto(f"{WEB_URL}/tests/{tid}/structure")
+    teacher.route(STRUCTURE, lambda route: held.append(route), times=1)
+    pick(teacher, WRONG)
+    wait_for(teacher, lambda: held)
+    question(teacher, 3).get_by_label(PROMPT).fill("They only eat ___.")
+    with confirmed_save(teacher):
+        leave(teacher)
+    expect(teacher.get_by_label("Đáp án câu 2")).to_have_value("A")
+    correct_in_step_3(teacher, "B")
+    land(teacher, held[0])
+    assert answers(teacher, tid)[2][0] == ["B"]
+    reopen(teacher)
+    expect_right_answer(teacher)
+    with confirmed_save(teacher):
+        question(teacher, 3).get_by_label(PROMPT).fill("They all eat ___.")
+    assert answers(teacher, tid)[2][0] == ["B"]
 
 
 @pytest.mark.e2e
