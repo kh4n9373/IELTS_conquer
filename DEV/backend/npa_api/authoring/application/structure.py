@@ -63,6 +63,13 @@ class QuestionBody(Body):
     typedAt: TypedAt | None = None  # noqa: N815
     uid: Annotated[int, Field(ge=1, lt=2**53)] | None = None
 
+    @model_validator(mode="after")
+    def only_held(self) -> "QuestionBody":
+        """A page that sends `uid` knows when each answer was typed. Without that, it only holds it."""
+        if self.uid is not None and self.typedAt is None and self.answerFrom == "typing":
+            self.answerFrom = "stored"
+        return self
+
     @field_validator("answers")
     @classmethod
     def clean(cls, value: list[str] | None) -> list[str] | None:

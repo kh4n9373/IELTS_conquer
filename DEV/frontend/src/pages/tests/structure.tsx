@@ -57,8 +57,9 @@ const next = () => ++uidSeq;
  * shortcut: lost on a page reload, move to sessionStorage if that bites. */
 const unsaved = new Map<string, DraftSection[]>();
 /** What the server last had for each question here, by uid. A save marks as reviewed only what differs from it.
- * `answers` is null from sending a typed answer until the last save is confirmed: a failed save may still have arrived. */
-const stored = new Map<number, { id: string | null; answers: string | null; typed: boolean }>();
+ * `answers` is null from sending a typed answer until the last save is confirmed: a failed save may still have arrived.
+ * `typedAt` is of the last answer the server has decided on: the same one is never sent as typed again. */
+const stored = new Map<number, { id: string | null; answers: string | null; typed: boolean; typedAt?: TypedAt }>();
 /** The number of the last save started for each test. Leaving the step can start one while another is running. */
 const lastSave = new Map<string, number>();
 
@@ -251,7 +252,7 @@ function QuestionsEditor({ sections, items, revision, tab, onReload }: { section
             ...(GROUP_OF[q.type] === 'completion' && q.wordLimit ? { wordLimit: q.wordLimit } : {}),
             ...(lead !== undefined ? { answerGroup: lead } : {}),
             answers,
-            answerFrom: was?.answers !== JSON.stringify(answers) ? 'typing' : was.typed ? 'typed' : 'stored',
+            answerFrom: q.typedAt && q.typedAt !== was?.typedAt && was?.answers !== JSON.stringify(answers) ? 'typing' : was?.typed ? 'typed' : 'stored',
           };
         }),
       });
@@ -269,21 +270,21 @@ function QuestionsEditor({ sections, items, revision, tab, onReload }: { section
       const sent = built.flatMap((s) => s.questions ?? []);
       const questions = list.flatMap((d) => d.qs);
       questions.forEach((q, i) => {
-        if (sent[i]!.answerFrom === 'typing') stored.set(q.uid, { id: sent[i]!.id, answers: null, typed: true });
+        if (sent[i]!.answerFrom === 'typing') stored.set(q.uid, { id: sent[i]!.id, answers: null, typed: true, typedAt: stored.get(q.uid)?.typedAt });
       });
       const seq = nextSave();
       lastSave.set(test.id, seq.number);
       const saved = await testsApi.putStructure(test.id, built, seq);
       const ids = new Map(saved.sections.flatMap((s) => s.questions).map((q) => [q.number, q.id]));
       // The key holds a newer answer than the one sent, for example one typed in step 3: show that one.
-      const kept = new Map<number, DraftQ>();
+      const kept = new Map<number, { sent: DraftQ; answer: string }>();
       // An older save says nothing about what a newer one left on the server.
       if (lastSave.get(test.id) === seq.number) questions.forEach((q, i) => {
         const { number, answers, answerFrom } = sent[i]!;
         const newer = saved.keptAnswers?.find((k) => k.number === number);
         const shown = newer ? { ...q, answer: answerText(q.type, newer.answers) } : q;
-        if (newer) kept.set(q.uid, shown);
-        stored.set(q.uid, { id: ids.get(number)!, answers: JSON.stringify(newer ? keyAnswers(shown) : answers), typed: answerFrom !== 'stored' && !newer });
+        if (newer) kept.set(q.uid, { sent: q, answer: shown.answer });
+        stored.set(q.uid, { id: ids.get(number)!, answers: JSON.stringify(newer ? keyAnswers(shown) : answers), typed: answerFrom !== 'stored' && !newer, typedAt: q.typedAt });
       });
       client.setQueryData(detailKey(test.id), (old: typeof test | undefined) => (old ? { ...old, sections: saved.sections } : old));
       client.invalidateQueries({ queryKey: ['test', test.id] });
@@ -292,7 +293,7 @@ function QuestionsEditor({ sections, items, revision, tab, onReload }: { section
       // An answer changed since this save was sent stays.
       if (kept.size > 0) setDrafts((now) => now.map((d) => ({ ...d, qs: d.qs.map((q) => {
         const newer = kept.get(q.uid);
-        return newer && q.typedAt === newer.typedAt ? { ...q, answer: newer.answer } : q;
+        return newer && q.typedAt === newer.sent.typedAt ? { ...q, answer: newer.answer, typedAt: undefined } : q;
       }) })));
     },
   });
@@ -333,7 +334,7 @@ function QuestionsEditor({ sections, items, revision, tab, onReload }: { section
     const type = last?.type ?? 'multiple_choice';
     const top = Math.max(0, ...drafts.flatMap((d) => d.qs.map((q) => q.number)));
     const options = last && hasOptions(type) ? last.options : hasOptions(type) ? ['', '', '', ''] : [];
-    patchSection({ qs: [...current.qs, { uid: next(), number: top + 1, type, prompt: '', options, answer: '', wordLimit: last?.wordLimit ?? null }] });
+    patchSection({ qs: [...current.qs, { uid: next(), number: top + 1, type, prompt: '', options, answer: '', wordLimit: last?.wordLimit ?? null, typedAt: { number: pageCount(), revision } }] });
   };
   const pick = (index: number) => {
     setOpen(index);

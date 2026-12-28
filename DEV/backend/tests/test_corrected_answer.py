@@ -233,6 +233,28 @@ def test_a_page_that_had_not_seen_the_correction_of_another_page(h: Harness, coo
     assert state(h, cookie, tid) == {1: ("C", True, False)}
 
 
+def test_an_empty_answer_never_deletes_a_correction_the_page_had_not_seen(
+    h: Harness, cookie: str, tid: str
+) -> None:
+    correct(h, cookie, tid, "B", 2, OTHER_PAGE)
+    review(h, cookie, tid, "B")
+    saved = pick(h, cookie, tid, "", 5, at=4, answers=[])
+    assert saved["keptAnswers"] == [{"number": 1, "answers": ["B"]}]
+    assert state(h, cookie, tid) == {1: ("B", False, False)}
+    pick(h, cookie, tid, "", 6, at=5, answers=[], revision=key(h, cookie, tid)["keyRevision"])
+    assert state(h, cookie, tid) == {}
+
+
+def test_a_page_that_cannot_say_when_an_answer_was_typed_only_holds_it(
+    h: Harness, cookie: str, tid: str
+) -> None:
+    """A page that sends `uid` always knows. Whatever it is, such an answer never replaces a stored one."""
+    review(h, cookie, tid, "C")
+    saved = pick(h, cookie, tid, "A", 3, typedAt=None)
+    assert saved["keptAnswers"] == [{"number": 1, "answers": ["C"]}]
+    assert state(h, cookie, tid) == {1: ("C", True, False)}
+
+
 def test_a_page_that_had_seen_the_correction_of_another_page(h: Harness, cookie: str, tid: str) -> None:
     correct(h, cookie, tid, "B", 200, OTHER_PAGE)
     pick(h, cookie, tid, "A", 1, revision=key(h, cookie, tid)["keyRevision"])

@@ -61,10 +61,14 @@ def write_structure(
         if page is not None and q.typedAt and q.answerFrom == "typing" and n in stored
         if (c := stored[n].correction) and not c.known_to(page, q.typedAt.number, q.typedAt.revision)
     }
-    # The stored answer stays. After an import nobody knows which is newer, so it also waits for a review.
-    stands = {n for n, c in unseen.items() if c.page in (page, None) and sent[n].answers != stored[n].answers}
+    # The stored answer stays. Unless this page typed it, nobody knows which is newer: it waits for a review.
+    stands = {
+        n
+        for n, c in unseen.items()
+        if sent[n].answers != stored[n].answers and (c.page in (page, None) or not sent[n].answers)
+    }
     if key is not None:
-        cleared += keys.clear_reviews(key.id, [n for n in stands if unseen[n].page is None])
+        cleared += keys.clear_reviews(key.id, [n for n in stands if unseen[n].page != page])
 
     def to_store(q: QuestionBody) -> bool:
         if q.number in stands:

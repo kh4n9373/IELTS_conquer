@@ -1,6 +1,7 @@
 """#260, #255 in a real browser: an answer corrected in step 3 is never undone by an older one of step 2."""
 
 import re
+from collections.abc import Iterator
 
 import pytest
 from playwright.sync_api import Locator, Page, Route, expect
@@ -188,6 +189,89 @@ def test_a_new_question_keeps_its_correction(teacher: Page, tid: str) -> None:
     wait_for(teacher, lambda: len(saves) == 2)
     land(teacher, saves[0])
     correct_question(teacher, 4, "ash")
+    with confirmed_save(teacher):
+        reopen(teacher)
+    expect(typed(teacher, 4)).to_have_value("ash")
+    assert answers(teacher, tid)[4] == (["ash"], False, False)
+    assert prompts(teacher, tid)[3] == "They hide in ___."
+    teacher.unroute(STRUCTURE)
+
+
+def correct_somewhere(page: Page, tid: str, number: int, answer: str, where: str) -> None:
+    if where == "this page":
+        return correct_question(page, number, answer)
+    tab = page.context.new_page()
+    tab.goto(f"{WEB_URL}/tests/{tid}/key")
+    correct_question(tab, number, answer)
+    return tab.close()
+
+
+@pytest.fixture
+def as_built(teacher: Page) -> Iterator[None]:
+    """React's StrictMode, only there in development, closes and opens each step once more when it opens.
+    That sends unsaved edits at once, where the built page waits a moment."""
+
+    def without_strict_mode(route: Route) -> None:
+        response = route.fetch()
+        body = response.text()
+        assert '["StrictMode"]' in body
+        route.fulfill(response=response, body=body.replace('["StrictMode"]', '["Fragment"]'))
+
+    main = re.compile(r"/src/main\.tsx")
+    teacher.route(main, without_strict_mode)
+    yield
+    teacher.unroute(main)
+
+
+@pytest.mark.e2e
+@pytest.mark.usefixtures("as_built")
+@pytest.mark.parametrize("where", ["this page", "another tab"])
+@pytest.mark.parametrize("typed_before", [False, True])
+def test_an_answer_not_changed_since_keeps_its_correction(
+    teacher: Page, tid: str, typed_before: bool, where: str
+) -> None:
+    """Only another question has an unsaved edit. Its slow save is answered just after step 2 reopens."""
+    held: list[Route] = []
+    teacher.goto(f"{WEB_URL}/tests/{tid}/structure")
+    if typed_before:
+        with confirmed_save(teacher):
+            typed(teacher).fill("fern")
+    teacher.route(STRUCTURE, lambda route: held.append(route), times=1)
+    question(teacher, 1).get_by_label(PROMPT).fill("Zorbs fly.")
+    wait_for(teacher, lambda: held)
+    leave(teacher)
+    correct_somewhere(teacher, tid, 3, "ash", where)
+    teacher.get_by_role("link", name=re.compile("^2")).click()
+    typed(teacher).wait_for()  # not `expect`: its retries can last until the next save has left
+    land(teacher, held[0])
+    teacher.wait_for_timeout(1500)  # the step sends its edits once more
+    expect(typed(teacher)).to_have_value("ash")
+    assert answers(teacher, tid)[3] == (["ash"], False, False)
+    assert prompts(teacher, tid)[0] == "Zorbs fly."
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize("where", ["this page", "another tab"])
+def test_a_new_question_keeps_the_answer_typed_in_step_3(teacher: Page, tid: str, where: str) -> None:
+    """Step 2 made it without an answer, and still has an unsaved edit of it."""
+    saves: list[Route] = []
+
+    def hold(route: Route) -> None:
+        saves.append(route)
+        if len(saves) == 2:
+            route.abort()
+        elif len(saves) > 2:
+            route.continue_()
+
+    teacher.goto(f"{WEB_URL}/tests/{tid}/structure")
+    teacher.route(STRUCTURE, hold)
+    teacher.get_by_role("button", name="Thêm câu hỏi").click()
+    wait_for(teacher, lambda: saves)
+    question(teacher, 4).get_by_label(PROMPT).fill("They hide in ___.")
+    leave(teacher)
+    wait_for(teacher, lambda: len(saves) == 2)
+    land(teacher, saves[0])
+    correct_somewhere(teacher, tid, 4, "ash", where)
     with confirmed_save(teacher):
         reopen(teacher)
     expect(typed(teacher, 4)).to_have_value("ash")
