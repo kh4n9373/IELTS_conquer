@@ -119,6 +119,73 @@ def test_the_answer_to_an_old_save_does_not_bring_old_questions_back(teacher: Pa
 
 
 @pytest.mark.e2e
+@pytest.mark.parametrize("repeat", ["running", "lost"])
+@pytest.mark.parametrize("edit", ["new text", "new question"])
+def test_the_answer_to_an_old_save_keeps_edits_a_newer_save_still_carries(
+    teacher: Page, tid: str, edit: str, repeat: str
+) -> None:
+    """The same edits are sent twice, by the step and by the step reopened. Only the first is answered."""
+
+    def expect_edit() -> None:
+        if edit == "new text":
+            expect(question(teacher, 1).get_by_label(PROMPT)).to_have_value("Zorbs fly.")
+        else:
+            expect(question(teacher, 4).get_by_label("Đáp án câu hỏi 4")).to_have_value("fern")
+
+    teacher.goto(f"{WEB_URL}/tests/{tid}/structure")
+    before = answers(teacher, tid)
+    saves: list[Route] = []
+    loads: list[Route] = []
+    holding = True
+    detail = re.compile(rf"/api/tests/{tid}$")
+    teacher.route(STRUCTURE, lambda route: saves.append(route) if holding else route.continue_())
+    if edit == "new text":
+        question(teacher, 1).get_by_label(PROMPT).fill("Zorbs fly.")
+    else:
+        teacher.get_by_role("button", name="Thêm câu hỏi").click()
+        question(teacher, 4).get_by_label("Đáp án câu hỏi 4").fill("fern")
+    wait_for(teacher, lambda: saves)
+    leave(teacher)
+    reopen(teacher)
+    expect_edit()
+    leave(teacher)
+    wait_for(teacher, lambda: len(saves) > 1)
+    teacher.route(detail, lambda route: loads.append(route))
+    if repeat == "lost":
+        for route in saves[1:]:
+            route.abort()
+    land(teacher, saves[0])
+    wait_for(teacher, lambda: loads)
+    holding = False
+    reopen(teacher)
+    expect_edit()
+    for route in loads:
+        route.continue_()
+    teacher.unroute(detail)
+    with confirmed_save(teacher):
+        question(teacher, 3).get_by_label(PROMPT).fill("They only eat ___.")
+    if repeat == "running":
+        for route in saves[1:]:
+            land(teacher, route)
+    expect_edit()
+    prompts = [q["prompt"] for q in api(teacher, "GET", f"/api/tests/{tid}")["sections"][0]["questions"]]
+    assert prompts[2] == "They only eat ___."
+    if edit == "new text":
+        assert prompts[0] == "Zorbs fly."
+        assert answers(teacher, tid) == before
+    else:
+        assert answers(teacher, tid) == before | {4: (["fern"], True, False)}
+    # Nothing is left to send: opening the step again saves nothing.
+    sent: list[str] = []
+    teacher.on("request", lambda r: sent.append(r.url) if r.method == "PUT" else None)
+    leave(teacher)
+    reopen(teacher)
+    teacher.wait_for_timeout(1500)
+    assert sent == []
+    teacher.unroute(STRUCTURE)
+
+
+@pytest.mark.e2e
 def test_an_old_save_lands_after_a_newer_one_was_lost(teacher: Page, tid: str) -> None:
     late = hold_a_wrong_pick(teacher, tid)
     lost: list[str] = []

@@ -3,8 +3,10 @@
 from typing import Any
 
 import pytest
+from psycopg import OperationalError
 
 from conftest import Harness, Result
+from npa_api.authoring.infrastructure.tests import PostgresTests
 
 Json = dict[str, Any]
 PAGE, OTHER_PAGE = 2**53 - 1, 7
@@ -84,6 +86,19 @@ def test_a_newer_save_that_failed_does_not_shut_out_the_older_one(h: Harness, co
     assert answers(h, cookie, tid) == [(["A"], True)]
     send(h, cookie, tid, "B", 3)
     assert answers(h, cookie, tid) == [(["B"], True)]
+
+
+def test_a_save_undone_by_the_database_gives_its_number_back(
+    h: Harness, cookie: str, tid: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fail(*_: object) -> None:
+        raise OperationalError("connection lost")
+
+    with monkeypatch.context() as broken, pytest.raises(OperationalError):
+        broken.setattr(PostgresTests, "replace_structure", fail)
+        send(h, cookie, tid, "B", 2)
+    send(h, cookie, tid, "A", 1)
+    assert answers(h, cookie, tid) == [(["A"], True)]
 
 
 def test_two_pages_do_not_shut_each_other_out(h: Harness, cookie: str, tid: str) -> None:
