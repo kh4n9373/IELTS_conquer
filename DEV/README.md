@@ -37,6 +37,7 @@ DEV/
   docs/                     architecture, design system (specs and plans: ../docs/)
   assets/                   brand files such as the logo
   exam/                     full exam and answer key, never committed
+  deploy/                   the whole app in containers behind HTTPS, as on a server
   docker-compose.yml        local PostgreSQL, and MinIO for file storage
 ```
 
@@ -62,8 +63,7 @@ npm install
 docker compose --env-file .env up -d db
 set -a; source .env; set +a
 
-(cd backend && uv run npa-migrate)
-psql "$DATABASE_OWNER_URL" -c "alter role npa_app password '$APP_DB_PASSWORD'"
+(cd backend && uv run npa-migrate)        # also gives npa_app the password APP_DB_PASSWORD
 (cd backend && ADMIN_EMAIL=you@example.com ADMIN_PASSWORD='at-least-12-chars' uv run npa-create-admin)
 
 (cd backend && RELOAD=1 uv run npa-api)   # http://127.0.0.1:3000
@@ -78,6 +78,25 @@ To read uploaded files and write explanations, set the `S3_*` and `GEMINI_API_KE
 docker compose --env-file .env --profile storage up -d
 (cd backend && uv run npa-worker)
 ```
+
+### Run it like a server
+
+`deploy/compose.yml` builds and runs the web pages, the API, PostgreSQL and file storage behind one HTTPS address. It has its own containers, volumes and ports, so it does not touch the development database. It needs Docker only, and runs no worker.
+
+```bash
+cp deploy/.env.example deploy/.env        # then fill the four secrets: openssl rand -hex 24
+docker compose -f deploy/compose.yml up -d --build --wait
+ADMIN_EMAIL=you@example.com ADMIN_PASSWORD='at-least-12-chars' \
+  docker compose -f deploy/compose.yml run --rm -e ADMIN_EMAIL -e ADMIN_PASSWORD migrate npa-create-admin
+deploy/smoke.sh                           # checks the running copy, one line per check
+```
+
+Open https://localhost:8443. The browser warns about the certificate, because on `localhost` Caddy signs it itself.
+
+- Use a terminal in which `DEV/.env` is not loaded: a value already set there wins over `deploy/.env`.
+- When the start stops at `check-settings`, `docker compose -f deploy/compose.yml logs check-settings` says which setting is wrong. When it stops at `migrate`, look at the log of `migrate` in the same way.
+- To use other ports, change `HTTP_PORT` and `HTTPS_PORT`, and the port in `PUBLIC_URL`.
+- `docker compose -f deploy/compose.yml down` keeps the data. With `-v` it deletes the database and every file.
 
 ### Read scans on this machine
 
@@ -205,6 +224,12 @@ cd backend
 uv run pytest                                   # database and API
 uv run pytest -o addopts='' -m e2e tests/e2e    # browser flow, uses installed Google Chrome
 uv run ruff check . && uv run mypy              # lint and types
+```
+
+One test file builds the containers of `deploy/`, takes a whole round in Chrome over HTTPS, then breaks the copy on purpose: settings, migration, database, services, slow requests. It takes about 6 minutes, uses its own ports and removes everything it made. Run it after changing `deploy/`:
+
+```bash
+uv run pytest -o addopts='' -m deploy tests/e2e/test_deploy_flow.py
 ```
 
 Two tests ask the real Groq and Gemini, so they never run with the commands above or in CI. One has 20 questions of an invented exam explained, twice for each provider, and prints which explanations would be stored and why the rest would not. The other checks scenarios S8 to S11 of [BA/MVP_PLAN.md](../BA/MVP_PLAN.md), three times each, on an exam invented for it and a throwaway database, and prints every reply, and how many were shown at once or only after asking again. **Read the replies: the code cannot judge all of them.** A provider without a key, or out of quota, is reported as NOT RUN, and the command fails if nothing ran. They cost a few cents and stop at 80 calls together (`LIVE_MAX_CALLS`). Run them after changing the prompt, a model or a provider, and before setting `AI_REVIEW_CHAT=1`:
