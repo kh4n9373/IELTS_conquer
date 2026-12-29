@@ -226,7 +226,7 @@ uv run pytest -o addopts='' -m e2e tests/e2e    # browser flow, uses installed G
 uv run ruff check . && uv run mypy              # lint and types
 ```
 
-One test file builds the containers of `deploy/`, takes a whole round in Chrome over HTTPS, then breaks the copy on purpose: settings, migration, database, services, slow requests. It takes about 6 minutes, uses its own ports and removes everything it made. Run it after changing `deploy/`:
+One test file builds the containers of `deploy/`, takes a whole round in Chrome over HTTPS, then breaks the copy on purpose: settings, migration, database, services, slow requests. It takes about 5 minutes, uses its own ports and removes everything it made. Run it after changing `deploy/`:
 
 ```bash
 uv run pytest -o addopts='' -m deploy tests/e2e/test_deploy_flow.py
