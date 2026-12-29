@@ -58,6 +58,7 @@ export const en: Copy = {
     rate_limited: 'Too many tries. Please wait a minute.',
     test_locked: 'This test is no longer a draft, so it cannot be edited.',
     file_too_large: 'The file is larger than 30 MB.',
+    too_large: 'This is too long, so it was not saved. What you typed is still on this page: do not reload it, make the text shorter and try again.',
     not_pdf: 'Only PDF files are accepted (the answer key can also be a PNG or JPEG image).',
     corrupt_pdf: 'We could not read this file. It is damaged or not the right format.',
     encrypted_pdf: 'The PDF has a password. Remove it and upload again.',

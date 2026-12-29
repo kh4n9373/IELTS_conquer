@@ -292,7 +292,11 @@ def test_other_routes_keep_64kb_limit(h: Harness, t: dict[str, str]) -> None:
     big = b"x" * (70 * 1024)
     for method, url in (
         ("PATCH", f"/api/tests/{tid}"),
-        ("PUT", f"/api/tests/{tid}/structure"),
+        ("PUT", f"/api/tests/{tid}/structure/"),
+        ("PUT", "/api/tests/not-a-uuid/structure"),
+        ("POST", f"/api/tests/{tid}/key/import"),
+        ("POST", f"/api/tests/{tid}/publish"),
+        ("PUT", "/api/me/photo/"),
         ("POST", f"/api/tests/{tid}/pdf"),
         ("PUT", f"/api/tests/{tid}/pdf/"),
         ("PUT", f"/api/tests/{tid}/pdf/extra"),
