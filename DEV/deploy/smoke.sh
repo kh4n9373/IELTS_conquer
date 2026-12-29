@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# Checks a running copy and changes nothing in it: ./smoke.sh [https://address]
+# On the machine that runs the containers it also looks inside them. Prints no secret and no code.
+set -uo pipefail
+cd "$(dirname "$0")"
+compose() { docker compose -f compose.yml "$@"; }
+
+url=${1:-$(compose exec -T api printenv PUBLIC_URL 2>/dev/null)}
+[ -n "$url" ] || { echo "Chưa có bản nào đang chạy ở máy này. Dùng: ./smoke.sh https://<địa chỉ>" >&2; exit 2; }
+# Only a copy on this machine has a certificate that nobody else signed.
+case $url in https://localhost | https://localhost:*) ask=(curl -sk) ;; *) ask=(curl -s) ;; esac
+ask+=(--max-time 20)
+
+failed=0
+check() { # check <name> <expected> <got>
+  if [ "$2" = "$3" ]; then echo "ĐẠT        $1"; else echo "KHÔNG ĐẠT  $1 (cần: $2, có: ${3:-không có gì})"; failed=1; fi
+}
+status() { "${ask[@]}" -o /dev/null -w '%{http_code}' "$@"; }
+
+check "API và database khỏe" '{"status":"ok"} 200' "$("${ask[@]}" -w ' %{http_code}' "$url/api/health")"
+check "Địa chỉ API lạ trả JSON 404" '{"error":"not_found"} 404' "$("${ask[@]}" -w ' %{http_code}' "$url/api/khong-co")"
+for page in / /login /join/ABCD2345 /tests/any/structure; do
+  check "Mở thẳng $page ra trang web" 1 "$("${ask[@]}" "$url$page" | grep -c '<div id="root">')"
+done
+headers=$("${ask[@]}" -D - -o /dev/null "$url/" | tr -d '\r' | tr '[:upper:]' '[:lower:]')
+for header in "strict-transport-security: max-age=31536000" "x-content-type-options: nosniff" \
+  "x-frame-options: deny" "referrer-policy: strict-origin-when-cross-origin" "cache-control: no-cache"; do
+  check "Header $header" 1 "$(grep -cx "$header" <<<"$headers")"
+done
+check "Mở file không chữ ký bị từ chối" 403 "$(status "$url/npa-files/tests/x.pdf")"
+check "Liệt kê kho file bị từ chối" "403 403 403" \
+  "$(status "$url/npa-files") $(status "$url/npa-files/") $(status "$url/npa-files/tests/?list-type=2")"
+check "Ghi và xóa file qua web bị từ chối" "403 403" \
+  "$(status -X PUT -d x "$url/npa-files/tests/x.pdf") $(status -X DELETE "$url/npa-files/tests/x.pdf")"
+
+if [ -n "$(compose ps -q api 2>/dev/null)" ]; then
+  check "API nối bằng npa_app, không đọc được dòng nào khi chưa có danh tính" "ok" "$(compose exec -T api python - <<'PY' 2>&1 | tail -1
+import os
+import psycopg
+
+with psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as conn:
+    who = conn.execute(
+        "select rolname, rolsuper, rolbypassrls from pg_roles where rolname = session_user"
+    ).fetchone()
+    tables = conn.execute(
+        """select format('%I.%I', schemaname, tablename) from pg_tables
+           where schemaname not in ('pg_catalog', 'information_schema')"""
+    ).fetchall()
+    seen = []
+    for role in ("npa_app", "npa_student", "npa_teacher"):
+        conn.execute(f"set role {role}")
+        for (table,) in tables:
+            try:
+                if conn.execute(f"select 1 from {table} limit 1").fetchone():
+                    seen.append(f"{role} {table}")
+            except psycopg.errors.InsufficientPrivilege:
+                pass
+print("ok" if who == ("npa_app", False, False) and tables and not seen else f"{who} {seen}")
+PY
+)"
+  check "API chạy production và không có mật khẩu của owner" "production " \
+    "$(compose exec -T api sh -c 'printf "%s %s" "$APP_ENV" "$DATABASE_OWNER_URL$POSTGRES_PASSWORD"')"
+
+  code=SMQKE$(printf '%03d' $((RANDOM % 1000)) | tr 01 23)
+  status "$url/api/invites/$code" >/dev/null
+  status -H "Referer: $url/join/$code" "$url/join/$code" >/dev/null
+  logs=$(compose logs --no-color 2>&1)
+  check "Log không có mã mời vừa thử" 0 "$(grep -c "$code" <<<"$logs")"
+  check "Log không có link PDF đã ký, link mật khẩu, dòng dữ liệu bị lỗi" 0 \
+    "$(grep -ciE 'x-amz-|[?&]token=|failing row' <<<"$logs")"
+else
+  echo "BỎ QUA     Phần bên trong container: bản này không chạy ở máy này"
+fi
+exit $failed

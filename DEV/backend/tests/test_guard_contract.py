@@ -32,6 +32,7 @@ NO_ID = "00000000-0000-4000-8000-000000000001"
 # Every route: roles, requests per minute, who the limit counts.
 ROUTES = """
 POST /api/auth/login: public, 10 per ip
+GET /api/health: public
 GET /api/auth/config: public
 POST /api/auth/google: public, 10 per ip
 POST /api/auth/logout: public

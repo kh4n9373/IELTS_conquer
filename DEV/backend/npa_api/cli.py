@@ -6,6 +6,7 @@ from pathlib import Path
 from uuid import UUID
 
 import psycopg
+from psycopg import sql
 from psycopg.rows import dict_row
 
 from .identity.domain.passwords import hash_password
@@ -34,8 +35,14 @@ def _required(name: str) -> str:
 
 
 def migrate_command() -> None:
-    migrate(_required("DATABASE_OWNER_URL"))
+    url = _required("DATABASE_OWNER_URL")
+    migrate(url)
     print("Migrations applied")
+    app_password = os.environ.get("APP_DB_PASSWORD")
+    if app_password:
+        with psycopg.connect(url) as conn:
+            conn.execute(sql.SQL("alter role npa_app password {}").format(sql.Literal(app_password)))
+        print("Password of npa_app set")
 
 
 def create_admin_command() -> None:

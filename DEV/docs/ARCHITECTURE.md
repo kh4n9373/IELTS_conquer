@@ -28,7 +28,7 @@ Checked against the real exam files before any code was written:
 | OCR | MinerU on the worker's machine ([ADR 0004](../../docs/adr/0004-doc-de-scan-bang-mineru-tren-may.md)). Only the worker uses it | The student PDF has no text layer. See "M2 storage, worker and OCR" |
 | AI today | Plain HTTP calls. Explanations, the general chat and the review chat on the Result page (off by default): Groq when `GROQ_API_KEY` is set, then Gemini. Questions from page text: Gemini | Small features, no tools and no agent loop |
 | AI tutor (M5, **planned**) | Anthropic Python SDK, Messages API, our own loop. `claude-opus-5-5`, set per task in versioned config | Full control of hooks, permissions and budgets. Moving a task to a cheaper model is a PO decision backed by eval results |
-| Deploy | Docker Compose for local PostgreSQL and MinIO. Hosting with Caddy for TLS is **planned**, region pending (issue 1) | Enough for the pilot and portable between hosts |
+| Deploy | Development: Docker Compose for PostgreSQL and MinIO. Server: `deploy/compose.yml` runs the web pages, API, PostgreSQL and MinIO behind one Caddy address with HTTPS. The worker stays on a Mac. The server itself is **planned**, region pending (issue 1) | Enough for the pilot and portable between hosts |
 
 **Not used for the planned tutor:** Claude Agent SDK, Managed Agents, Files API, hosted Skills API. The tutor needs no shell or filesystem, and these either add a per-session runtime or fall outside Zero Data Retention eligibility according to the BA research. It keeps the Claude Code *concepts* and implements them on the Messages API.
 
@@ -45,7 +45,7 @@ API (FastAPI, `npa-api`) ───► PostgreSQL (RLS) ◄─── Worker (`npa
    └─► Groq, Gemini (chat)
 ```
 
-Gemini and Groq are hosted outside this system. A separate AI service without database credentials, and Caddy in front of the API, are **planned**.
+Gemini and Groq are hosted outside this system. A separate AI service without database credentials is **planned**. On a server Caddy stands in front: it serves the pages and passes on `/api/*` and signed links to files, nothing else.
 
 ### Storage, worker and OCR
 

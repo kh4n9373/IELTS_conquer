@@ -1,0 +1,17 @@
+# Only what the images need: never .env, exam/, ocr/, node_modules or .git.
+*
+!package.json
+!package-lock.json
+!tsconfig.base.json
+!frontend/package.json
+!frontend/tsconfig.json
+!frontend/vite.config.ts
+!frontend/index.html
+!frontend/src
+!backend/pyproject.toml
+!backend/uv.lock
+!backend/npa_api
+!deploy/Caddyfile
+**/__pycache__
+**/.DS_Store
+**/.env*

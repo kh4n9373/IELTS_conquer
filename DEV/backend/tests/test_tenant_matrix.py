@@ -17,6 +17,7 @@ IMPORT_JSON = GUIDE.read_text("utf-8").split("```json\n")[1].split("```")[0]
 
 MATRIX: dict[str, tuple[Any, int | None]] = {
     "POST /api/auth/login": (None, None),
+    "GET /api/health": (None, None),
     "GET /api/auth/config": (None, None),
     "POST /api/auth/google": (None, None),
     "POST /api/auth/logout": (None, None),
