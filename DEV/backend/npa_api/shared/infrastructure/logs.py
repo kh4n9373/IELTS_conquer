@@ -14,7 +14,7 @@ def hide_invite_codes(record: logging.LogRecord) -> bool:
 
 
 def quiet_http_logs() -> None:
-    """httpx logs each request URL at INFO, and URLs carry secrets: Google ID tokens, signed OCR results."""
+    """httpx logs each request URL at INFO, and URLs carry secrets, such as Google ID tokens."""
     logging.getLogger("httpx").setLevel(logging.WARNING)
     logging.getLogger("httpcore").setLevel(logging.WARNING)
     logging.getLogger("uvicorn.access").addFilter(hide_invite_codes)

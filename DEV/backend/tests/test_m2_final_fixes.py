@@ -15,7 +15,7 @@ from test_ocr_worker import Clock, FakeProvider
 from conftest import Harness
 from npa_api.authoring.domain.key_import import KeyLine, parse_key_lines
 from npa_api.authoring.domain.ocr import OcrLine, OcrPage
-from npa_api.authoring.infrastructure.paddle import parse_jsonl
+from npa_api.authoring.infrastructure.mineru import read_page
 from npa_api.worker import run_once
 
 LEAK = "tests/invented-storage-key.pdf"
@@ -35,7 +35,7 @@ def clean(h: Harness) -> Iterator[None]:
 
 def once(h: Harness, provider: Any) -> bool:
     clock = Clock(h.now)
-    return run_once(h.db.app_pool, h.store, provider, clock, sleep=clock.sleep)
+    return run_once(h.db.app_pool, h.store, provider, clock)
 
 
 def put_student(h: Harness, t: dict[str, Any], tid: str) -> None:
@@ -75,7 +75,7 @@ def test_stray_queued_row_on_unapproved_asset_is_never_claimed(h: Harness, t: di
     stray_job(h, asset(h, tid, "student_pdf"))
     provider = FakeProvider()
     assert once(h, provider) is False
-    assert provider.submitted == []
+    assert provider.files == []
 
 
 def test_expired_running_row_on_unapproved_asset_is_not_reclaimed(h: Harness, t: dict[str, Any]) -> None:
@@ -89,7 +89,7 @@ def test_expired_running_row_on_unapproved_asset_is_not_reclaimed(h: Harness, t:
     )
     provider = FakeProvider()
     assert once(h, provider) is False
-    assert provider.submitted == []
+    assert provider.files == []
 
 
 def test_scan_records_approval_and_the_job_can_then_be_claimed(h: Harness, t: dict[str, Any]) -> None:
@@ -103,7 +103,7 @@ def test_scan_records_approval_and_the_job_can_then_be_claimed(h: Harness, t: di
     assert audit[-1]["after"] == {"ocrApproved": True}
     provider = FakeProvider(result=[scan_page(("1. TRUE", 0.99))])
     assert once(h, provider) is True
-    assert len(provider.submitted) == 1
+    assert len(provider.files) == 1
 
 
 def test_scan_refused_for_text_key_records_no_approval(h: Harness, t: dict[str, Any]) -> None:
@@ -128,7 +128,7 @@ def test_claim_refuses_a_job_on_an_archived_test(h: Harness, t: dict[str, Any]) 
     h.owner_rows("update tests set status = 'archived' where id = %s", (tid,))
     provider = FakeProvider()
     assert once(h, provider) is False
-    assert provider.submitted == []
+    assert provider.files == []
 
 
 def test_retry_cannot_create_a_job_for_an_unapproved_student_pdf(h: Harness, t: dict[str, Any]) -> None:
@@ -255,17 +255,15 @@ def test_lines_of_known_numbers_stay_unflagged() -> None:
 # ---- 5. Multi-line and table OCR blocks ----
 
 
-def paddle_body(*contents: str) -> bytes:
-    blocks = [{"block_content": c, "block_bbox": [0, 0, 10, 10]} for c in contents]
-    pruned = {"parsing_res_list": blocks, "width": 100, "height": 100}
-    result = {"layoutParsingResults": [{"prunedResult": pruned}]}
-    return json.dumps({"result": result, "errorCode": 0}).encode()
+def block_page(content: str) -> OcrPage:
+    block = {"type": "text", "bbox": [0, 0, 0.1, 0.1], "content": content}
+    return read_page({"page_idx": 0, "blocks": [block]})
 
 
 def test_multi_line_block_becomes_lines() -> None:
-    page = parse_jsonl(paddle_body("1. TRUE\n2. FALSE\r\n3. NOT GIVEN"))[0]
+    page = block_page("1. TRUE\n2. FALSE\r\n3. NOT GIVEN")
     assert [line.text for line in page.lines] == ["1. TRUE", "2. FALSE", "3. NOT GIVEN"]
-    assert all(line.bbox == page.lines[0].bbox for line in page.lines)
+    assert all(line.bbox == (0, 0, 0.1, 0.1) for line in page.lines)
 
 
 def test_table_block_is_read_as_plain_cells() -> None:
@@ -275,13 +273,13 @@ def test_table_block_is_read_as_plain_cells() -> None:
         "<tr><td>2</td><td><b>tall</b><br>trees</td></tr>"
         "<tr><td>3</td><td>A</td><td>4</td><td>B</td></tr></table>"
     )
-    page = parse_jsonl(paddle_body(table))[0]
+    page = block_page(table)
     assert [line.text for line in page.lines] == ["No Answer", "1 river & bank", "2 tall trees", "3 A 4 B"]
 
 
 def test_table_markup_never_reaches_a_line() -> None:
     table = "<table><tr><td>1</td><td><script>x()</script>A</td></tr></table>"
-    page = parse_jsonl(paddle_body(table))[0]
+    page = block_page(table)
     assert [line.text for line in page.lines] == ["1 A"]
 
 
@@ -301,7 +299,7 @@ def test_invented_table_key_fills_the_draft(h: Harness, t: dict[str, Any]) -> No
     tid = scanned_test(h, t)
     assert post(h, t, tid, "scan").status == 202
     table = "<table><tr><td>1</td><td>TRUE</td></tr><tr><td>2</td><td>FALSE</td></tr></table>"
-    lines = parse_jsonl(paddle_body(table))[0].lines
+    lines = block_page(table).lines
     page = OcrPage(page=1, text=table, lines=[OcrLine(x.text, x.bbox, 0.99) for x in lines])
     work(h, FakeProvider(result=[page]))
     assert jobs(h, tid)[0]["state"] == "done"

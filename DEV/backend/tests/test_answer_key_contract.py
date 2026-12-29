@@ -164,7 +164,7 @@ def scan(h: Harness, me: authoring.Teacher, tid: str, *lines: str, **line: Any) 
     fields: Json = {"bbox": BOX, "confidence": 0.99} | line
     page = OcrPage(page=1, text="", lines=[OcrLine(text=text, **fields) for text in lines])
     clock = Clock(h.now)
-    assert run_once(h.db.app_pool, h.store, FakeProvider(result=[page]), clock, sleep=clock.sleep) is True
+    assert run_once(h.db.app_pool, h.store, FakeProvider(result=[page]), clock) is True
     [done] = jobs(h, file["id"])
     return done
 

@@ -66,7 +66,7 @@ def upload(h: Harness, cookie: str, tid: str, *, process: bool, text: str | None
 def run(h: Harness, provider: Any, parser: Any) -> bool:
     clock = Clock(datetime.fromisoformat("2026-11-24T05:00:00+00:00"))
     h.owner_rows("update ocr_jobs set lease_until = null")
-    return run_once(h.db.app_pool, h.store, provider, clock, sleep=clock.sleep, parser=parser)
+    return run_once(h.db.app_pool, h.store, provider, clock, parser=parser)
 
 
 def processing(h: Harness, cookie: str, tid: str) -> bool:
@@ -106,7 +106,7 @@ def test_text_layer_pdf_skips_ocr(h: Harness, cookie: str) -> None:
     upload(h, cookie, tid, process=True, text="Zorbs live in caves")
     provider, parser = FakeProvider(), FakeParser()
     run(h, provider, parser)
-    assert provider.submitted == []
+    assert provider.files == []
     assert "Zorbs live in caves" in parser.seen[0][0][1]
     assert len(h.call(cookie, "GET", f"/api/tests/{tid}").json["sections"][0]["questions"]) == 2
 
@@ -121,7 +121,7 @@ def test_failed_parse_keeps_text_and_retry_skips_ocr(h: Harness, cookie: str) ->
     assert (job["state"], job["error_code"]) == ("queued", "parse_failed")
     parser = FakeParser()
     run(h, provider, parser)
-    assert len(provider.submitted) == 1 and parser.seen == [[(1, "p1"), (2, "p2")]]
+    assert len(provider.files) == 1 and parser.seen == [[(1, "p1"), (2, "p2")]]
     assert h.call(cookie, "GET", f"/api/tests/{tid}").json["ocr"]["state"] == "done"
 
 

@@ -24,8 +24,8 @@ def require_size(size: int) -> None:
 
 
 def starts_ocr(kind: AssetKind, process: bool) -> bool:
-    """Uploading a student PDF with `process` is the recorded permission to send this exact file to OCR
-    and its text to the question parser. A new file never inherits the permission of the old one."""
+    """Uploading a student PDF with `process` is the recorded permission to read this exact file and
+    to send its text to the question parser. A new file never inherits the permission of the old one."""
     return kind == "student_pdf" and process
 
 
@@ -46,7 +46,7 @@ class Asset:
             raise DomainError("key_no_text_layer")
 
     def require_no_text_layer(self) -> None:
-        """A file with text is read here and never sent to OCR."""
+        """A file with text is read without OCR."""
         if self.has_text_layer is not False:
             raise DomainError("key_has_text_layer")
 

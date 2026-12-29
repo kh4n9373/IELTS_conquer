@@ -348,7 +348,7 @@ SETTINGS = {
 
 def test_storage_settings_keep_their_names_and_order() -> None:
     assert S3_NAMES == tuple(SETTINGS)
-    assert worker.REQUIRED == ("DATABASE_URL", *SETTINGS, "BAIDU_OCR_ACCESS_TOKEN", "GEMINI_API_KEY")
+    assert worker.REQUIRED == ("DATABASE_URL", *SETTINGS, "GEMINI_API_KEY")
 
 
 @pytest.mark.parametrize("missing", SETTINGS)

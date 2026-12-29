@@ -72,7 +72,7 @@ npm run dev:web                           # http://localhost:5173
 
 The API works without the settings that are empty in `.env.example`: uploads and the chat then answer 503, and Google sign-in is hidden.
 
-To read uploaded files and write explanations, set the `S3_*`, `BAIDU_OCR_ACCESS_TOKEN` and `GEMINI_API_KEY` values (no Baidu token when [scans are read on this machine](#read-scans-on-this-machine)), load `.env` again and start storage and the worker. **The worker sends queued files and test text to PaddleOCR, Gemini and Groq, which costs money.**
+To read uploaded files and write explanations, set the `S3_*` and `GEMINI_API_KEY` values, [install MinerU](#read-scans-on-this-machine), load `.env` again and start storage and the worker. Without one of them the worker does not start, also when only explanations wait. **The worker sends the text of queued files and tests to Gemini and Groq, which costs money.**
 
 ```bash
 docker compose --env-file .env --profile storage up -d
@@ -81,7 +81,7 @@ docker compose --env-file .env --profile storage up -d
 
 ### Read scans on this machine
 
-Scanned files are read with [MinerU](https://github.com/opendatalab/MinerU) when `OCR_ENGINE=mineru`: the file stays on this machine and reading is free. The page text still goes to Gemini, which costs money. Without the setting, PaddleOCR reads them as before. Why: [ADR 0004](../docs/adr/0004-doc-de-scan-bang-mineru-tren-may.md).
+Scanned files are read with [MinerU](https://github.com/opendatalab/MinerU): the file stays on this machine and reading is free. The page text of a test still goes to Gemini, which costs money. The worker does not start without MinerU; the API and the web app do not need it. Why: [ADR 0004](../docs/adr/0004-doc-de-scan-bang-mineru-tren-may.md).
 
 It needs a Mac with Apple silicon, about 3 GB of disk and 6 GB of free memory. Install it once, from `DEV/`:
 
@@ -92,7 +92,7 @@ MINERU_HOME="$PWD/home" uv run mineru-kit models download --tier standard --sour
 cd ..
 ```
 
-Every line of the last check must end in `OK`. If one does not, do not use the models: they are not the ones that were tested. Then set `OCR_ENGINE=mineru` in `.env`, load it again and start the worker. To go back, empty `OCR_ENGINE` and start the worker again. Files that wait are read by the engine that runs then.
+Every line of the last check must end in `OK`. If one does not, do not use the models: they are not the ones that were tested. Then start the worker.
 
 - Run one worker on a machine, and expect about 16 seconds a page. A scan of more than 30 pages is refused at once: at the 16 to 19 seconds a page measured on an M1 Pro, 30 pages take up to 9.5 of the 10 minutes a file may take. On a slower machine a shorter file can run out of time too.
 - Ctrl+C lets the file being read finish first, which can take 10 minutes.
@@ -134,7 +134,7 @@ CEO chấm Lời giải thích của cả Đề pilot trước khi bật Hỏi A
 
 1. **CEO quyết định có gửi nội dung đề thật cho AI hay không.** Viết Lời giải thích là gửi bài đọc, câu hỏi và đáp án cho Groq hoặc Gemini. Các câu chưa có lời đáp nằm ở mục "When data leaves the machine" và "Unconfirmed" của [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Chưa quyết thì dừng ở đây.
 2. Xuất bản Đề và giao cho một Lớp có ít nhất một học viên. Việc giao Đề xếp hàng viết Lời giải thích. Trước khi xuất bản, xem câu nào chưa có nội dung chữ: xuất bản rồi thì không sửa câu hỏi được nữa.
-3. Chạy worker để AI viết. **Bước này tốn tiền**, và worker cũng gửi đi mọi file đề đang chờ đọc chữ. Trong `.env` phải có đủ các giá trị `S3_*`, `GEMINI_API_KEY` và `BAIDU_OCR_ACCESS_TOKEN` (không cần khi `OCR_ENGINE=mineru`), thiếu thì worker dừng ngay và in tên giá trị còn thiếu.
+3. Chạy worker để AI viết. **Bước này tốn tiền**, và worker cũng đọc mọi file đề đang chờ rồi gửi phần chữ cho Gemini. Trong `.env` phải có đủ các giá trị `S3_*` và `GEMINI_API_KEY`, thiếu thì worker dừng ngay và in tên giá trị còn thiếu. Máy cũng phải cài MinerU theo mục [Read scans on this machine](#read-scans-on-this-machine).
 
    ```bash
    set -a; source .env; set +a

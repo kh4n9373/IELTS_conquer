@@ -1,5 +1,5 @@
 """Scanning the files of a test (OCR): what a finished scan is and what may be done with it.
-Pure: no database, no HTTP. Errors carry a fixed code and never any provider text."""
+Pure: no database, no HTTP. Errors carry a fixed code and never any text of the file."""
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -94,5 +94,5 @@ def takes_questions(status: Status, has_questions: bool) -> bool:
 
 
 def found_answers(counts: Mapping[str, int]) -> bool:
-    """`counts` as `apply_drafts` gives them. Another paid scan of a file without any would read the same."""
+    """`counts` as `apply_drafts` gives them. Another scan of a file without any would read the same."""
     return bool(counts["filled"] or counts["flagged"] or counts["kept"])

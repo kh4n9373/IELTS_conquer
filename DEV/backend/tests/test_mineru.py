@@ -19,8 +19,7 @@ from fakes import make_pdf
 from PIL import Image, ImageDraw, ImageFont
 
 from npa_api import worker
-from npa_api.authoring.application.ocr_jobs import LEASE, LEASE_MARGIN
-from npa_api.authoring.application.ocr_ports import OcrJobExpired
+from npa_api.authoring.application.ocr_jobs import LEASE
 from npa_api.authoring.domain.key_import import parse_key_lines
 from npa_api.authoring.domain.ocr import OcrError, OcrPage, key_lines
 from npa_api.authoring.infrastructure import mineru
@@ -51,7 +50,7 @@ def read(tmp_path: Path, result: Json | bytes) -> list[OcrPage]:
     file = tmp_path / "found.json"
     file.write_bytes(result if isinstance(result, bytes) else json.dumps(result).encode())
     ocr = provider(tmp_path, "result", file)
-    return ocr.pages(ocr.status(ocr.submit(pdf(tmp_path))))
+    return ocr.read(pdf(tmp_path))
 
 
 def spans(*texts: str) -> list[Json]:
@@ -146,6 +145,11 @@ def test_a_picture_without_text_adds_nothing(tmp_path: Path) -> None:
         [0, "0", 1, 1],
         [0, 0, True, 1],
         "x",
+        [0, 0, float("nan"), 1],
+        [0, 0, float("inf"), 1],
+        [0, 0, 10**400, 1],
+        [0.5, 0, 0.4, 1],
+        [0, 0.5, 1, 0.5],
     ],
 )
 def test_an_unusable_box_is_dropped_and_the_text_stays(tmp_path: Path, bbox: Any) -> None:
@@ -254,7 +258,8 @@ def test_with_a_drawing_the_parser_is_told_what_the_marks_mean() -> None:
 
 def test_a_reading_and_the_questions_fit_in_the_time_a_worker_holds_a_job() -> None:
     limit = worker.mineru_provider()._limit
-    assert timedelta(seconds=limit + TIMEOUT_SECONDS) + LEASE_MARGIN <= LEASE
+    to_store = 60
+    assert timedelta(seconds=limit + TIMEOUT_SECONDS + to_store) <= LEASE
 
 
 def test_the_longest_file_fits_in_the_time_limit() -> None:
@@ -265,16 +270,16 @@ def test_the_longest_file_fits_in_the_time_limit() -> None:
 def test_a_file_with_too_many_pages_is_refused_before_it_is_read(tmp_path: Path) -> None:
     ocr = reader(tmp_path)
     with pytest.raises(OcrError) as caught:
-        ocr.submit(pdf(tmp_path, make_pdf(mineru.MAX_SCAN_PAGES + 1, None)))
+        ocr.read(pdf(tmp_path, make_pdf(mineru.MAX_SCAN_PAGES + 1, None)))
     assert caught.value.code == "scan_too_long"
     assert not (tmp_path / "runs").exists()
-    ocr.submit(pdf(tmp_path, make_pdf(mineru.MAX_SCAN_PAGES, None)))
+    ocr.read(pdf(tmp_path, make_pdf(mineru.MAX_SCAN_PAGES, None)))
     assert runs(tmp_path) == 1
 
 
 def test_a_file_that_is_no_pdf_is_a_bad_result(tmp_path: Path) -> None:
     with pytest.raises(OcrError) as caught:
-        reader(tmp_path).submit(pdf(tmp_path, b"%PDF-1.4 broken"))
+        reader(tmp_path).read(pdf(tmp_path, b"%PDF-1.4 broken"))
     assert caught.value.code == "bad_result"
     assert not (tmp_path / "runs").exists()
 
@@ -288,7 +293,7 @@ def test_the_process_sees_only_its_own_settings_and_an_opaque_folder(
     monkeypatch.setenv("GEMINI_API_KEY", "the-key")
     monkeypatch.setenv("DATABASE_URL", "postgres://secret")
     monkeypatch.setenv("MINERU_API_KEY", "remote")
-    provider(tmp_path, "look", tmp_path / "seen").submit(pdf(tmp_path))
+    provider(tmp_path, "look", tmp_path / "seen").read(pdf(tmp_path))
     seen = json.loads((tmp_path / "seen").read_text())
     folder = seen["folder"]
     given = {name: value for name, value in seen["env"].items() if name not in ADDED_BY_THE_SYSTEM}
@@ -335,7 +340,7 @@ def test_a_failed_reading_is_a_fixed_code_and_leaves_nothing(
 ) -> None:
     path = pdf(tmp_path)
     with pytest.raises(OcrError) as caught:
-        provider(tmp_path, what).submit(path)
+        provider(tmp_path, what).read(path)
     assert caught.value.code == code
     shown = "".join(traceback.format_exception(caught.value))
     assert "invented-text" not in shown and str(tmp_path) not in shown
@@ -347,7 +352,7 @@ def test_a_program_that_cannot_start_is_a_provider_error(tmp_path: Path) -> None
     path = pdf(tmp_path)
     ocr = MineruOcrProvider([str(tmp_path / "missing")], tmp_path)
     with pytest.raises(OcrError) as caught:
-        ocr.submit(path)
+        ocr.read(path)
     assert caught.value.code == "provider_error"
     assert list(path.parent.iterdir()) == []
     assert ocr.check() is False
@@ -356,7 +361,7 @@ def test_a_program_that_cannot_start_is_a_provider_error(tmp_path: Path) -> None
 def test_a_reading_over_the_limit_is_killed_with_its_children(tmp_path: Path) -> None:
     path = pdf(tmp_path)
     with pytest.raises(OcrError) as caught:
-        provider(tmp_path, "slow", tmp_path / "pids", limit=3).submit(path)
+        provider(tmp_path, "slow", tmp_path / "pids", limit=3).read(path)
     assert caught.value.code == "provider_timeout"
     pid, child, folder = wait_for(tmp_path / "pids")
     assert ended(pid) and ended(child)
@@ -364,7 +369,7 @@ def test_a_reading_over_the_limit_is_killed_with_its_children(tmp_path: Path) ->
 
 
 def test_an_interrupted_worker_kills_the_reading(tmp_path: Path) -> None:
-    """Whatever ends `submit`, nothing keeps running."""
+    """Whatever ends `read`, nothing keeps running."""
 
     def interrupt(_signal: int, _frame: Any) -> None:
         raise KeyboardInterrupt
@@ -380,7 +385,7 @@ def test_an_interrupted_worker_kills_the_reading(tmp_path: Path) -> None:
     thread.start()
     try:
         with pytest.raises(KeyboardInterrupt):
-            provider(tmp_path, "slow", pids).submit(pdf(tmp_path))
+            provider(tmp_path, "slow", pids).read(pdf(tmp_path))
     finally:
         thread.join()
         signal.signal(signal.SIGUSR1, previous)
@@ -394,7 +399,7 @@ def test_a_killed_worker_leaves_no_process_and_no_file(tmp_path: Path) -> None:
     code = (
         "import sys; from pathlib import Path;"
         "from npa_api.authoring.infrastructure.mineru import MineruOcrProvider as M;"
-        "M(sys.argv[3:], Path(sys.argv[2])).submit(Path(sys.argv[1]))"
+        "M(sys.argv[3:], Path(sys.argv[2])).read(Path(sys.argv[1]))"
     )
     fake = [sys.executable, str(FAKE), "slow", str(pids)]
     process = subprocess.Popen([sys.executable, "-c", code, str(path), str(tmp_path), *fake])
@@ -409,44 +414,32 @@ def test_a_killed_worker_leaves_no_process_and_no_file(tmp_path: Path) -> None:
     assert not path.parent.exists()  # the downloaded exam is gone too
 
 
-# ---- one reading for each job ----
+# ---- one reading for each file ----
 
 
 def runs(tmp_path: Path) -> int:
     return len((tmp_path / "runs").read_text().split())
 
 
-def reader(tmp_path: Path) -> MineruOcrProvider:
-    (tmp_path / "found.json").write_text(json.dumps({"pages": [page(block(spans("1 A")))]}))
+def reader(tmp_path: Path, pages: int = 1) -> MineruOcrProvider:
+    found = [page(block(spans("1 A")), idx=n) for n in range(pages)]
+    (tmp_path / "found.json").write_text(json.dumps({"pages": found}))
     return provider(tmp_path, "result", tmp_path / "found.json")
 
 
-@pytest.mark.parametrize("job_id", ["paddle-job-1", ""])
-def test_a_job_id_from_elsewhere_has_expired(tmp_path: Path, job_id: str) -> None:
+def test_a_file_that_was_just_read_is_not_read_again(tmp_path: Path) -> None:
     ocr = reader(tmp_path)
-    with pytest.raises(OcrJobExpired):
-        ocr.status(job_id)
-    ocr.submit(pdf(tmp_path))
-    with pytest.raises(OcrJobExpired):
-        ocr.status(job_id)
+    first = ocr.read(pdf(tmp_path))
+    assert (ocr.read(pdf(tmp_path)), runs(tmp_path)) == (first, 1)
+    ocr.read(pdf(tmp_path, make_pdf(1, "another file")))
+    ocr.read(pdf(tmp_path))  # only the last file is kept
+    assert runs(tmp_path) == 3
 
 
-def test_only_the_last_reading_is_kept(tmp_path: Path) -> None:
+def test_a_reading_that_lacks_pages_is_done_again(tmp_path: Path) -> None:
     ocr = reader(tmp_path)
-    first = ocr.submit(pdf(tmp_path))
-    second = ocr.submit(pdf(tmp_path, make_pdf(2)))
-    assert ocr.status(second).state == "done"
-    with pytest.raises(OcrJobExpired):
-        ocr.status(first)
-
-
-def test_a_reading_whose_id_was_never_saved_is_not_done_again(tmp_path: Path) -> None:
-    ocr = reader(tmp_path)
-    first = ocr.submit(pdf(tmp_path))
-    assert ocr.submit(pdf(tmp_path)) == first
-    assert runs(tmp_path) == 1
-    ocr.pages(ocr.status(first))
-    assert ocr.submit(pdf(tmp_path)) != first  # its pages were taken and refused: read again
+    for _ in range(2):
+        assert len(ocr.read(pdf(tmp_path, make_pdf(2)))) == 1
     assert runs(tmp_path) == 2
 
 
@@ -511,7 +504,7 @@ def test_the_real_mineru_reads_a_scan_without_a_network(tmp_path: Path) -> None:
     if not real.check():
         pytest.fail("MinerU is not installed: see 'Read scans on this machine' in DEV/README.md")
     path = scan(tmp_path)
-    first, second = ocr.pages(ocr.status(ocr.submit(path)))
+    first, second = ocr.read(path)
     for number in range(1, 9):
         assert any(line.text.startswith(f"{number} ") for line in first.lines), number
     for letter, words in zip("ABCDE", ENDINGS, strict=True):

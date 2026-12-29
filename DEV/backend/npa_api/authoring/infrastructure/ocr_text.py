@@ -1,8 +1,7 @@
-"""What the OCR readers share: their text blocks become lines, their boxes become page fractions."""
+"""What MinerU found: its text blocks become lines, its boxes are checked."""
 
 import re
 from html.parser import HTMLParser
-from typing import cast
 
 from ..domain.regions import BBox, fraction_box
 
@@ -14,15 +13,15 @@ def is_number(value: object) -> bool:
     return isinstance(value, int | float) and not isinstance(value, bool)
 
 
-def parse_bbox(value: object, width: object, height: object) -> BBox | None:
-    """Provider pixels become page fractions. Anything unusable means no box, never a wrong one."""
+def parse_bbox(value: object) -> BBox | None:
+    """Page fractions. Anything unusable means no box, never a wrong one."""
     if not isinstance(value, list) or len(value) != 4:
         return None
-    if not all(is_number(n) for n in (*value, width, height)):
+    if not all(is_number(n) for n in value):
         return None
     try:
         x0, y0, x1, y1 = (float(n) for n in value)
-        return fraction_box(x0, y0, x1, y1, float(cast(float, width)), float(cast(float, height)))
+        return fraction_box(x0, y0, x1, y1, 1, 1)
     except OverflowError:  # JSON integers have no size limit
         return None
 

@@ -2,46 +2,27 @@
 
 from collections.abc import Callable
 from contextlib import AbstractContextManager
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Literal, Protocol
+from typing import Protocol
 from uuid import UUID
 
 from ...shared.domain.identity import Identity
 from ..domain.asset import AssetKind
-from ..domain.ocr import OcrError, OcrPage, Rows
+from ..domain.ocr import OcrPage, Rows
 from ..domain.test import Status
 from .ports import KeyStore, TestStore
 from .structure import StructureBody
 
-OcrState = Literal["pending", "running", "done", "failed"]
-
-
-class OcrJobExpired(OcrError):
-    """The provider no longer knows this job, so it has to be submitted again."""
-
-    def __init__(self) -> None:
-        super().__init__("provider_error")
-
-
-@dataclass(frozen=True)
-class OcrStatus:
-    job_id: str
-    state: OcrState
-    # A signed URL: kept out of repr so it cannot reach a log by accident.
-    result_url: str | None = field(default=None, repr=False)
-
 
 class OcrProvider(Protocol):
-    """Every `submit` costs money."""
-
-    def submit(self, path: Path) -> str: ...
-    def status(self, job_id: str) -> OcrStatus: ...
-    def pages(self, status: OcrStatus) -> list[OcrPage]: ...
+    def read(self, path: Path) -> list[OcrPage]:
+        """The file may be gone from `path` afterwards. Raises `OcrError`."""
+        ...
 
 
-Parser = Callable[[Rows], StructureBody]  # costs money too
+Parser = Callable[[Rows], StructureBody]  # costs money
 
 
 @dataclass(frozen=True)
@@ -52,7 +33,6 @@ class Claim:
     asset_id: UUID
     teacher_id: UUID
     attempts: int
-    provider_job_id: str | None
 
     @property
     def identity(self) -> Identity:
@@ -74,8 +54,6 @@ class ClaimedJob(Protocol):
     owns the job: its lease ran out, or the file was replaced."""
 
     def file(self) -> JobFile | None: ...
-
-    def set_provider_id(self, provider_id: str | None) -> bool: ...
 
     def hold(self) -> bool:
         """No other worker can take the job until the transaction ends. False as above."""
