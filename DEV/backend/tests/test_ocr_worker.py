@@ -15,7 +15,6 @@ from test_exam_keys import fill, structure
 
 from conftest import Harness
 from npa_api import worker
-from npa_api.authoring.application.ocr_ports import OcrJobExpired, OcrStatus
 from npa_api.authoring.domain.ocr import OcrError, OcrLine, OcrPage
 from npa_api.worker import LEASE, run_once
 
@@ -25,13 +24,11 @@ SECRET_TEXT = "invented-ocr-passage"
 class Clock:
     def __init__(self, start: datetime) -> None:
         self.at = start
-        self.sleeps: list[float] = []
 
     def __call__(self) -> datetime:
         return self.at
 
     def sleep(self, seconds: float) -> None:
-        self.sleeps.append(seconds)
         self.at += timedelta(seconds=seconds)
 
 
@@ -40,31 +37,16 @@ def page(number: int, text: str = SECRET_TEXT) -> OcrPage:
 
 
 class FakeProvider:
-    def __init__(self, states: list[Any] | None = None, result: Any = None) -> None:
-        self.submitted: list[bytes] = []
-        self.polled: list[str] = []
-        self.states = states if states is not None else ["done"]
+    def __init__(self, result: list[OcrPage] | None = None) -> None:
+        self.files: list[bytes] = []
         self.result = result if result is not None else [page(1), page(2)]
-        self.submit_error: OcrError | None = None
+        self.error: OcrError | None = None
 
-    def submit(self, path: Path) -> str:
-        if self.submit_error is not None:
-            raise self.submit_error
-        self.submitted.append(path.read_bytes())
-        return f"provider-{len(self.submitted)}"
-
-    def status(self, job_id: str) -> OcrStatus:
-        self.polled.append(job_id)
-        state = self.states.pop(0) if len(self.states) > 1 else self.states[0]
-        if isinstance(state, Exception):
-            raise state
-        return OcrStatus(job_id=job_id, state=state, result_url="https://r.example.test/x")
-
-    def pages(self, status: OcrStatus) -> list[OcrPage]:
-        if isinstance(self.result, Exception):
-            raise self.result
-        pages: list[OcrPage] = self.result
-        return pages
+    def read(self, path: Path) -> list[OcrPage]:
+        if self.error is not None:
+            raise self.error
+        self.files.append(path.read_bytes())
+        return self.result
 
 
 @pytest.fixture(scope="module")
@@ -116,7 +98,7 @@ def texts(h: Harness, asset: UUID) -> list[tuple[int, str]]:
 
 
 def once(h: Harness, provider: Any, clock: Clock) -> bool:
-    return run_once(h.db.app_pool, h.store, provider, clock, sleep=clock.sleep)
+    return run_once(h.db.app_pool, h.store, provider, clock)
 
 
 def approve_student_pdf(h: Harness, tid: str) -> None:
@@ -161,30 +143,16 @@ def test_run_once_is_false_when_idle(h: Harness) -> None:
 
 def test_worker_stores_page_texts_on_success(h: Harness, t: dict[str, Any]) -> None:
     tid, clock = setup_job(h, t)
-    provider = FakeProvider(["pending", "running", "done"], [page(1, "one\x00 here"), page(2, "two")])
+    provider = FakeProvider([page(1, "one\x00 here"), page(2, "two")])
     assert once(h, provider, clock) is True
     job = job_of(h, tid)
-    assert (job["state"], job["error_code"], job["provider_job_id"]) == ("done", None, "provider-1")
+    assert (job["state"], job["error_code"]) == ("done", None)
     assert job["finished_at"] == clock.at
     assert texts(h, job["asset_id"]) == [(1, "one here"), (2, "two")]
-    assert clock.sleeps == [5, 5]
-    assert len(provider.submitted) == 1
+    assert len(provider.files) == 1
 
 
-def test_provider_id_is_committed_before_polling(h: Harness, t: dict[str, Any]) -> None:
-    tid, clock = setup_job(h, t)
-    seen: list[str | None] = []
-
-    class Probe(FakeProvider):
-        def status(self, job_id: str) -> OcrStatus:
-            seen.append(job_of(h, tid)["provider_job_id"])
-            return super().status(job_id)
-
-    once(h, Probe(), clock)
-    assert seen == ["provider-1"]
-
-
-def test_expired_lease_is_reclaimed_without_second_submit(h: Harness, t: dict[str, Any]) -> None:
+def test_expired_lease_is_reclaimed_and_read_again(h: Harness, t: dict[str, Any]) -> None:
     tid, clock = setup_job(h, t)
     job = job_of(h, tid)
     h.owner_rows(
@@ -194,25 +162,9 @@ def test_expired_lease_is_reclaimed_without_second_submit(h: Harness, t: dict[st
     )
     provider = FakeProvider()
     assert once(h, provider, clock) is True
-    assert provider.submitted == []
-    assert provider.polled == ["stored-id"]
+    assert len(provider.files) == 1
     after = job_of(h, tid)
     assert (after["state"], after["attempts"]) == ("done", 2)
-
-
-def test_expired_provider_job_is_resubmitted_in_same_claim(h: Harness, t: dict[str, Any]) -> None:
-    tid, clock = setup_job(h, t)
-    job = job_of(h, tid)
-    h.owner_rows(
-        "update ocr_jobs set state='running', attempts=1, provider_job_id='old', lease_until=%s where id=%s",
-        (clock.at - timedelta(seconds=1), job["id"]),
-    )
-    provider = FakeProvider([OcrJobExpired(), "done"])
-    assert once(h, provider, clock) is True
-    assert len(provider.submitted) == 1
-    assert provider.polled == ["old", "provider-1"]
-    after = job_of(h, tid)
-    assert (after["state"], after["attempts"], after["provider_job_id"]) == ("done", 2, "provider-1")
 
 
 def test_third_expired_lease_fails_without_claim(h: Harness, t: dict[str, Any]) -> None:
@@ -227,13 +179,13 @@ def test_third_expired_lease_fails_without_claim(h: Harness, t: dict[str, Any]) 
     after = job_of(h, tid)
     assert (after["state"], after["error_code"], after["attempts"]) == ("failed", "lease_expired", 3)
     assert after["finished_at"] == clock.at
-    assert provider.polled == []
+    assert provider.files == []
 
 
 def test_retry_waits_60_then_300_then_fails(h: Harness, t: dict[str, Any]) -> None:
     tid, clock = setup_job(h, t)
     provider = FakeProvider()
-    provider.submit_error = OcrError("provider_error")
+    provider.error = OcrError("provider_error")
     assert once(h, provider, clock) is True
     job = job_of(h, tid)
     assert (job["state"], job["attempts"], job["lease_until"]) == (
@@ -271,7 +223,7 @@ def test_third_failure_marks_failed_and_publish_still_works(h: Harness, t: dict[
     fill(h, t, tid)
     clock = Clock(h.now)
     provider = FakeProvider()
-    provider.submit_error = OcrError("provider_error")
+    provider.error = OcrError("provider_error")
     for _ in range(3):
         assert once(h, provider, clock) is True
         clock.at += timedelta(seconds=301)
@@ -283,7 +235,7 @@ def test_third_failure_marks_failed_and_publish_still_works(h: Harness, t: dict[
 def test_quota_429_is_retryable_with_error_code(h: Harness, t: dict[str, Any]) -> None:
     tid, clock = setup_job(h, t)
     provider = FakeProvider()
-    provider.submit_error = OcrError("quota_exceeded")
+    provider.error = OcrError("quota_exceeded")
     once(h, provider, clock)
     job = job_of(h, tid)
     assert (job["state"], job["error_code"], job["lease_until"]) == (
@@ -307,7 +259,7 @@ def test_invalid_result_is_bad_result(h: Harness, t: dict[str, Any], bad: list[O
     tid, clock = setup_job(h, t)
     once(h, FakeProvider(result=bad), clock)
     job = job_of(h, tid)
-    assert (job["state"], job["error_code"], job["provider_job_id"]) == ("queued", "bad_result", None)
+    assert (job["state"], job["error_code"]) == ("queued", "bad_result")
     assert texts(h, job["asset_id"]) == []
 
 
@@ -318,13 +270,6 @@ def test_page_count_mismatch_is_bad_result(h: Harness, t: dict[str, Any], result
     job = job_of(h, tid)
     assert (job["state"], job["error_code"]) == ("queued", "bad_result")
     assert texts(h, job["asset_id"]) == []
-
-
-def test_provider_failed_state_clears_id_for_resubmit(h: Harness, t: dict[str, Any]) -> None:
-    tid, clock = setup_job(h, t)
-    once(h, FakeProvider(["failed"]), clock)
-    job = job_of(h, tid)
-    assert (job["state"], job["error_code"], job["provider_job_id"]) == ("queued", "provider_error", None)
 
 
 def test_storage_failure_is_storage_error(
@@ -340,29 +285,14 @@ def test_storage_failure_is_storage_error(
     assert job_of(h, tid)["error_code"] == "storage_error"
 
 
-def test_polling_stops_within_the_lease(h: Harness, t: dict[str, Any]) -> None:
-    tid, clock = setup_job(h, t)
-    start = clock.at
-    provider = FakeProvider(["running"])
-    once(h, provider, clock)
-    job = job_of(h, tid)
-    assert (job["state"], job["error_code"], job["provider_job_id"]) == (
-        "queued",
-        "provider_timeout",
-        "provider-1",
-    )
-    assert clock.at - start <= LEASE
-    assert set(clock.sleeps) == {5}
-
-
 def test_replaced_pdf_discards_the_result(h: Harness, t: dict[str, Any]) -> None:
     tid, clock = setup_job(h, t)
     old = job_of(h, tid)
 
     class Replacing(FakeProvider):
-        def pages(self, status: OcrStatus) -> list[OcrPage]:
+        def read(self, path: Path) -> list[OcrPage]:
             upload(h, t, tid)
-            return super().pages(status)
+            return super().read(path)
 
     assert once(h, Replacing(), clock) is True
     assert h.owner_rows("select count(*) as n from ocr_jobs")[0]["n"] == 0
@@ -376,9 +306,9 @@ def test_stale_attempt_cannot_write_or_finish(h: Harness, t: dict[str, Any]) -> 
     job = job_of(h, tid)
 
     class Stale(FakeProvider):
-        def pages(self, status: OcrStatus) -> list[OcrPage]:
+        def read(self, path: Path) -> list[OcrPage]:
             h.owner_rows("update ocr_jobs set attempts = attempts + 1 where id = %s", (job["id"],))
-            return super().pages(status)
+            return super().read(path)
 
     once(h, Stale(), clock)
     after = job_of(h, tid)
@@ -391,7 +321,7 @@ def test_logs_hold_only_job_id_and_code(
 ) -> None:
     tid, clock = setup_job(h, t)
     provider = FakeProvider()
-    provider.submit_error = OcrError("provider_error")
+    provider.error = OcrError("provider_error")
     with caplog.at_level(logging.DEBUG, logger="npa.ocr"):
         once(h, provider, clock)
     records = [r for r in caplog.records if r.name == "npa.ocr"]
@@ -439,7 +369,7 @@ def test_stale_worker_after_retry_changes_nothing(h: Harness, t: dict[str, Any],
     old = job_of(h, tid)
 
     class RetriedMeanwhile(FakeProvider):
-        def pages(self, status: OcrStatus) -> list[OcrPage]:
+        def read(self, path: Path) -> list[OcrPage]:
             h.owner_rows("update ocr_jobs set state = 'failed' where id = %s", (old["id"],))
             assert h.call(t["a"], "POST", f"/api/tests/{tid}/ocr").status == 200
             # The new claim reaches the same attempt number the stale worker holds.
@@ -451,7 +381,7 @@ def test_stale_worker_after_retry_changes_nothing(h: Harness, t: dict[str, Any],
             h.owner_rows("update ocr_jobs set provider_job_id = 'new-claim' where state = 'running'")
             if outcome == "failure":
                 raise OcrError("bad_result")
-            return super().pages(status)
+            return super().read(path)
 
     assert once(h, RetriedMeanwhile(), clock) is True
     current = job_of(h, tid)
@@ -491,7 +421,9 @@ def test_detail_exposes_only_state_and_code(h: Harness, t: dict[str, Any]) -> No
     empty = new_test(h, t)
     assert h.call(t["a"], "GET", f"/api/tests/{empty}").json["ocr"] is None
     tid, clock = setup_job(h, t)
-    once(h, FakeProvider(["failed"]), clock)
+    provider = FakeProvider()
+    provider.error = OcrError("provider_error")
+    once(h, provider, clock)
     body = h.call(t["a"], "GET", f"/api/tests/{tid}").json
     assert body["ocr"] == {"state": "queued", "errorCode": "provider_error"}
 
@@ -501,10 +433,10 @@ def test_worker_main_names_missing_setting(
 ) -> None:
     for name in worker.REQUIRED:
         monkeypatch.setenv(name, "configured-value")
-    monkeypatch.delenv("BAIDU_OCR_ACCESS_TOKEN")
+    monkeypatch.delenv("GEMINI_API_KEY")
     with pytest.raises(SystemExit) as caught:
         worker.main()
-    assert "BAIDU_OCR_ACCESS_TOKEN" in str(caught.value)
+    assert "GEMINI_API_KEY" in str(caught.value)
     assert "configured-value" not in str(caught.value) + capsys.readouterr().err
 
 
@@ -515,21 +447,21 @@ def test_worker_loop_processes_a_job_and_sigterm_stops_it_between_jobs(h: Harnes
     approve_student_pdf(h, second)
 
     class Terminated(FakeProvider):
-        def pages(self, status: OcrStatus) -> list[OcrPage]:
+        def read(self, path: Path) -> list[OcrPage]:
             os.kill(os.getpid(), signal.SIGTERM)  # arrives while the first job is in progress
-            return super().pages(status)
+            return super().read(path)
 
     provider = Terminated()
     stop = threading.Event()
     previous = {name: signal.getsignal(name) for name in (signal.SIGTERM, signal.SIGINT)}
     try:
         worker.install_stop_handlers(stop)
-        worker.run_loop(h.db.app_pool, h.store, provider, stop, clock, sleep=clock.sleep)
+        worker.run_loop(h.db.app_pool, h.store, provider, stop, clock)
     finally:
         for name, handler in previous.items():
             signal.signal(name, handler)
     assert stop.is_set()
-    assert len(provider.submitted) == 1
+    assert len(provider.files) == 1
     assert sorted(job_of(h, tid)["state"] for tid in (first, second)) == ["done", "queued"]
 
 
@@ -538,8 +470,8 @@ def test_worker_loop_does_not_claim_once_stopped(h: Harness, t: dict[str, Any]) 
     stop = threading.Event()
     stop.set()
     provider = FakeProvider()
-    worker.run_loop(h.db.app_pool, h.store, provider, stop, clock, sleep=clock.sleep)
-    assert provider.submitted == []
+    worker.run_loop(h.db.app_pool, h.store, provider, stop, clock)
+    assert provider.files == []
     assert job_of(h, tid)["attempts"] == 0
 
 

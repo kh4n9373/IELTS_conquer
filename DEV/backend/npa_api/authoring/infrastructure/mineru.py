@@ -9,14 +9,12 @@ import shutil
 import signal
 import subprocess
 import tempfile
-import uuid
 from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
 import pypdfium2 as pdfium
 
-from ..application.ocr_ports import OcrJobExpired, OcrStatus
 from ..domain.ocr import OcrError, OcrLine, OcrPage
 from .ocr_text import block_lines, parse_bbox, plain_lines
 from .pdf import PDFIUM_LOCK
@@ -45,12 +43,12 @@ def read_block(block: Any, texts: list[str], lines: list[OcrLine]) -> None:
             read_block(child, texts, lines)
         return
     if kind not in PICTURES:
-        box = parse_bbox(block.get("bbox"), 1, 1)
+        box = parse_bbox(block.get("bbox"))
         found = [OcrLine(text, box, None) for text in block_lines(span_text(content))]
         texts += [line.text for line in found]
     else:  # its `content` is a guess at what the picture shows
         found = [
-            OcrLine(text, parse_bbox(line["bbox"], 1, 1), None)
+            OcrLine(text, parse_bbox(line["bbox"]), None)
             for line in block["lines"]
             for text in plain_lines(line["text"])
         ]
@@ -90,14 +88,13 @@ def page_count(path: Path) -> int:
 
 
 class MineruOcrProvider:
-    """`submit` returns only when the file is read. The pages of the last file stay in memory."""
+    """Keeps the pages of the last file in memory: a worker that could not save them reads them from here."""
 
     def __init__(self, command: list[str], home: Path, limit: float = LIMIT_SECONDS) -> None:
         self._command = command
         self._home = home
         self._limit = limit
-        self._job_id = ""
-        self._digest = ""  # of the file, until its pages are taken
+        self._digest = ""  # of the last file
         self._pages: list[OcrPage] = []
 
     def _env(self, folder: str) -> dict[str, str]:
@@ -128,14 +125,15 @@ class MineruOcrProvider:
                 return False
         return done.returncode == 0
 
-    def submit(self, path: Path) -> str:
+    def read(self, path: Path) -> list[OcrPage]:
         """Moves the file at `path` away: if the worker is killed, the process removes the only copy."""
-        if page_count(path) > MAX_SCAN_PAGES:
+        count = page_count(path)
+        if count > MAX_SCAN_PAGES:
             raise OcrError("scan_too_long")
         with path.open("rb") as handle:
             digest = hashlib.file_digest(handle, "sha256").hexdigest()
         if digest == self._digest:
-            return self._job_id  # read before, but the worker could not save the id
+            return self._pages
         folder = Path(tempfile.mkdtemp(dir=path.parent))
         try:
             path.replace(folder / "source.pdf")
@@ -143,8 +141,9 @@ class MineruOcrProvider:
             pages = read_result(folder / "result.json")
         finally:
             shutil.rmtree(folder, ignore_errors=True)
-        self._job_id, self._digest, self._pages = str(uuid.uuid4()), digest, pages
-        return self._job_id
+        if len(pages) == count:  # otherwise the next try reads the file again
+            self._digest, self._pages = digest, pages
+        return pages
 
     def _run(self, folder: Path) -> None:
         try:
@@ -171,12 +170,3 @@ class MineruOcrProvider:
                 process.stdin.close()
         if code != 0:
             raise OcrError("provider_error")
-
-    def status(self, job_id: str) -> OcrStatus:
-        if not self._job_id or job_id != self._job_id:
-            raise OcrJobExpired()
-        return OcrStatus(job_id, "done")
-
-    def pages(self, status: OcrStatus) -> list[OcrPage]:
-        self._digest = ""
-        return self._pages

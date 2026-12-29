@@ -143,7 +143,7 @@ class ScanKey:
     now: Clock
 
     def __call__(self, identity: Identity, test_id: UUID) -> Row:
-        """This click is the recorded permission to send this exact stored file to OCR."""
+        """This click is the recorded permission to read this exact stored file with OCR."""
         with self.begin(identity) as work:
             test = lock_draft(work.tests, test_id)
             asset = key_source(work.assets, test_id)

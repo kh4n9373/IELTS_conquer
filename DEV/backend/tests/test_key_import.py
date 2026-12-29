@@ -1,5 +1,6 @@
 from collections.abc import Iterator
 from datetime import timedelta
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -82,7 +83,7 @@ def scanned_test(h: Harness, t: dict[str, Any]) -> str:
 
 def work(h: Harness, provider: Any) -> None:
     clock = Clock(h.now)
-    assert run_once(h.db.app_pool, h.store, provider, clock, sleep=clock.sleep) is True
+    assert run_once(h.db.app_pool, h.store, provider, clock) is True
 
 
 # ---- parsing ----
@@ -499,7 +500,7 @@ def test_worker_skips_provider_when_test_already_locked(h: Harness, t: dict[str,
     work(h, provider)
     job = jobs(h, tid)[0]
     assert (job["state"], job["error_code"]) == ("failed", "test_locked")
-    assert provider.submitted == []
+    assert provider.files == []
     assert stored(h, tid) == {}
 
 
@@ -508,9 +509,9 @@ def test_worker_writes_nothing_when_test_locks_during_scan(h: Harness, t: dict[s
     post(h, t, tid, "scan")
 
     class Publishes(FakeProvider):
-        def pages(self, status: Any) -> list[OcrPage]:
+        def read(self, path: Path) -> list[OcrPage]:
             h.owner_rows("update tests set status = 'published' where id = %s", (tid,))
-            return super().pages(status)
+            return super().read(path)
 
     work(h, Publishes(result=[scan_page(("1. TRUE", 0.99))]))
     job = jobs(h, tid)[0]
@@ -523,9 +524,9 @@ def test_stale_worker_is_fenced_after_source_replaced(h: Harness, t: dict[str, A
     post(h, t, tid, "scan")
 
     class Replaces(FakeProvider):
-        def pages(self, status: Any) -> list[OcrPage]:
+        def read(self, path: Path) -> list[OcrPage]:
             put_key(h, t, tid, make_pdf(1, text=None))
-            return super().pages(status)
+            return super().read(path)
 
     work(h, Replaces(result=[scan_page(("1. TRUE", 0.99))]))
     assert stored(h, tid) == {}
@@ -536,9 +537,9 @@ def test_lost_lease_writes_no_drafts(h: Harness, t: dict[str, Any]) -> None:
     post(h, t, tid, "scan")
 
     class Loses(FakeProvider):
-        def pages(self, status: Any) -> list[OcrPage]:
+        def read(self, path: Path) -> list[OcrPage]:
             h.owner_rows("update ocr_jobs set attempts = attempts + 1")
-            return super().pages(status)
+            return super().read(path)
 
     work(h, Loses(result=[scan_page(("1. TRUE", 0.99))]))
     assert stored(h, tid) == {}

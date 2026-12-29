@@ -8,8 +8,7 @@ import os
 import signal
 import sys
 import threading
-import time
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
@@ -24,7 +23,6 @@ from .authoring.infrastructure.answer_keys import PostgresAnswerKeys
 from .authoring.infrastructure.gemini import GeminiParser
 from .authoring.infrastructure.mineru import MineruOcrProvider
 from .authoring.infrastructure.ocr_jobs import PostgresClaimedJob, claim_job, settle_job
-from .authoring.infrastructure.paddle import PaddleOcrProvider
 from .authoring.infrastructure.pdf_lines import pdf_lines
 from .authoring.infrastructure.tests import PostgresTests
 from .shared.application.files import FileStore
@@ -43,11 +41,8 @@ from .tutoring.infrastructure import explanations, llm
 log = logging.getLogger("npa.ocr")
 explain_log = logging.getLogger("npa.explain")
 
-REQUIRED = ("DATABASE_URL", *S3_NAMES, "BAIDU_OCR_ACCESS_TOKEN", "GEMINI_API_KEY")
-OCR_ENGINES = ("paddle", "mineru")
+REQUIRED = ("DATABASE_URL", *S3_NAMES, "GEMINI_API_KEY")
 OCR_FOLDER = Path(__file__).resolve().parents[2] / "ocr"  # DEV/ocr
-
-Sleep = Callable[[float], None]
 
 
 def run_once(
@@ -55,7 +50,6 @@ def run_once(
     store: FileStore,
     provider: OcrProvider,
     now: Clock,
-    sleep: Sleep = time.sleep,
     parser: Parser | None = None,
 ) -> bool:
     """Handles at most one OCR job. Returns False when nothing was claimable."""
@@ -68,14 +62,13 @@ def run_once(
             )
 
     started = now()
-    lease_end = started + LEASE
     with pool.connection() as conn:
-        job = claim_job(conn, started, lease_end)
+        job = claim_job(conn, started, started + LEASE)
     if job is None:
         return False
     code: ErrorCode | None = None
     try:
-        RunOcrJob(begin, store, provider, parser, pdf_lines, now, sleep)(job, lease_end)
+        RunOcrJob(begin, store, provider, parser, pdf_lines, now)(job)
     except OcrError as err:
         code = err.code
     except Exception:  # Exception text can hold URLs or OCR content, so it is dropped.
@@ -103,13 +96,12 @@ def run_loop(
     provider: OcrProvider,
     stop: threading.Event,
     now: Clock,
-    sleep: Sleep = time.sleep,
     parser: Parser | None = None,
 ) -> None:
     """Runs jobs until `stop` is set. A job in progress finishes first."""
     while not stop.is_set():
         try:
-            worked = run_once(pool, store, provider, now, sleep, parser)
+            worked = run_once(pool, store, provider, now, parser)
         except Exception as err:
             log.error("OCR worker loop error: %s", type(err).__name__)
             worked = False
@@ -161,12 +153,8 @@ def mineru_provider() -> MineruOcrProvider:
 
 
 def main() -> None:
-    engine = os.environ.get("OCR_ENGINE") or "paddle"
-    if engine not in OCR_ENGINES:
-        sys.exit(f"OCR_ENGINE must be one of: {', '.join(OCR_ENGINES)}")
     values = {name: os.environ.get(name, "") for name in REQUIRED}
-    unused = "BAIDU_OCR_ACCESS_TOKEN" if engine == "mineru" else None
-    missing = [name for name, value in values.items() if not value and name != unused]
+    missing = [name for name, value in values.items() if not value]
     if missing:
         sys.exit(f"Missing required setting: {', '.join(missing)}")
     logging.basicConfig(level=logging.INFO)
@@ -176,15 +164,14 @@ def main() -> None:
     store = create_store()
     if store is None:
         sys.exit("Storage settings are incomplete")
-    mineru = mineru_provider() if engine == "mineru" else None
-    if mineru and not mineru.check():
+    provider = mineru_provider()
+    if not provider.check():
         sys.exit("MinerU or its models are not installed: see 'Read scans on this machine' in DEV/README.md")
 
     pool = open_pool(values["DATABASE_URL"], max_size=4)
     clock = lambda: datetime.now(UTC)  # noqa: E731
     try:
         with httpx.Client(follow_redirects=False) as client:
-            provider = mineru or PaddleOcrProvider(values["BAIDU_OCR_ACCESS_TOKEN"], client)
             model = os.environ.get("GEMINI_MODEL") or DEFAULT_MODEL
             parser = GeminiParser(values["GEMINI_API_KEY"], client, model)
             # Groq goes first. What its reply lacks, Gemini writes.

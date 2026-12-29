@@ -637,7 +637,7 @@ def test_answers_of_a_test_read_by_the_worker_are_reviewed_by_its_teacher(h: Har
         {"sections": [{"title": "Read", "questions": [CHOICE | {"answers": ["B"]}, WORDS]}]}
     )
     clock = Clock(h.now)
-    assert run_once(h.db.app_pool, h.store, FakeProvider(), clock, clock.sleep, lambda _: read)
+    assert run_once(h.db.app_pool, h.store, FakeProvider(), clock, lambda _: read)
     assert get(h, me, tid)["ocr"]["state"] == "done"
     assert [q["number"] for q in get(h, me, tid)["sections"][0]["questions"]] == [1, 2]
     stored = items(h, tid)

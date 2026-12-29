@@ -108,7 +108,7 @@ try:
 
     @app.post("/api/e2e/ocr-fail")
     async def e2e_ocr_fail(request: Request) -> dict[str, Any]:
-        """Stands in for a failed provider call, so no worker and no OCR token are needed."""
+        """Stands in for a failed reading, so no worker and no MinerU are needed."""
         body = await request.json()
         with db.owner_pool.connection() as conn:
             conn.execute(
@@ -131,7 +131,6 @@ try:
 
         body = await request.json()
 
-        from npa_api.authoring.application.ocr_ports import OcrStatus
         from npa_api.authoring.domain.ocr import OcrPage
 
         with db.owner_pool.connection() as conn:
@@ -144,13 +143,7 @@ try:
         class BlankOcr:
             """Stands in for OCR on image-only PDFs: every page reads as empty text."""
 
-            def submit(self, path: Any) -> str:
-                return "e2e-job"
-
-            def status(self, job_id: str) -> OcrStatus:
-                return OcrStatus(job_id=job_id, state="done", result_url="https://e2e.invalid/r")
-
-            def pages(self, status: OcrStatus) -> list[OcrPage]:
+            def read(self, path: Any) -> list[OcrPage]:
                 return [OcrPage(page=n, text="", lines=[]) for n in range(1, count + 1)]
 
         def fixed(rows: Any) -> StructureBody:

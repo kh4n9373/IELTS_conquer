@@ -4,7 +4,7 @@ File đề và đáp án không có lớp chữ được đọc bằng MinerU ng
 
 MinerU có môi trường Python riêng ở `DEV/ocr/` và chạy một tiến trình cho mỗi file. Nạp thẳng vào worker thì nhanh hơn vài giây mỗi file, nhưng kéo torch vào phụ thuộc của API, và một lần hết bộ nhớ sẽ làm chết cả phần viết Lời giải thích.
 
-Trong lúc chuyển đổi, cài đặt `OCR_ENGINE` chọn bộ đọc và mặc định vẫn là PaddleOCR. Issue #243 bỏ PaddleOCR.
+Từ issue #243, MinerU là bộ đọc duy nhất: PaddleOCR và cài đặt `OCR_ENGINE` đã bỏ. Worker không chạy trên máy chưa cài MinerU, kể cả khi chỉ cần viết Lời giải thích.
 
 ## Hệ quả
 

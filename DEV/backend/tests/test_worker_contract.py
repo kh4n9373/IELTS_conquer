@@ -29,7 +29,6 @@ from test_ocr_worker import Clock
 
 from conftest import Harness
 from npa_api import worker
-from npa_api.authoring.application.ocr_ports import OcrJobExpired, OcrStatus
 from npa_api.authoring.application.structure import StructureBody
 from npa_api.authoring.domain.key_import import KeyLine
 from npa_api.authoring.domain.ocr import OcrError, OcrLine, OcrPage
@@ -98,20 +97,18 @@ def scanned(*texts: str) -> list[OcrPage]:
 
 class Outside:
     """`events` holds each step, once when repeated in a row. A step outside the database is noted when it is
-    done, so `submit` means: paid. `during[step]` runs once, while that step is going on."""
+    done, so `ocr` means: read. `during[step]` runs once, while that step is going on."""
 
-    def __init__(self, h: Harness, result: Any = None, states: list[Any] | None = None) -> None:
+    def __init__(self, h: Harness, result: Any = None) -> None:
         self.h = h
         self.clock = Clock(h.now)
         self.result = scanned("one", "two") if result is None else result
-        self.states = list(states or ["done"])  # a copy: polling uses it up
         self.fails: dict[str, Exception] = {}
         self.during: dict[str, Callable[[], object]] = {}
         self.events: list[str] = []
         self.kill_after = 0
         self.connected = False
-        self.submitted = 0
-        self.polled: list[str] = []
+        self.readings = 0
         self.parsed: list[list[tuple[int, str]]] = []
 
     def note(self, step: str) -> None:
@@ -152,29 +149,16 @@ class Outside:
             self.connected = False
         self.note("commit")
 
-    # The file store, the OCR provider, the parser and time.
+    # The file store, the OCR provider and the parser.
 
     def get(self, key: str, path: Path) -> None:
         self.h.store.get(key, path)
         self.slow("download")
 
-    def submit(self, path: Path) -> str:
+    def read(self, path: Path) -> list[OcrPage]:
         assert path.read_bytes().startswith(b"%PDF")
-        self.submitted += 1
-        self.slow("submit")
-        return f"provider-{self.submitted}"
-
-    def status(self, job_id: str) -> OcrStatus:
-        self.polled.append(job_id)
-        self.slow("poll")
-        state = self.states.pop(0) if len(self.states) > 1 else self.states[0]
-        if isinstance(state, Exception):
-            raise state
-        return OcrStatus(job_id, state, SECRET)
-
-    def pages(self, status: OcrStatus) -> list[OcrPage]:
-        assert status.state == "done"
-        self.slow("result")
+        self.readings += 1
+        self.slow("ocr")
         pages: list[OcrPage] = self.result
         return pages
 
@@ -183,13 +167,9 @@ class Outside:
         self.slow("parse")
         return PARSED
 
-    def sleep(self, seconds: float) -> None:
-        self.clock.sleep(seconds)
-        self.slow("sleep")
-
     def once(self, parser: bool = True) -> bool:
         parse = self.parse if parser else None
-        return worker.run_once(self, self, self, self.clock, sleep=self.sleep, parser=parse)
+        return worker.run_once(self, self, self, self.clock, parser=parse)
 
 
 @dataclass(frozen=True)
@@ -258,10 +238,10 @@ class Seed:
 
 def queue(h: Harness, asset_id: UUID, state: str = "queued", attempts: int = 0) -> None:
     h.owner_rows(
-        """insert into ocr_jobs (asset_id, teacher_id, state, attempts, provider_job_id, lease_until)
-           select id, teacher_id, %s, %s, case when %s <> 'queued' then 'someone-else' end,
-             case when %s <> 'queued' then timestamptz '2027-01-01' end from test_assets where id = %s""",
-        (state, attempts, state, state, asset_id),
+        """insert into ocr_jobs (asset_id, teacher_id, state, attempts, lease_until)
+           select id, teacher_id, %s, %s, case when %s <> 'queued' then timestamptz '2027-01-01' end
+           from test_assets where id = %s""",
+        (state, attempts, state, asset_id),
     )
 
 
@@ -333,9 +313,7 @@ CLAIM = ["connect", "app.ocr_claim", "commit"]
 TEACHER = ["connect", "npa_teacher"]
 READ = [*TEACHER, "read test_assets", "commit"]
 SAVED_TEXT = [*TEACHER, "read page_texts", "commit"]
-SET_ID = [*TEACHER, "update ocr_jobs", "commit"]
-SUBMIT = ["download", "submit", *SET_ID]
-WAIT = ["poll", "sleep", "poll", "result"]
+SCAN = ["download", "ocr"]
 SAVE_TEXT = [*TEACHER, "lock ocr_jobs", "delete page_texts", "insert page_texts", "commit"]
 STORE_TEXT = [
     *[*TEACHER, "lock tests", "update ocr_jobs", "delete page_texts", "insert page_texts"],
@@ -350,17 +328,17 @@ STORE_KEY = [
 SETTLE = ["connect", "app.ocr_finish", "commit"]
 
 STEPS = {
-    "scan": [*CLAIM, *READ, *SAVED_TEXT, *SUBMIT, *WAIT, *SAVE_TEXT, "parse", *STORE],
+    "scan": [*CLAIM, *READ, *SAVED_TEXT, *SCAN, *SAVE_TEXT, "parse", *STORE],
     "text layer": [*CLAIM, *READ, *SAVED_TEXT, "download", *SAVE_TEXT, "parse", *STORE],
-    "key": [*CLAIM, *READ, *SUBMIT, *WAIT, *STORE_KEY],
-    "without a parser": [*CLAIM, *READ, *SUBMIT, *WAIT, *STORE_TEXT, "commit"],
+    "key": [*CLAIM, *READ, *SCAN, *STORE_KEY],
+    "without a parser": [*CLAIM, *READ, *SCAN, *STORE_TEXT, "commit"],
 }
 
 
 @pytest.mark.parametrize("kind", KINDS)
 def test_steps_of_a_job(h: Harness, cookie: str, kind: str) -> None:
-    """Also: one connection at a time, and none during a download, a call or a sleep (see `Outside`)."""
-    s, out = seed(h, cookie, kind), outside(h, kind, states=["running", "done"])
+    """Also: one connection at a time, and none during a download, a reading or a call (see `Outside`)."""
+    s, out = seed(h, cookie, kind), outside(h, kind)
     assert out.once(s.parser) is True
     assert out.events == STEPS[kind]
     assert (s.job["state"], s.job["error_code"], s.job["lease_until"]) == ("done", None, None)
@@ -379,23 +357,14 @@ def test_steps_of_a_try_that_fails_and_of_the_next_one(h: Harness, cookie: str) 
     s, out = seed(h, cookie, "scan"), Outside(h)
     out.fails["parse"] = OcrError("parse_failed")
     assert out.once()
-    paid = [*SUBMIT, "poll", "result"]
-    assert out.events == [*CLAIM, *READ, *SAVED_TEXT, *paid, *SAVE_TEXT, "parse", *SETTLE]
+    assert out.events == [*CLAIM, *READ, *SAVED_TEXT, *SCAN, *SAVE_TEXT, "parse", *SETTLE]
     assert (s.texts, s.questions) == ([(1, "one"), (2, "two")], [])
     out.fails.clear()
     out.events.clear()
     out.clock.at += timedelta(seconds=60)
     assert out.once()
-    assert out.events == [*CLAIM, *READ, *SAVED_TEXT, *SAVE_TEXT, "parse", *STORE]  # not paid again
+    assert out.events == [*CLAIM, *READ, *SAVED_TEXT, *SAVE_TEXT, "parse", *STORE]  # not read again
     assert (s.job["state"], s.questions) == ("done", [1, 2])
-
-
-def test_steps_when_the_provider_forgot_the_job(h: Harness, cookie: str) -> None:
-    s, out = seed(h, cookie, "without a parser"), Outside(h, states=[OcrJobExpired(), "done"])
-    assert out.once(s.parser)
-    again = [*SUBMIT, "poll", *SET_ID, *SUBMIT, "poll", "result"]
-    assert out.events == [*CLAIM, *READ, *again, *STORE_TEXT, "commit"]
-    assert out.polled == ["provider-1", "provider-2"]
 
 
 # ---- a worker that dies ----
@@ -409,12 +378,13 @@ def unsaved(step: str, steps: list[str]) -> set[int]:
 
 @pytest.mark.parametrize("kind", KINDS)
 def test_a_worker_that_dies_after_any_step(h: Harness, cookie: str, kind: str) -> None:
-    """The next worker finishes the job, and pays again only where the last reply was not saved yet."""
+    """The next worker finishes the job. It reads the file again only when the text was not saved yet, and
+    pays for the questions again only when those were not."""
     steps = STEPS[kind]
-    submits_again: set[int] = set()
+    reads_again: set[int] = set()
     parses_again: set[int] = set()
     for count in range(1, len(steps) + 1):
-        s, out = seed(h, cookie, kind), outside(h, kind, states=["running", "done"])
+        s, out = seed(h, cookie, kind), outside(h, kind)
         out.kill_after = count
         with pytest.raises(Killed):
             out.once(s.parser)
@@ -428,18 +398,18 @@ def test_a_worker_that_dies_after_any_step(h: Harness, cookie: str, kind: str) -
         assert s.questions == ([] if kind == "without a parser" else [1, 2])
         assert s.answers == ({1: ["TRUE"], 2: ["FALSE"]} if kind == "key" else {})
         assert len(s.texts) == (0 if kind == "key" else 2)
-        assert out.submitted <= 2 and len(out.parsed) <= 2
-        if out.submitted == 2:
-            submits_again.add(count)
+        assert out.readings <= 2 and len(out.parsed) <= 2
+        if out.readings == 2:
+            reads_again.add(count)
         if len(out.parsed) == 2:
             parses_again.add(count)
-    assert submits_again == (set() if kind == "text layer" else unsaved("submit", steps))
+    assert reads_again == (set() if kind == "text layer" else unsaved("ocr", steps))
     assert parses_again == (unsaved("parse", steps) if "parse" in steps else set())
 
 
 def test_a_worker_that_dies_after_a_failure_leaves_the_job_to_the_next(h: Harness, cookie: str) -> None:
     s, out = seed(h, cookie, "scan"), Outside(h)
-    out.fails["result"] = OcrError("provider_error")
+    out.fails["ocr"] = OcrError("provider_error")
 
     def die() -> None:
         raise Killed
@@ -451,7 +421,7 @@ def test_a_worker_that_dies_after_a_failure_leaves_the_job_to_the_next(h: Harnes
     out.fails.clear()
     out.clock.at += timedelta(minutes=15, seconds=1)
     assert out.once()
-    assert (s.job["state"], out.submitted) == ("done", 1)
+    assert (s.job["state"], out.readings) == ("done", 2)
 
 
 def test_an_error_while_settling_leaves_run_once(h: Harness, cookie: str) -> None:
@@ -470,7 +440,7 @@ def test_an_error_while_settling_leaves_run_once(h: Harness, cookie: str) -> Non
 # ---- two workers ----
 
 
-def test_two_workers_at_once_pay_once(h: Harness, cookie: str) -> None:
+def test_two_workers_at_once_read_and_pay_once(h: Harness, cookie: str) -> None:
     s = seed(h, cookie, "scan")
     workers = [Outside(h), Outside(h)]
     ready = threading.Barrier(2)
@@ -486,7 +456,7 @@ def test_two_workers_at_once_pay_once(h: Harness, cookie: str) -> None:
     for thread in threads:
         thread.join(30)
     assert sorted(took) == [False, True]
-    assert sum(out.submitted for out in workers) == 1
+    assert sum(out.readings for out in workers) == 1
     assert sum(len(out.parsed) for out in workers) == 1
     assert (s.job["state"], s.job["attempts"], s.questions) == ("done", 1, [1, 2])
 
@@ -494,7 +464,7 @@ def test_two_workers_at_once_pay_once(h: Harness, cookie: str) -> None:
 def newer_claim(s: Seed) -> None:
     """The lease ran out and another worker has the job."""
     s.h.owner_rows(
-        "update ocr_jobs set attempts = attempts + 1, provider_job_id = 'newer' where asset_id = %s",
+        "update ocr_jobs set attempts = attempts + 1 where asset_id = %s",
         (s.asset_id,),
     )
     s.h.owner_rows("delete from page_texts where asset_id = %s", (s.asset_id,))
@@ -529,19 +499,17 @@ def deleted_test(s: Seed) -> None:
         ("scan", "read test_assets", {}, "archived"),  # would mark the job `test_locked`
         ("key", "read test_assets", {}, "published"),
         ("scan", "download", {"fails": OcrError("storage_error")}, None),  # would settle the job
-        ("scan", "submit", {}, None),  # would save its provider id
-        ("scan", "poll", {"states": [OcrJobExpired(), "done"]}, None),  # would forget the provider id
-        ("scan", "poll", {"states": ["failed"]}, None),
-        ("scan", "result", {"result": scanned("one")}, None),
-        ("scan", "result", {}, None),  # would save the page text
+        ("scan", "ocr", {"fails": OcrError("provider_error")}, None),
+        ("scan", "ocr", {"result": scanned("one")}, None),
+        ("scan", "ocr", {}, None),  # would save the page text
         ("text layer", "download", {}, None),
         ("scan", "parse", {}, None),  # would store the questions
-        ("without a parser", "result", {}, None),
-        ("key", "result", {}, None),  # would store the answers
-        ("key", "result", {}, "published"),
+        ("without a parser", "ocr", {}, None),
+        ("key", "ocr", {}, None),  # would store the answers
+        ("key", "ocr", {}, "published"),
     ],
 )
-def test_a_worker_that_lost_the_job_writes_and_pays_nothing(
+def test_a_worker_that_lost_the_job_writes_reads_and_pays_nothing(
     h: Harness,
     cookie: str,
     kind: str,
@@ -560,19 +528,11 @@ def test_a_worker_that_lost_the_job_writes_and_pays_nothing(
         change(s)
         if status and change is not deleted_test:
             s.become(status)
-        left.extend([s.rows(), out.submitted, len(out.parsed)])
+        left.extend([s.rows(), out.readings, len(out.parsed)])
 
     out.during[during] = lose
     assert out.once(s.parser) is True
-    assert [s.rows(), out.submitted, len(out.parsed)] == left
-
-
-def test_a_worker_that_lost_the_job_while_sending_it_again_stops(h: Harness, cookie: str) -> None:
-    s, out = seed(h, cookie, "scan"), Outside(h, states=[OcrJobExpired(), "done"])
-    out.during["poll"] = lambda: out.during.update(submit=lambda: newer_claim(s))
-    assert out.once()
-    assert (s.job["state"], s.job["attempts"], s.job["provider_job_id"]) == ("running", 2, "newer")
-    assert (out.submitted, out.polled, s.texts) == (2, ["provider-1"], [(1, "newer")])
+    assert [s.rows(), out.readings, len(out.parsed)] == left
 
 
 # ---- tests that leave draft ----
@@ -581,7 +541,7 @@ def test_a_worker_that_lost_the_job_while_sending_it_again_stops(h: Harness, coo
 @pytest.mark.parametrize(
     ("kind", "status"), [("scan", "archived"), ("key", "published"), ("key", "archived")]
 )
-def test_a_locked_test_fails_for_good_before_anything_is_paid(
+def test_a_locked_test_fails_for_good_before_the_file_is_read(
     h: Harness, cookie: str, caplog: pytest.LogCaptureFixture, kind: str, status: str
 ) -> None:
     s, out = seed(h, cookie, kind), outside(h, kind)
@@ -599,7 +559,7 @@ def test_a_locked_test_fails_for_good_before_anything_is_paid(
 @pytest.mark.parametrize("status", ["published", "archived"])
 def test_a_key_scan_of_a_test_locked_meanwhile_fails_for_good(h: Harness, cookie: str, status: str) -> None:
     s, out = seed(h, cookie, "key"), outside(h, "key")
-    out.during["result"] = lambda: s.become(status)
+    out.during["ocr"] = lambda: s.become(status)
     assert out.once()
     assert out.events[-5:] == [*TEACHER, "lock tests", "update ocr_jobs", "commit"]
     assert s.settled == ("failed", 1, "test_locked", None, True)
@@ -607,15 +567,15 @@ def test_a_key_scan_of_a_test_locked_meanwhile_fails_for_good(h: Harness, cookie
     assert s.answers == {}
     out.clock.at += timedelta(days=1)
     assert out.once() is False
-    assert out.submitted == 1
+    assert out.readings == 1
 
 
 @pytest.mark.parametrize(
     ("during", "status"),
     [
         ("read test_assets", "published"),
-        ("result", "published"),
-        ("result", "archived"),
+        ("ocr", "published"),
+        ("ocr", "archived"),
         ("parse", "published"),
         ("parse", "archived"),
     ],
@@ -642,18 +602,15 @@ def test_questions_the_teacher_wrote_meanwhile_stay(h: Harness, cookie: str) -> 
 
 
 @pytest.mark.parametrize(
-    ("step", "error", "code", "provider_id"),
+    ("step", "error", "code"),
     [
-        ("download", RuntimeError(SECRET), "storage_error", None),
-        ("submit", OcrError("auth_failed"), "auth_failed", None),
-        ("submit", RuntimeError(SECRET), "provider_error", None),
-        ("poll", OcrError("provider_timeout"), "provider_timeout", "provider-1"),
-        ("sleep", RuntimeError(SECRET), "provider_error", "provider-1"),
-        ("result", OcrError("provider_timeout"), "provider_timeout", "provider-1"),
-        ("result", RuntimeError(SECRET), "provider_error", "provider-1"),
-        ("result", OcrError("bad_result"), "bad_result", None),  # the paid result is no use
-        ("parse", OcrError("parse_failed"), "parse_failed", "provider-1"),
-        ("parse", RuntimeError(SECRET), "provider_error", "provider-1"),
+        ("download", RuntimeError(SECRET), "storage_error"),
+        ("ocr", OcrError("provider_timeout"), "provider_timeout"),
+        ("ocr", RuntimeError(SECRET), "provider_error"),
+        ("ocr", OcrError("bad_result"), "bad_result"),
+        ("parse", OcrError("auth_failed"), "auth_failed"),
+        ("parse", OcrError("parse_failed"), "parse_failed"),
+        ("parse", RuntimeError(SECRET), "provider_error"),
     ],
 )
 def test_a_failed_step_is_retried_and_logged_by_code_only(
@@ -663,26 +620,24 @@ def test_a_failed_step_is_retried_and_logged_by_code_only(
     step: str,
     error: Exception,
     code: str,
-    provider_id: str | None,
 ) -> None:
-    s, out = seed(h, cookie, "scan"), Outside(h, states=["running", "done"])
+    s, out = seed(h, cookie, "scan"), Outside(h)
     out.fails[step] = error
     with caplog.at_level(logging.DEBUG):
         assert out.once()
-    assert s.settled == ("queued", 1, code, 60 + sum(out.clock.sleeps), False)
-    assert s.job["provider_job_id"] == provider_id
+    assert s.settled == ("queued", 1, code, 60, False)
     assert (len(s.texts), s.questions) == (2 if step == "parse" else 0, [])
     ours = [r for r in caplog.records if r.name.startswith("npa")]
     assert [(r.name, r.levelname, r.getMessage(), r.exc_info) for r in ours] == [
         ("npa.ocr", "WARNING", f"OCR job {s.job['id']}: {code}", None)
     ]
     assert "sig-value" not in caplog.text and "invented-text" not in caplog.text
-    submitted = out.submitted
+    readings = out.readings
     out.fails.clear()
     out.clock.at += timedelta(seconds=60)
     assert out.once()
     assert (s.job["state"], s.job["error_code"], s.questions) == ("done", None, [1, 2])
-    assert out.submitted == submitted + (provider_id is None)
+    assert out.readings == readings + (step != "parse")
 
 
 @pytest.mark.parametrize(
@@ -696,36 +651,19 @@ def test_a_failed_step_is_retried_and_logged_by_code_only(
     ],
 )
 def test_a_result_is_stored_whole_or_not_at_all(
-    h: Harness, cookie: str, kind: str, table: str, event: str, texts: int
+    h: Harness, cookie: str, tmp_path: Path, kind: str, table: str, event: str, texts: int
 ) -> None:
-    """Also: the job is not `done` then, and the next try does not pay for the OCR again."""
-    s, out = seed(h, cookie, kind), outside(h, kind)
+    """Also: the job is not `done` then, and the next try of the same worker does not read the file again."""
+    s, out = seed(h, cookie, kind), Outside(h)
+    provider = mineru(tmp_path, "result", *(["1. TRUE\n2. FALSE"] if kind == "key" else []))
     asked = s.questions
     with broken(h, table, event):
-        assert out.once(s.parser)
+        assert read_once(h, provider, out, s.parser)
     assert s.settled == ("queued", 1, "provider_error", 60, False)
-    assert s.job["provider_job_id"] == "provider-1"
     assert (len(s.texts), s.questions, s.rows()[5]) == (texts, asked, [])
     out.clock.at += timedelta(seconds=60)
-    assert out.once(s.parser)
-    assert (s.job["state"], out.submitted) == ("done", 1)
-
-
-def test_a_provider_that_forgets_the_job_twice_ends_the_try(h: Harness, cookie: str) -> None:
-    s, out = seed(h, cookie, "scan"), Outside(h, states=[OcrJobExpired()])
-    assert out.once()
-    assert s.settled == ("queued", 1, "provider_error", 60, False)
-    assert (s.job["provider_job_id"], out.submitted) == ("provider-2", 2)
-
-
-def test_a_provider_that_failed_the_job_gets_it_again_next_time(h: Harness, cookie: str) -> None:
-    s, out = seed(h, cookie, "scan"), Outside(h, states=["failed", "done"])
-    assert out.once()
-    assert s.settled == ("queued", 1, "provider_error", 60, False)
-    assert s.job["provider_job_id"] is None
-    out.clock.at += timedelta(seconds=60)
-    assert out.once()
-    assert (s.job["state"], out.submitted) == ("done", 2)
+    assert read_once(h, provider, out, s.parser)
+    assert (s.job["state"], readings(tmp_path)) == ("done", 1)
 
 
 # ---- retry and time ----
@@ -747,8 +685,8 @@ def test_ocr_retry_times(
 ) -> None:
     s, out = seed(h, cookie, "scan"), Outside(h)
     h.owner_rows("update ocr_jobs set attempts = %s where asset_id = %s", (attempt - 1, s.asset_id))
-    out.fails["submit"] = OcrError(code)
-    out.during["submit"] = lambda: out.clock.sleep(100)  # counted from the failure, not from the claim
+    out.fails["ocr"] = OcrError(code)
+    out.during["ocr"] = lambda: out.clock.sleep(100)  # counted from the failure, not from the claim
     assert out.once()
     assert s.settled == (state, attempt, code, wait and wait + 100, state == "failed")
     assert s.job["finished_at"] == (out.clock.at if state == "failed" else None)
@@ -784,38 +722,6 @@ def test_explanation_retry_times(
     assert ours == [("npa.explain", f"explain job {job['id']}: {code}")]
 
 
-@pytest.mark.parametrize(
-    ("submitting", "asleep", "polls"),
-    [
-        (0, 5, 169),
-        (800, 5, 9),  # a slow start leaves less time to wait
-        (840, 5, 1),
-        (0, 0, 169),  # a clock that stands still ends it too
-    ],
-)
-def test_waiting_ends_a_minute_before_the_lease(
-    h: Harness, cookie: str, submitting: int, asleep: int, polls: int
-) -> None:
-    s, out = seed(h, cookie, "scan"), Outside(h, states=["running"])
-    out.during["submit"] = lambda: out.clock.sleep(submitting)
-    waits: list[float] = []
-
-    def sleep(seconds: float) -> None:
-        waits.append(seconds)
-        out.clock.at += timedelta(seconds=asleep)
-
-    worker.run_once(out, out, out, out.clock, sleep, out.parse)
-    assert len(out.polled) == polls
-    assert set(waits) <= {5}
-    assert out.clock.at - h.now <= timedelta(minutes=14)
-    assert (s.job["state"], s.job["error_code"]) == ("queued", "provider_timeout")
-    assert s.job["provider_job_id"] == "provider-1"
-    out.states = ["done"]
-    out.clock.at += timedelta(seconds=60)
-    assert out.once()
-    assert (s.job["state"], out.submitted) == ("done", 1)
-
-
 @pytest.mark.parametrize("kind", KINDS)
 def test_the_lease_and_the_end_time(h: Harness, cookie: str, kind: str) -> None:
     s, out = seed(h, cookie, kind), outside(h, kind)
@@ -840,18 +746,18 @@ def test_saved_text_is_used_only_when_no_page_is_missing(h: Harness, cookie: str
     s, out = seed(h, cookie, "scan"), Outside(h)
     s.add_text((2, "kept two"))
     assert out.once()
-    assert (out.submitted, out.parsed) == (1, [[(1, "one"), (2, "two")]])
+    assert (out.readings, out.parsed) == (1, [[(1, "one"), (2, "two")]])
     s, out = seed(h, cookie, "scan"), Outside(h)
     s.add_text((2, "kept two"), (1, "kept one"))
     assert out.once()
-    assert (out.submitted, out.parsed) == (0, [[(1, "kept one"), (2, "kept two")]])
+    assert (out.readings, out.parsed) == (0, [[(1, "kept one"), (2, "kept two")]])
 
 
 def test_a_file_without_a_page_count_is_never_a_finished_scan(h: Harness, cookie: str) -> None:
     s, out = seed(h, cookie, "scan"), Outside(h, scanned("one"))
     h.owner_rows("update test_assets set page_count = null where id = %s", (s.asset_id,))
     assert out.once()
-    assert (s.settled[:3], out.submitted, out.parsed) == (("queued", 1, "bad_result"), 1, [])
+    assert (s.settled[:3], out.readings, out.parsed) == (("queued", 1, "bad_result"), 1, [])
 
 
 def test_the_parser_gets_the_pages_in_the_order_of_the_provider(h: Harness, cookie: str) -> None:
@@ -869,7 +775,7 @@ def test_text_layer_pages_are_counted_by_the_stored_page_count(h: Harness, cooki
     assert out.once()
     zorbs = "Zorbs live in caves"
     assert out.parsed == [[(1, zorbs), (2, zorbs), (3, "")][:pages]]
-    assert out.submitted == 0
+    assert out.readings == 0
 
 
 def test_text_layer_lines_are_joined_and_cleaned(
@@ -891,7 +797,7 @@ def test_a_text_layer_that_cannot_be_read_is_never_sent_to_ocr(h: Harness, cooki
     out.clock.at += timedelta(seconds=60)
     assert out.once()
     assert s.settled == ("queued", 2, "storage_error", 360, False)
-    assert (out.submitted, out.parsed) == (0, [])
+    assert (out.readings, out.parsed) == (0, [])
 
 
 @pytest.mark.parametrize(("kind", "parser"), [("key", True), ("text layer", False)])
@@ -901,7 +807,7 @@ def test_only_a_student_file_with_a_parser_is_read_here(
     s, out = seed(h, cookie, kind), outside(h, kind)
     h.owner_rows("update test_assets set has_text_layer = true where id = %s", (s.asset_id,))
     assert out.once(parser)
-    assert (s.job["state"], out.submitted, out.parsed) == ("done", 1, [])
+    assert (s.job["state"], out.readings, out.parsed) == ("done", 1, [])
 
 
 # ---- answers from a key file ----
@@ -924,7 +830,7 @@ def test_a_key_line_that_cannot_be_stored_is_a_bad_result(h: Harness, cookie: st
     s, out = seed(h, cookie, "key"), Outside(h, [page])
     assert out.once()
     assert s.settled == ("queued", 1, "bad_result", 60, False)
-    assert (s.job["provider_job_id"], s.answers) == (None, {})
+    assert s.answers == {}
 
 
 @pytest.mark.parametrize(
@@ -950,21 +856,21 @@ def test_a_key_scan_without_answers_fails_for_good(
     assert s.answers == answers
     out.clock.at += timedelta(days=1)
     assert out.once() is False
-    assert out.submitted == 1
+    assert out.readings == 1
 
 
 # ---- the process ----
 
 
 def test_the_command_starts_the_worker(monkeypatch: pytest.MonkeyPatch) -> None:
-    for name in ("OCR_ENGINE", *worker.REQUIRED):
+    for name in worker.REQUIRED:
         monkeypatch.setenv(name, "")
     [script] = entry_points(group="console_scripts", name="npa-worker")
     with pytest.raises(SystemExit) as caught:
         script.load()()
     assert caught.value.code == (
         "Missing required setting: DATABASE_URL, S3_ENDPOINT, S3_PUBLIC_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY,"
-        " S3_SECRET_KEY, BAIDU_OCR_ACCESS_TOKEN, GEMINI_API_KEY"
+        " S3_SECRET_KEY, GEMINI_API_KEY"
     )
 
 
@@ -985,23 +891,17 @@ def test_both_stop_signals_stop_the_loop(number: signal.Signals) -> None:
     assert stop.wait(5)
 
 
-def paddle_result(*pages: str) -> bytes:
-    found = [{"prunedResult": {"parsing_res_list": [{"block_content": text}]}} for text in pages]
-    return json.dumps({"result": {"layoutParsingResults": found}}).encode()
-
-
 @pytest.fixture
 def network(
     h: Harness, monkeypatch: pytest.MonkeyPatch, signals_restored: None
 ) -> Iterator[list[httpx.Request]]:
-    """The settings `main` needs, the throwaway database and a fake network. Gives the requests sent.
+    """The settings `main` needs, the throwaway database, a fake reader and a fake network. Gives the requests
+    sent. The reader is stopped by a signal while it reads.
 
     A worker that nothing stops is stopped after 45 seconds, so a broken one fails its test, not hangs."""
     monkeypatch.setenv("DATABASE_URL", url_for(h.db.name, "npa_app"))
     for name in ("S3_ENDPOINT", "S3_PUBLIC_ENDPOINT", "S3_BUCKET", "S3_ACCESS_KEY", "S3_SECRET_KEY"):
         monkeypatch.setenv(name, "http://store.test")
-    monkeypatch.delenv("OCR_ENGINE", raising=False)
-    monkeypatch.setenv("BAIDU_OCR_ACCESS_TOKEN", "paddle-token")
     monkeypatch.setenv("GEMINI_API_KEY", "gemini-key")
     monkeypatch.setenv("GEMINI_MODEL", "gemini-test")
     monkeypatch.setenv("GROQ_API_KEY", "groq-key")
@@ -1009,22 +909,24 @@ def network(
     sent: list[httpx.Request] = []
     explained = threading.Event()
 
+    class Reader:
+        def check(self) -> bool:
+            return True
+
+        def read(self, path: Path) -> list[OcrPage]:
+            assert explained.wait(20)
+            os.kill(os.getpid(), signal.SIGTERM)
+            return scanned("invented-text one", "two")
+
+    monkeypatch.setattr(worker, "mineru_provider", Reader)
+
     def answer(request: httpx.Request) -> httpx.Response:
         request.read()
         sent.append(request)
-        match request.url.host, request.method:
-            case "paddleocr.aistudio-app.com", "POST":
-                return httpx.Response(200, json={"code": 0, "data": {"jobId": "job-1"}})
-            case "paddleocr.aistudio-app.com", "GET":
-                url = {"jsonUrl": "https://result.example.test/x?signature=sig-value"}
-                return httpx.Response(200, json={"code": 0, "data": {"state": "done", "resultUrl": url}})
-            case "result.example.test", _:
-                assert explained.wait(20)
-                os.kill(os.getpid(), signal.SIGTERM)  # while the OCR job is in progress
-                return httpx.Response(200, content=iter([paddle_result("invented-text one", "two")]))
-            case "api.groq.com", _:
+        match request.url.host:
+            case "api.groq.com":
                 return httpx.Response(500)
-            case "generativelanguage.googleapis.com", _:
+            case "generativelanguage.googleapis.com":
                 reply: Json = PARSED.model_dump()
                 if b"sections" not in request.content:
                     reply = {"items": [{"number": 1, "correct": "why", "options": []}]}
@@ -1083,12 +985,9 @@ def test_the_worker_does_both_jobs_and_stops_after_the_ones_in_progress(
     assert explained == [{"state": "done", "attempts": 1}]
     assert [(p.max_size, p.closed) for p in pools] == [(4, True)]
     model = "https://generativelanguage.googleapis.com/v1beta/models/gemini-test:generateContent"
-    submit = "https://paddleocr.aistudio-app.com/api/v2/ocr/jobs"
     headers = {str(r.url): r.headers for r in network}
     assert headers[model]["x-goog-api-key"] == "gemini-key"
-    assert headers[submit]["authorization"] == "Bearer paddle-token"
-    assert "authorization" not in headers["https://result.example.test/x?signature=sig-value"]
-    assert len(network) == 6  # submit, poll, result and questions; Groq, then Gemini, for the explanation
+    assert len(network) == 3  # the questions; Groq, then Gemini, for the explanation
     logged = [(r.name, r.getMessage()) for r in caplog.records]
     assert logged == [("npa.explain", "llm provider groq failed: provider_error")]
 
@@ -1131,26 +1030,6 @@ def test_incomplete_storage_settings_stop_the_worker(
 # ---- reading on this machine ----
 
 
-def test_an_unknown_ocr_engine_stops_the_worker(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("OCR_ENGINE", "MinerU")
-    with pytest.raises(SystemExit) as caught:
-        worker.main()
-    assert caught.value.code == "OCR_ENGINE must be one of: paddle, mineru"
-
-
-@pytest.mark.parametrize(("engine", "needed"), [("paddle", True), ("mineru", False)])
-def test_only_paddle_needs_the_baidu_token(
-    monkeypatch: pytest.MonkeyPatch, engine: str, needed: bool
-) -> None:
-    for name in worker.REQUIRED:
-        monkeypatch.setenv(name, "")
-    monkeypatch.setenv("OCR_ENGINE", engine)
-    with pytest.raises(SystemExit) as caught:
-        worker.main()
-    assert ("BAIDU_OCR_ACCESS_TOKEN" in str(caught.value.code)) is needed
-    assert "GEMINI_API_KEY" in str(caught.value.code)
-
-
 FAKE = Path(__file__).parent / "fake_ocr.py"
 
 
@@ -1169,8 +1048,8 @@ def readings(tmp_path: Path) -> int:
     return len(runs.read_text().split()) if runs.exists() else 0
 
 
-def read_once(h: Harness, provider: MineruOcrProvider, out: Outside) -> bool:
-    return worker.run_once(out, out, provider, out.clock, sleep=out.sleep, parser=out.parse)
+def read_once(h: Harness, provider: MineruOcrProvider, out: Outside, parser: bool = True) -> bool:
+    return worker.run_once(out, out, provider, out.clock, parser=out.parse if parser else None)
 
 
 def test_the_folder_of_the_reader_is_beside_the_backend() -> None:
@@ -1186,7 +1065,6 @@ def test_a_worker_without_mineru_stops_before_it_takes_a_job(
     tmp_path: Path,
 ) -> None:
     s = seed(h, cookie, "scan")
-    monkeypatch.setenv("OCR_ENGINE", "mineru")
     monkeypatch.setattr(worker, "mineru_provider", lambda: mineru(tmp_path, "broken"))
     with pytest.raises(SystemExit) as caught:
         worker.main()
@@ -1194,6 +1072,7 @@ def test_a_worker_without_mineru_stops_before_it_takes_a_job(
     assert (s.job["state"], s.job["attempts"], network) == ("queued", 0, [])
 
 
+@pytest.mark.parametrize("left_in_env", [{}, {"OCR_ENGINE": "paddle", "BAIDU_OCR_ACCESS_TOKEN": "x"}])
 def test_mineru_reads_the_file_and_the_worker_stops_after_it(
     h: Harness,
     cookie: str,
@@ -1201,12 +1080,16 @@ def test_mineru_reads_the_file_and_the_worker_stops_after_it(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     caplog: pytest.LogCaptureFixture,
+    left_in_env: dict[str, str],
 ) -> None:
-    """A stop while the file is read lets this job finish and starts no other."""
+    """A stop while the file is read lets this job finish and starts no other. Settings of the reader that was
+    removed (#243) change nothing."""
     h.owner_rows("delete from explain_jobs")
     first, second = seed(h, cookie, "scan"), seed(h, cookie, "scan")
-    monkeypatch.setenv("OCR_ENGINE", "mineru")
-    monkeypatch.delenv("BAIDU_OCR_ACCESS_TOKEN")
+    for name in ("OCR_ENGINE", "BAIDU_OCR_ACCESS_TOKEN"):
+        monkeypatch.delenv(name, raising=False)
+    for name, value in left_in_env.items():
+        monkeypatch.setenv(name, value)
     monkeypatch.setattr(worker, "mineru_provider", lambda: mineru(tmp_path, "stop the worker"))
     with caplog.at_level(logging.DEBUG, logger="npa"):
         worker.main()
@@ -1224,14 +1107,22 @@ def test_answers_from_a_scanned_key_are_all_flagged(h: Harness, cookie: str, tmp
     assert all(item["flagged"] for item in items(h, s.test_id).values())
 
 
-def test_a_job_that_waits_at_paddle_is_read_here(h: Harness, cookie: str, tmp_path: Path) -> None:
+@pytest.mark.parametrize("state", ["queued", "running"])
+def test_a_job_that_waits_at_the_old_service_is_read_here(
+    h: Harness, cookie: str, tmp_path: Path, state: str
+) -> None:
+    """PaddleOCR, until #243. Its worker may have stopped while it waited."""
     s, out = seed(h, cookie, "scan"), Outside(h)
-    h.owner_rows("update ocr_jobs set provider_job_id = 'paddle-1' where asset_id = %s", (s.asset_id,))
+    h.owner_rows(
+        """update ocr_jobs set provider_job_id = 'job-1', state = %s, attempts = 1, lease_until = %s
+           where asset_id = %s""",
+        (state, h.now - timedelta(seconds=1), s.asset_id),
+    )
     assert read_once(h, mineru(tmp_path), out)
     assert (s.job["state"], s.questions, readings(tmp_path)) == ("done", [1, 2], 1)
 
 
-@pytest.mark.parametrize("step", ["update ocr_jobs", "lock ocr_jobs"])
+@pytest.mark.parametrize("step", ["lock ocr_jobs", "insert page_texts"])
 def test_a_database_error_after_reading_does_not_read_again(
     h: Harness, cookie: str, tmp_path: Path, step: str
 ) -> None:
@@ -1268,7 +1159,7 @@ def test_a_reading_with_another_number_of_pages_stores_nothing(
 ) -> None:
     s, out = seed(h, cookie, "scan"), Outside(h)
     assert read_once(h, mineru(tmp_path, "result", *texts), out)
-    assert (s.job["error_code"], s.job["provider_job_id"], s.texts) == ("bad_result", None, [])
+    assert (s.job["error_code"], s.texts) == ("bad_result", [])
 
 
 def test_a_scan_with_too_many_pages_fails_for_good_and_says_why(

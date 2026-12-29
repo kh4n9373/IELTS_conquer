@@ -10,7 +10,9 @@ from ..domain.test import Status
 
 
 def claim_job(conn: Conn, now: datetime, lease_until: datetime) -> Claim | None:
-    row = conn.execute("select * from app.ocr_claim(%s, %s)", (now, lease_until)).fetchone()
+    row = conn.execute(
+        "select id, asset_id, teacher_id, attempts from app.ocr_claim(%s, %s)", (now, lease_until)
+    ).fetchone()
     return Claim(**row) if row else None
 
 
@@ -34,13 +36,6 @@ class PostgresClaimedJob:
             (self.job.asset_id,),
         ).fetchone()
         return JobFile(**row) if row else None
-
-    def set_provider_id(self, provider_id: str | None) -> bool:
-        updated = self.tx.execute(
-            "update ocr_jobs set provider_job_id = %s where id = %s and state = 'running' and attempts = %s",
-            (provider_id, self.job.id, self.job.attempts),
-        ).rowcount
-        return updated == 1
 
     def hold(self) -> bool:
         owned = self.tx.execute(
