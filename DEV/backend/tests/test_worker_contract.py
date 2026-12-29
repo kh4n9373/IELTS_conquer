@@ -345,7 +345,7 @@ STORE = [*STORE_TEXT, "insert questions", "commit"]
 ONE_ANSWER = ["insert keys.answer_key_items", "update keys.answer_key_items"]
 STORE_KEY = [
     *[*TEACHER, "lock tests", "update ocr_jobs", "read questions"],
-    *[*ONE_ANSWER, *ONE_ANSWER, "commit"],
+    *["update tests", *ONE_ANSWER, *ONE_ANSWER, "commit"],
 ]
 SETTLE = ["connect", "app.ocr_finish", "commit"]
 

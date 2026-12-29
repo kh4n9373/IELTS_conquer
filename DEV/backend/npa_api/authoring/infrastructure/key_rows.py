@@ -16,6 +16,11 @@ class PostgresKeyRows:
         found = self.tx.execute("select 1 from tests where id = %s for share", (test_id,)).fetchone()
         return found is not None
 
+    def revision(self, test_id: UUID) -> int:
+        [row] = self.tx.execute("select key_revision from tests where id = %s", (test_id,)).fetchall()
+        revision: int = row["key_revision"]
+        return revision
+
     def items(self, version_id: UUID) -> list[Row]:
         return self.tx.execute(
             """select question_number as number, answers, origin, flagged, note,

@@ -5,7 +5,7 @@ import { PdfViewer, pdfUrlKey } from '../../components/pdf-viewer';
 import { Empty, ErrorAlert, Icon, Loading } from '../../components/ui';
 import { MAX_ANSWER } from '../../lib/exam-api';
 import { useI18n } from '../../lib/i18n';
-import { GROUP_OF, QUESTION_TYPES, testsApi, type KeyItem, type QuestionType, type Section, type StructureSection, type TestDetail } from '../../lib/tests-api';
+import { GROUP_OF, nextSave, pageCount, QUESTION_TYPES, testsApi, type KeyItem, type QuestionType, type Section, type StructureSection, type TestDetail, type TypedAt } from '../../lib/tests-api';
 import { detailKey, useTest } from './editor';
 import { ImportPanel } from './import';
 
@@ -47,7 +47,8 @@ const choiceAnswer = (type: QuestionType, answer: string) => (type === 'multiple
 
 /** `answer` is the text in the answer box: "B", "A, C", "TRUE", or variants split by ";". */
 /** `group` is the uid of the first question of a "choose two" set, graded together in either order. */
-type DraftQ = { uid: number; number: number; type: QuestionType; prompt: string; options: string[]; answer: string; wordLimit: number | null; group?: number | null };
+/** `typedAt` is when the teacher last changed the answer here. */
+type DraftQ = { uid: number; number: number; type: QuestionType; prompt: string; options: string[]; answer: string; wordLimit: number | null; group?: number | null; typedAt?: TypedAt };
 type DraftSection = { uid: number; title: string; body: string; passage: string; pages: string; minutes: number | null; unitsPrimary: string[]; unitsSecondary: string[]; qs: DraftQ[] };
 
 let uidSeq = 0;
@@ -56,12 +57,9 @@ const next = () => ++uidSeq;
  * shortcut: lost on a page reload, move to sessionStorage if that bites. */
 const unsaved = new Map<string, DraftSection[]>();
 /** What the server last had for each question here, by uid. A save marks as reviewed only what differs from it.
- * `answers` is null from sending a typed answer until the last save is confirmed: a failed save may still have arrived. */
-const stored = new Map<number, { id: string | null; answers: string | null; typed: boolean }>();
-/** Tells the server which open page a save comes from, so it can skip one that arrives after a newer one.
- * New on every load: a duplicated tab must not share it. */
-const PAGE = Math.floor(Math.random() * Number.MAX_SAFE_INTEGER);
-let saveSeq = 0;
+ * `answers` is null from sending a typed answer until the last save is confirmed: a failed save may still have arrived.
+ * `typedAt` is of the last answer the server has decided on: the same one is never sent as typed again. */
+const stored = new Map<number, { id: string | null; answers: string | null; typed: boolean; typedAt?: TypedAt }>();
 /** The number of the last save started for each test. Leaving the step can start one while another is running. */
 const lastSave = new Map<string, number>();
 
@@ -70,6 +68,8 @@ function withGroups(qs: DraftQ[], groups: (number | null)[]): DraftQ[] {
   const uidOf = new Map(qs.map((q) => [q.number, q.uid]));
   return qs.map((q, i) => ({ ...q, group: uidOf.get(groups[i] ?? -1) ?? null }));
 }
+
+const answerText = (type: QuestionType, answers: string[]) => (isChoice(type) ? choiceAnswer(type, answers[0] ?? '') : answers.join('; '));
 
 function fromServer(sections: Section[], items: KeyItem[]): DraftSection[] {
   return sections.map((s) => ({
@@ -83,7 +83,7 @@ function fromServer(sections: Section[], items: KeyItem[]): DraftSection[] {
     unitsSecondary: s.unitsSecondary,
     qs: withGroups(s.questions.map((q) => {
       const answers = items.find((i) => i.number === q.number)?.answers ?? [];
-      const draft: DraftQ = { uid: next(), number: q.number, type: q.questionType, prompt: q.prompt, options: q.options, wordLimit: q.wordLimit, answer: isChoice(q.questionType) ? choiceAnswer(q.questionType, answers[0] ?? '') : answers.join('; ') };
+      const draft: DraftQ = { uid: next(), number: q.number, type: q.questionType, prompt: q.prompt, options: q.options, wordLimit: q.wordLimit, answer: answerText(q.questionType, answers) };
       stored.set(draft.uid, { id: q.id, answers: JSON.stringify(keyAnswers(draft)), typed: false });
       return draft;
     }), s.questions.map((q) => q.answerGroup ?? null)),
@@ -198,10 +198,10 @@ function QuestionsLoader({ tab = 0, onReload }: { tab?: number; onReload?: (tab:
   // Coming back from another step waits for fresh answers, so the editor never opens on stale ones.
   if (key.isPending || (key.isFetching && !key.isFetchedAfterMount)) return <Loading />;
   if (key.isError) return <ErrorAlert error={key.error} />;
-  return <QuestionsEditor sections={test.sections} items={key.data.items} tab={tab} onReload={onReload} />;
+  return <QuestionsEditor sections={test.sections} items={key.data.items} revision={key.data.keyRevision} tab={tab} onReload={onReload} />;
 }
 
-function QuestionsEditor({ sections, items, tab, onReload }: { sections: Section[]; items: KeyItem[]; tab: number; onReload?: (tab: number) => void }) {
+function QuestionsEditor({ sections, items, revision, tab, onReload }: { sections: Section[]; items: KeyItem[]; revision: number; tab: number; onReload?: (tab: number) => void }) {
   const { t } = useI18n();
   const m = t.tests.manual;
   const { test } = useTest();
@@ -242,6 +242,8 @@ function QuestionsEditor({ sections, items, tab, onReload }: { sections: Section
           const was = stored.get(q.uid);
           return {
             id: was?.id ?? null,
+            uid: q.uid,
+            typedAt: q.typedAt,
             number,
             questionType: q.type,
             prompt: q.prompt.trim(),
@@ -250,7 +252,7 @@ function QuestionsEditor({ sections, items, tab, onReload }: { sections: Section
             ...(GROUP_OF[q.type] === 'completion' && q.wordLimit ? { wordLimit: q.wordLimit } : {}),
             ...(lead !== undefined ? { answerGroup: lead } : {}),
             answers,
-            answerFrom: was?.answers !== JSON.stringify(answers) ? 'typing' : was.typed ? 'typed' : 'stored',
+            answerFrom: q.typedAt && q.typedAt !== was?.typedAt && was?.answers !== JSON.stringify(answers) ? 'typing' : was?.typed ? 'typed' : 'stored',
           };
         }),
       });
@@ -268,21 +270,31 @@ function QuestionsEditor({ sections, items, tab, onReload }: { sections: Section
       const sent = built.flatMap((s) => s.questions ?? []);
       const questions = list.flatMap((d) => d.qs);
       questions.forEach((q, i) => {
-        if (sent[i]!.answerFrom === 'typing') stored.set(q.uid, { id: sent[i]!.id, answers: null, typed: true });
+        if (sent[i]!.answerFrom === 'typing') stored.set(q.uid, { id: sent[i]!.id, answers: null, typed: true, typedAt: stored.get(q.uid)?.typedAt });
       });
-      const seq = ++saveSeq;
-      lastSave.set(test.id, seq);
-      const saved = await testsApi.putStructure(test.id, built, { page: PAGE, number: seq });
+      const seq = nextSave();
+      lastSave.set(test.id, seq.number);
+      const saved = await testsApi.putStructure(test.id, built, seq);
       const ids = new Map(saved.sections.flatMap((s) => s.questions).map((q) => [q.number, q.id]));
+      // The key holds a newer answer than the one sent, for example one typed in step 3: show that one.
+      const kept = new Map<number, { sent: DraftQ; answer: string }>();
       // An older save says nothing about what a newer one left on the server.
-      if (lastSave.get(test.id) === seq) questions.forEach((q, i) => {
+      if (lastSave.get(test.id) === seq.number) questions.forEach((q, i) => {
         const { number, answers, answerFrom } = sent[i]!;
-        stored.set(q.uid, { id: ids.get(number)!, answers: JSON.stringify(answers), typed: answerFrom !== 'stored' });
+        const newer = saved.keptAnswers?.find((k) => k.number === number);
+        const shown = newer ? { ...q, answer: answerText(q.type, newer.answers) } : q;
+        if (newer) kept.set(q.uid, { sent: q, answer: shown.answer });
+        stored.set(q.uid, { id: ids.get(number)!, answers: JSON.stringify(newer ? keyAnswers(shown) : answers), typed: answerFrom !== 'stored' && !newer, typedAt: q.typedAt });
       });
       client.setQueryData(detailKey(test.id), (old: typeof test | undefined) => (old ? { ...old, sections: saved.sections } : old));
       client.invalidateQueries({ queryKey: ['test', test.id] });
       if (unsaved.get(test.id) === list) unsaved.delete(test.id);
       if (latest.current === list) setDirty(false);
+      // An answer changed since this save was sent stays.
+      if (kept.size > 0) setDrafts((now) => now.map((d) => ({ ...d, qs: d.qs.map((q) => {
+        const newer = kept.get(q.uid);
+        return newer && q.typedAt === newer.sent.typedAt ? { ...q, answer: newer.answer, typedAt: undefined } : q;
+      }) })));
     },
   });
 
@@ -307,8 +319,10 @@ function QuestionsEditor({ sections, items, tab, onReload }: { sections: Section
   };
   const current = drafts[Math.min(open, drafts.length - 1)];
   const patchSection = (change: Partial<DraftSection>) => current && edit((list) => list.map((x) => (x.uid === current.uid ? { ...x, ...change } : x)));
-  const patchQ = (q: number, change: Partial<DraftQ>) =>
-    current && edit((list) => list.map((x) => (x.uid === current.uid ? { ...x, qs: x.qs.map((y) => (y.uid === q ? { ...y, ...change } : y)) } : x)));
+  const patchQ = (q: number, edited: Partial<DraftQ>) => {
+    const change = 'answer' in edited ? { ...edited, typedAt: { number: pageCount(), revision } } : edited;
+    if (current) edit((list) => list.map((x) => (x.uid === current.uid ? { ...x, qs: x.qs.map((y) => (y.uid === q ? { ...y, ...change } : y)) } : x)));
+  };
   const addSection = () => {
     edit((list) => [...list, { uid: next(), title: m.section(list.length + 1), body: '', passage: '', pages: '', minutes: null, unitsPrimary: [], unitsSecondary: [], qs: [] }]);
     setOpen(drafts.length);
@@ -320,7 +334,7 @@ function QuestionsEditor({ sections, items, tab, onReload }: { sections: Section
     const type = last?.type ?? 'multiple_choice';
     const top = Math.max(0, ...drafts.flatMap((d) => d.qs.map((q) => q.number)));
     const options = last && hasOptions(type) ? last.options : hasOptions(type) ? ['', '', '', ''] : [];
-    patchSection({ qs: [...current.qs, { uid: next(), number: top + 1, type, prompt: '', options, answer: '', wordLimit: last?.wordLimit ?? null }] });
+    patchSection({ qs: [...current.qs, { uid: next(), number: top + 1, type, prompt: '', options, answer: '', wordLimit: last?.wordLimit ?? null, typedAt: { number: pageCount(), revision } }] });
   };
   const pick = (index: number) => {
     setOpen(index);
@@ -440,7 +454,7 @@ function QuestionsEditor({ sections, items, tab, onReload }: { sections: Section
                             )}
                             <input type="text" value={o} maxLength={MAX_ANSWER} aria-label={`${optionLabel} ${q.type === 'summary_completion' ? i + 1 : letter}`}
                               onChange={(e) => patchQ(q.uid, { options: q.options.map((x, j) => (j === i ? e.target.value : x)) })} />
-                            {!locked && <button type="button" className="ghost mq-remove" aria-label={m.removeOption} onClick={() => patchQ(q.uid, { options: q.options.filter((_, j) => j !== i), answer: isChoice(q.type) ? '' : q.answer })}>×</button>}
+                            {!locked && <button type="button" className="ghost mq-remove" aria-label={m.removeOption} onClick={() => patchQ(q.uid, { options: q.options.filter((_, j) => j !== i), ...(isChoice(q.type) ? { answer: '' } : {}) })}>×</button>}
                           </div>
                         );
                       })}

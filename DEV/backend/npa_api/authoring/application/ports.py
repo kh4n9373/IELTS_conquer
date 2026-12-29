@@ -11,7 +11,7 @@ from uuid import UUID
 from ...shared.application.audit import Audit
 from ...shared.domain.errors import DomainError
 from ...shared.domain.identity import Identity
-from ..domain.answer_key import AnswerKey, Origin, StoredAnswer
+from ..domain.answer_key import AnswerKey, Correction, Origin, StoredAnswer
 from ..domain.asset import Asset, AssetKind, OcrJob
 from ..domain.key_import import KeyDraft, KeyLine
 from ..domain.structure import Shape
@@ -62,7 +62,11 @@ class TestStore(Protocol):
     def replace_structure(
         self, test_id: UUID, teacher_id: UUID, body: StructureBody, ids: Mapping[int, UUID]
     ) -> None:
-        """`ids` are the questions, by new number, that keep the id they had."""
+        """`ids` are the ids to use, by new number. The other questions get one here."""
+        ...
+
+    def next_key_revision(self, test_id: UUID) -> int:
+        """For a change of the key made outside the Questions step."""
         ...
 
     def last(self, test_id: UUID) -> LastNumbers: ...
@@ -90,8 +94,14 @@ class KeyStore(Protocol):
 
     def answers(self, version_id: UUID) -> dict[int, StoredAnswer]: ...
 
-    def upsert(self, version_id: UUID, items: Mapping[int, Sequence[str]], origin: Origin) -> None:
-        """A changed answer loses its review; an unchanged one keeps it."""
+    def upsert(
+        self,
+        version_id: UUID,
+        items: Mapping[int, Sequence[str]],
+        origin: Origin,
+        correction: Correction | None = None,
+    ) -> None:
+        """A changed answer loses its review; an unchanged one keeps it. `correction` is stored either way."""
         ...
 
     def flag(self, version_id: UUID, number: int) -> None:
@@ -222,6 +232,10 @@ class KeyRows(Protocol):
     def hold(self, test_id: UUID) -> bool:
         """Until the transaction ends no file swap or key change can happen, so the rows below describe the
         same moment. False: there is no such test."""
+        ...
+
+    def revision(self, test_id: UUID) -> int:
+        """How often the key was changed outside the Questions step."""
         ...
 
     def items(self, version_id: UUID) -> list[Row]: ...

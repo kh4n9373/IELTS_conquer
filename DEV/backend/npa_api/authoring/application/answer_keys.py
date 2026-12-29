@@ -11,12 +11,13 @@ from ...shared.application.files import FileStore
 from ...shared.domain.clock import Clock
 from ...shared.domain.errors import DomainError
 from ...shared.domain.identity import Identity
-from ..domain.answer_key import overlong, require_as_seen, require_questions
+from ..domain.answer_key import Correction, overlong, require_as_seen, require_questions
 from ..domain.asset import Asset
 from ..domain.key_import import KeyLine, parse_key_lines
 from .apply_drafts import apply_drafts
 from .files import require_store
 from .ports import AssetStore, Begin, OcrQueue, ReadPdfLines, Row, Work
+from .structure import SaveNumber
 from .tests import lock_draft
 
 
@@ -49,6 +50,7 @@ class KeyQueries:
                 raise DomainError("not_found")
             return {
                 **load_key(work, test_id),
+                "keyRevision": work.key_rows.revision(test_id),
                 "scan": work.key_rows.scan(test_id),
                 "source": work.key_rows.source(test_id),
             }
@@ -58,14 +60,22 @@ class KeyQueries:
 class TypeAnswers:
     begin: Begin
 
-    def __call__(self, identity: Identity, test_id: UUID, answers: Mapping[int, list[str]]) -> Row:
+    def __call__(
+        self,
+        identity: Identity,
+        test_id: UUID,
+        answers: Mapping[int, list[str]],
+        save: SaveNumber | None = None,
+    ) -> Row:
         with self.begin(identity) as work:
             lock_draft(work.tests, test_id)
             shapes = work.tests.shapes(test_id)
             require_questions(answers, shapes)
             key = work.keys.latest_version(test_id, create=True)
             assert key is not None  # noqa: S101
-            work.keys.upsert(key.id, answers, "manual")
+            page, at = (None, None) if save is None else (save.page, save.number)
+            correction = Correction(work.tests.next_key_revision(test_id), page, at)
+            work.keys.upsert(key.id, answers, "manual", correction)
             for number in answers:
                 if overlong(shapes[number], answers[number]):
                     work.keys.flag(key.id, number)

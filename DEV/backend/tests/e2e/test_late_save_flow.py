@@ -162,8 +162,8 @@ def test_the_answer_to_an_old_save_keeps_edits_a_newer_save_still_carries(
         assert prompts[0] == "Zorbs fly."
         assert answers(teacher, tid) == before
     else:
-        # The repeat made question 4 again under another id, so its answer needs a review: safe, not lost.
-        assert answers(teacher, tid) == before | {4: (["fern"], repeat != "landed", False)}
+        # The repeat is the same question 4, so the answer the teacher typed stays reviewed.
+        assert answers(teacher, tid) == before | {4: (["fern"], True, False)}
     # Nothing is left to send: opening the step again saves nothing.
     sent: list[str] = []
     teacher.on("request", lambda r: sent.append(r.url) if r.method == "PUT" else None)

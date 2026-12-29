@@ -66,6 +66,14 @@ class PostgresTests:
         ).rowcount
         return updated == 1
 
+    def next_key_revision(self, test_id: UUID) -> int:
+        [row] = self.tx.execute(
+            "update tests set key_revision = key_revision + 1 where id = %s returning key_revision",
+            (test_id,),
+        ).fetchall()
+        revision: int = row["key_revision"]
+        return revision
+
     def replace_structure(
         self, test_id: UUID, teacher_id: UUID, body: StructureBody, ids: Mapping[int, UUID]
     ) -> None:

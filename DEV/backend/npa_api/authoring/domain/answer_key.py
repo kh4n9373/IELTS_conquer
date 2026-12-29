@@ -40,12 +40,30 @@ class AnswerKey:
 
 
 @dataclass(frozen=True)
+class Correction:
+    """An answer changed outside the Questions step. `revision` counts these changes of one test.
+    `page` and `number`: which open page typed it, and when in that page's own count. None: a file import,
+    or a page too old to say."""
+
+    revision: int
+    page: int | None = None
+    number: int | None = None
+
+    def known_to(self, page: int, number: int, revision: int) -> bool:
+        """Whether an answer typed on `page` at `number`, which had read the key at `revision`, came later."""
+        if self.page == page and self.number is not None:
+            return number >= self.number
+        return revision >= self.revision
+
+
+@dataclass(frozen=True)
 class StoredAnswer:
     """What the key holds for one question."""
 
     answers: list[str]
     origin: Origin | Literal["import"]
     reviewed: bool
+    correction: Correction | None = None
 
 
 def require_questions(numbers: Collection[int], questions: Collection[int]) -> None:

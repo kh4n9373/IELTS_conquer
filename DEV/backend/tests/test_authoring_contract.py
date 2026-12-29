@@ -607,9 +607,10 @@ def test_an_edited_answer_keeps_its_flag_and_note(h: Harness, me: Teacher) -> No
     body = {"items": [{"number": 1, "answers": ["B"]}, {"number": 2, "answers": ["fern"]}]}
     assert h.call(me.cookie, "PUT", f"/api/tests/{tid}/key/items", body).status == 200
     after = items(h, tid)
-    assert after[1] == before[1]
+    now = {"corrected_revision": 1}
+    assert after[1] == before[1] | now
     lost = dict.fromkeys(("reviewed_at", "reviewed_by", "source_page", "source_bbox"))
-    assert after[2] == before[2] | {"answers": ["fern"]} | lost
+    assert after[2] == before[2] | {"answers": ["fern"]} | lost | now
 
 
 def test_a_key_starts_with_the_first_answer_sent(h: Harness, me: Teacher) -> None:
