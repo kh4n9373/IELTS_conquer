@@ -41,6 +41,15 @@ def open_pool(url: str, max_size: int = 20) -> Pool:
     )
 
 
+def is_ready(pool: Pool) -> bool:
+    try:
+        with pool.connection(timeout=3) as conn:
+            conn.execute("select 1")
+    except psycopg.Error:
+        return False
+    return True
+
+
 @contextmanager
 def with_identity(pool: Pool, identity: Identity) -> Iterator[Conn]:
     """The unit of work: runs a transaction under the caller's database role and identity.

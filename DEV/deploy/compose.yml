@@ -1,0 +1,178 @@
+# The whole app behind one HTTPS address. Its own project, so it never touches the development
+# containers and volumes of ../docker-compose.yml. How to run it: ../README.md, "Run it like a server".
+name: panxg
+
+x-service: &service
+  restart: unless-stopped
+  logging: &logging
+    driver: json-file
+    options: { max-size: 10m, max-file: "5" }
+
+x-one-shot: &one-shot
+  restart: "no"
+  logging: *logging
+
+services:
+  # Runs first. Wrong settings must stop the start before a database is created with them.
+  check-settings:
+    <<: *one-shot
+    image: postgres:17-alpine
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:?set it in deploy/.env}
+      PUBLIC_URL: ${PUBLIC_URL:?set it in deploy/.env}
+      HTTPS_PORT: ${HTTPS_PORT:-443}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set it in deploy/.env}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?set it in deploy/.env}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:?set it in deploy/.env}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:?set it in deploy/.env}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        bad=0
+        say() { echo "deploy/.env (or a value already set in this terminal): $$1" >&2; bad=1; }
+        for name in POSTGRES_PASSWORD APP_DB_PASSWORD S3_ACCESS_KEY S3_SECRET_KEY; do
+          printenv "$$name" | grep -Eqx '[0-9a-f]{32,}' || say "$$name must come from: openssl rand -hex 24"
+        done
+        [ "$$POSTGRES_PASSWORD" != "$$APP_DB_PASSWORD" ] || say "APP_DB_PASSWORD must differ from POSTGRES_PASSWORD"
+        want="https://$$SITE_ADDRESS"
+        [ "$$HTTPS_PORT" = 443 ] || want="$$want:$$HTTPS_PORT"
+        [ "$$PUBLIC_URL" = "$$want" ] || say "PUBLIC_URL must be $$want"
+        exit $$bad
+
+  db:
+    <<: *service
+    image: postgres:17-alpine
+    depends_on:
+      check-settings: { condition: service_completed_successfully }
+    # Without these two, a refused row is printed whole: answers, emails, invite codes.
+    command: ["postgres", "-c", "log_error_verbosity=terse", "-c", "log_min_error_statement=panic"]
+    environment:
+      POSTGRES_DB: npa
+      POSTGRES_USER: npa_owner
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    # This machine only: for the worker's SSH tunnel and for backups.
+    ports: ["127.0.0.1:${DB_LOCAL_PORT:-15432}:5432"]
+    volumes: ["db-data:/var/lib/postgresql/data"]
+    healthcheck:
+      # Over TCP: during its first start PostgreSQL answers on the socket, then restarts.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "npa_owner", "-d", "npa"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # Nobody maintains this image any more. Accepted for this version: from outside, only signed
+  # links to read one file reach it (see Caddyfile).
+  minio:
+    <<: *service
+    image: &minio bitnamilegacy/minio:2025.7.23@sha256:8935e75fa5d11295c17171e4aa49efe390a1193cd7f12e4d21b92af9ffef09d7
+    depends_on:
+      check-settings: { condition: service_completed_successfully }
+    entrypoint: ["minio", "server", "/bitnami/minio/data"]
+    environment:
+      MINIO_ROOT_USER: ${S3_ACCESS_KEY}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY}
+      MINIO_BROWSER: "off"
+    ports: ["127.0.0.1:${S3_LOCAL_PORT:-19000}:9000"]
+    volumes: ["minio-data:/bitnami/minio/data"]
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://127.0.0.1:9000/minio/health/live"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # Creates the private bucket, and closes it if anyone opened it.
+  minio-init:
+    <<: *one-shot
+    image: *minio
+    depends_on:
+      minio: { condition: service_healthy }
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        mc alias set local http://minio:9000 "$$S3_ACCESS_KEY" "$$S3_SECRET_KEY" >/dev/null
+        mc mb --ignore-existing local/npa-files
+        mc anonymous set none local/npa-files
+    environment:
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY}
+      S3_SECRET_KEY: ${S3_SECRET_KEY}
+
+  # The only service that connects as the owner of the database.
+  migrate:
+    <<: *one-shot
+    build: &api-build
+      context: ..
+      dockerfile: deploy/api.Dockerfile
+    command: ["npa-migrate"]
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      DATABASE_OWNER_URL: postgres://npa_owner:${POSTGRES_PASSWORD}@db:5432/npa
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD}
+
+  # One process on purpose: the request limits, the exam deadline sweep and the PDF lock live in it.
+  api:
+    <<: *service
+    build: *api-build
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      minio-init: { condition: service_completed_successfully }
+    environment:
+      APP_ENV: production
+      HOST: 0.0.0.0
+      # Any sender is trusted: the port is not published, and Caddy replaces X-Forwarded-For.
+      FORWARDED_ALLOW_IPS: "*"
+      PUBLIC_URL: ${PUBLIC_URL}
+      DATABASE_URL: postgres://npa_app:${APP_DB_PASSWORD}@db:5432/npa
+      S3_ENDPOINT: http://minio:9000
+      S3_PUBLIC_ENDPOINT: ${PUBLIC_URL}
+      S3_BUCKET: npa-files
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY}
+      S3_SECRET_KEY: ${S3_SECRET_KEY}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      GROQ_MODEL: ${GROQ_MODEL:-}
+      AI_REVIEW_CHAT: ${AI_REVIEW_CHAT:-}
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request as r; r.urlopen("http://127.0.0.1:3000/api/health", timeout=5)
+      interval: 15s
+      timeout: 8s
+      retries: 3
+      start_period: 60s
+      start_interval: 2s
+
+  web:
+    <<: *service
+    build:
+      context: ..
+      dockerfile: deploy/web.Dockerfile
+    depends_on:
+      api: { condition: service_healthy }
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS}
+      PUBLIC_URL: ${PUBLIC_URL}
+    # IPv4 only: Docker hides the address of an IPv6 visitor, and everyone would share one request limit.
+    ports:
+      - "0.0.0.0:${HTTP_PORT:-80}:80"
+      - "0.0.0.0:${HTTPS_PORT:-443}:443"
+    volumes:
+      - caddy-data:/data # certificates
+      - caddy-config:/config
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1/"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+      start_period: 30s
+      start_interval: 2s
+
+volumes:
+  db-data:
+  minio-data:
+  caddy-data:
+  caddy-config:

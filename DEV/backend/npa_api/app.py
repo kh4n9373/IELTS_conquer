@@ -1,6 +1,7 @@
 import logging
 import re
 from datetime import UTC, datetime
+from functools import partial
 from typing import Any
 
 from fastapi import FastAPI, Request
@@ -29,11 +30,12 @@ from .delivery.api import attempts as delivery_attempts
 from .identity.api import admin, auth, consent, profile
 from .identity.application.ports import GoogleVerifier, Mailer
 from .review.api import review
+from .shared.api import health
 from .shared.api.http import DOMAIN_ERRORS, Access, Guard, GuardedRoute, HttpError, RateLimiter
 from .shared.application.files import FileStore
 from .shared.domain.clock import Clock
 from .shared.domain.errors import DomainError
-from .shared.infrastructure.db import Pool
+from .shared.infrastructure.db import Pool, is_ready
 from .tutoring.api import chat as tutoring_chat
 from .tutoring.application.ports import Chat
 
@@ -108,6 +110,7 @@ def build_app(
     # Docs routes are off: they would be endpoints without an access rule.
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     now = now or (lambda: datetime.now(UTC))
+    app.state.database_ready = partial(is_ready, pool)
     app.state.guard = Guard(RateLimiter() if rate_limit else None, session_lookup(pool, now))
     identity = identity_use_cases(pool, now, mailer, google, public_url, secure_cookies)
     app.state.auth = identity.auth
@@ -154,6 +157,7 @@ def build_app(
 
     # Added route by route: include_router wraps them, which would hide them from the guard check.
     for module in (
+        health,
         auth,
         profile,
         admin,

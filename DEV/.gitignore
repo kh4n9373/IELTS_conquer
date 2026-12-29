@@ -27,3 +27,7 @@ __pycache__/
 
 # TypeScript incremental build cache
 *.tsbuildinfo
+
+# Settings of a server copy: secrets
+/deploy/*.env
+/deploy/.env
