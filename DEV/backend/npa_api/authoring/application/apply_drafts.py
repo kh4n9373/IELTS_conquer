@@ -13,14 +13,14 @@ def apply_drafts(
 ) -> tuple[dict[str, int], list[int]]:
     """The caller has locked the draft test. Returns the counts and the reviewed questions whose answer
     differs from this file."""
-    questions = tests.shapes(test_id)
+    questions, grouped = tests.shapes(test_id), tests.grouped(test_id)
     key = keys.latest_version(test_id)
     stored = {} if key is None else keys.answers(key.id)
     counts = {"filled": 0, "flagged": 0, "kept": 0, "unmatched": 0}
     conflicts: list[int] = []
     correction: Correction | None = None
     for draft in drafts:
-        decision = decide(draft, questions, stored.get(draft.number))
+        decision = decide(draft, questions, stored.get(draft.number), grouped)
         if decision == "unmatched":
             counts["unmatched"] += 1
         elif decision == "keep":

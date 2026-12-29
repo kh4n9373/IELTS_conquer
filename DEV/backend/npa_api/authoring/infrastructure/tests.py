@@ -54,6 +54,15 @@ class PostgresTests:
         )
         return {r["number"]: (r["question_type"], r["word_limit"], r["options"]) for r in rows}
 
+    def grouped(self, test_id: UUID) -> set[int]:
+        rows = self.tx.execute(
+            """select number from questions q where test_id = %s and exists (
+                 select 1 from questions o
+                 where o.test_id = q.test_id and o.answer_group = q.answer_group and o.number <> q.number)""",
+            (test_id,),
+        )
+        return {r["number"] for r in rows}
+
     def question_ids(self, test_id: UUID) -> dict[UUID, int]:
         rows = self.tx.execute("select id, number from questions where test_id = %s", (test_id,))
         return {r["id"]: r["number"] for r in rows}

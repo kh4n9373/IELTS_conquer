@@ -53,6 +53,10 @@ class TestStore(Protocol):
 
     def shapes(self, test_id: UUID) -> dict[int, Shape]: ...
 
+    def grouped(self, test_id: UUID) -> set[int]:
+        """The questions graded together with another one ("choose two")."""
+        ...
+
     def question_ids(self, test_id: UUID) -> dict[UUID, int]: ...
 
     def accept_save(self, test_id: UUID, page: int, number: int) -> bool:

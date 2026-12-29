@@ -8,7 +8,7 @@ from uuid import UUID
 from ...shared.domain.clock import Clock
 from ...shared.domain.errors import DomainError
 from ...shared.domain.identity import Identity
-from ..domain.answer_key import changed_answers, require_pickable, require_questions
+from ..domain.answer_key import changed_answers, require_questions, require_usable
 from .ports import Begin, BeginCorrection, Row
 from .tests import lock_test
 
@@ -31,7 +31,7 @@ class CorrectAnswerKey:
             assert current is not None  # noqa: S101  # a published test has an approved key
             current.require_version(base_version)
             changes = changed_answers(work.keys.answers(current.id), answers)
-            require_pickable(changes, questions)
+            require_usable(changes, questions, work.tests.grouped(test_id))
             numbers = sorted(changes)
             new = work.keys.add_next(test_id, test.teacher_id, current)
             work.keys.upsert(new.id, changes, "manual")

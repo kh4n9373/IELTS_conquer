@@ -1,10 +1,11 @@
 """Pure publish-readiness check. Returns ordered, de-duplicated blocker codes."""
 
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from ...shared.domain.answers import pickable
 from ...shared.domain.question_types import QUESTION_GROUPS
+from .answer_key import usable
 
 Row = Mapping[str, Any]
 
@@ -59,11 +60,17 @@ def readiness(
         item = by_number.get(number)
         if item is not None and item["answers"] and (item.get("flagged") or item.get("reviewed_at") is None):
             add("unreviewed_answer")
+    group_sizes = Counter(q.get("answer_group") for q in questions)
     if any(
         (item := by_number.get(q["number"])) is not None
         and item["answers"]
         and q["question_type"] in QUESTION_GROUPS
-        and not pickable(q["question_type"], q.get("options") or [], item["answers"])
+        and not usable(
+            q["question_type"],
+            q.get("options") or [],
+            item["answers"],
+            grouped=q.get("answer_group") is not None and group_sizes[q["answer_group"]] > 1,
+        )
         for q in questions
     ):
         add("answer_not_option")
