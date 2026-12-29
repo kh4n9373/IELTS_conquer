@@ -59,6 +59,7 @@ export const vi = {
     rate_limited: 'Bạn thao tác quá nhanh. Hãy thử lại sau một phút.',
     test_locked: 'Đề không còn là bản nháp nên không sửa được.',
     file_too_large: 'Tệp lớn hơn 30 MB.',
+    too_large: 'Nội dung quá dài nên chưa lưu được. Phần bạn vừa nhập vẫn còn trên trang này: đừng tải lại trang, hãy rút ngắn rồi thử lại.',
     not_pdf: 'Chỉ nhận tệp PDF (đáp án có thể là ảnh PNG hoặc JPEG).',
     corrupt_pdf: 'Không đọc được tệp này. Tệp bị hỏng hoặc không đúng định dạng.',
     encrypted_pdf: 'PDF có mật khẩu. Hãy gỡ mật khẩu rồi tải lại.',

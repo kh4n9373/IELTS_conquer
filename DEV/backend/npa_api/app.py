@@ -39,9 +39,9 @@ from .tutoring.application.ports import Chat
 
 log = logging.getLogger("npa.api")
 BODY_LIMIT = 64 * 1024
-# Only these exact paths take a large raw PDF body; the upload handler enforces its own limit.
+# Only these exact paths take a large raw file; the handler enforces its own limit.
 UPLOAD_PATH = re.compile(
-    r"/api/tests/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/(pdf|key-source)"
+    r"/api/(me/photo|tests/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/(pdf|key-source))"
 )
 
 # Imported exam JSON (1 MB of text, escaped inside a JSON string) and its step-2 edits.
@@ -50,13 +50,25 @@ IMPORT_PATH = re.compile(
     r"/api/tests/(import/validate|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/import)"
 )
 
+# The page sends the whole test or the whole key each time. 10 passages of 50,000 characters and 40 questions,
+# each with a prompt of 2,000, 26 options and 20 answers of 300, at 4 bytes a character, make 4.5 MB.
+TEST_LIMIT = 5 * 1024 * 1024
+TEST_PATH = re.compile(
+    r"/api/tests/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/(structure|key/(items|review|corrections))"
+)
+
+
+def body_limit(path: str) -> int:
+    if TEST_PATH.fullmatch(path):
+        return TEST_LIMIT
+    return IMPORT_LIMIT if IMPORT_PATH.fullmatch(path) else BODY_LIMIT
+
 
 class BodyLimit:
     """Rejects oversized requests before any handler buffers them."""
 
-    def __init__(self, app: ASGIApp, limit: int = BODY_LIMIT) -> None:
+    def __init__(self, app: ASGIApp) -> None:
         self.app = app
-        self.limit = limit
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
@@ -65,7 +77,7 @@ class BodyLimit:
         if scope["method"] == "PUT" and UPLOAD_PATH.fullmatch(scope["path"]):
             await self.app(scope, receive, send)
             return
-        limit = IMPORT_LIMIT if IMPORT_PATH.fullmatch(scope["path"]) else self.limit
+        limit = body_limit(scope["path"])
         messages: list[Message] = []
         size = 0
         while True:
@@ -75,7 +87,7 @@ class BodyLimit:
                 break
             size += len(message.get("body", b""))
             if size > limit:
-                response = JSONResponse({"error": "bad_request"}, status_code=413)
+                response = JSONResponse({"error": "too_large"}, status_code=413)
                 await response(scope, receive, send)
                 return
             if not message.get("more_body"):

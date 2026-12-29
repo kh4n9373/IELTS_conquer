@@ -806,7 +806,7 @@ def test_only_small_jpegs_are_photos(h: Harness) -> None:
     assert _raw(h, cookie, "PUT", "/api/me/photo", smallest).status_code == 200
 
 
-def test_a_large_photo_is_stopped_midway(h: Harness, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_large_photo_is_stopped_midway(h: Harness) -> None:
     cookie = photo_user(h)
     sent: list[int] = []
 
@@ -822,10 +822,7 @@ def test_a_large_photo_is_stopped_midway(h: Harness, monkeypatch: pytest.MonkeyP
         res = h.client.put("/api/me/photo", content=content, headers=headers)
         return res.status_code, res.json()
 
-    # The limit of every request body comes first today.
-    assert put(chunks(400)) == error(413, "bad_request")
-    # The limit of the photo itself, once the body gets that far.
-    monkeypatch.setattr("npa_api.app.UPLOAD_PATH", re.compile("/api/me/photo"))
+    assert put(chunks(400)) == error(413, "file_too_large")
     whole = b"\xff\xd8\xff" + b"\x00" * (300 * 1024 - 5) + b"\xff\xd9"
     assert put(whole)[0] == 200
     assert put(whole[:-2] + b"\x00\xff\xd9") == error(413, "file_too_large")
@@ -864,10 +861,8 @@ def photo_reads(h: Harness, cookie: str, headers: dict[str, str]) -> tuple[int, 
     return reads, status
 
 
-def test_how_much_of_a_large_photo_is_read(h: Harness, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_how_much_of_a_large_photo_is_read(h: Harness) -> None:
     cookie = photo_user(h)
-    assert photo_reads(h, cookie, {}) == (1, 413)
-    monkeypatch.setattr("npa_api.app.UPLOAD_PATH", re.compile("/api/me/photo"))
     assert photo_reads(h, cookie, {}) == (4, 413)
     # A size that is already too large is refused unread; a size that is no number is ignored.
     assert photo_reads(h, cookie, {"content-length": str(300 * 1024 + 1)}) == (0, 413)
