@@ -7,6 +7,7 @@ RUN npm ci
 COPY frontend frontend
 RUN npm run build
 
-FROM caddy:2.11-alpine
+# The exact version: `timeouts` in the Caddyfile is new and may still change.
+FROM caddy:2.11.9-alpine
 COPY deploy/Caddyfile /etc/caddy/Caddyfile
 COPY --from=build /app/frontend/dist /srv

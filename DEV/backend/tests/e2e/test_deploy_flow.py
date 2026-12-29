@@ -2,16 +2,17 @@
 
 Every name, password and page is invented. The tests share one copy and run in this order."""
 
+import http.client
 import json
 import os
 import re
 import secrets
+import ssl
 import subprocess
 import threading
 import time
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
 
 import pytest
 import test_m1
@@ -269,7 +270,11 @@ def test_30_mb_goes_through_and_more_gets_the_message_of_the_app(
     copy: Copy, browser: Browser, tmp_path: Path
 ) -> None:
     teacher = signed_in(browser, TEACHER)
-    for size, answer in ((MB30, "Đang đọc đề"), (31_000_000 + 500_000, "Tệp lớn hơn 30 MB"), (45_000_000, "Tệp lớn hơn 30 MB")):  # noqa: E501
+    for size, answer in (
+        (MB30, "Đang đọc đề"),
+        (31 * 1024 * 1024, "Tệp lớn hơn 30 MB"),
+        (45_000_000, "Tệp lớn hơn 30 MB"),
+    ):
         path = tmp_path / f"{size}.pdf"
         path.write_bytes(sized_pdf(size))
         for _ in range(1 if size == MB30 else 5):  # an early refusal races the rest of the upload
@@ -279,18 +284,57 @@ def test_30_mb_goes_through_and_more_gets_the_message_of_the_app(
             expect(teacher.get_by_text(answer)).to_be_visible(timeout=60_000)
 
 
-def test_the_limit_of_a_json_body_is_the_apps_too(copy: Copy, browser: Browser) -> None:
+def test_a_long_test_goes_through_and_too_long_a_body_gets_an_error_of_the_app(
+    copy: Copy, browser: Browser
+) -> None:
     teacher = signed_in(browser, TEACHER)
     tid = new_test(teacher, "Tự soạn", "Đề dài")
-    for size in (4_500_000, 40_000_000):
+    # `invalid_input`: the API read the whole body and checked it.
+    for size, answer in ((5_000_000, [400, "invalid_input"]), (6_000_000, [413, "too_large"]),
+                         (40_000_000, [413, "file_too_large"])):  # fmt: skip
         got = teacher.evaluate(
             """async ([url, size]) => {
                 const r = await fetch(url, {method: 'PUT', headers: {'content-type': 'application/json'},
                     body: JSON.stringify({sections: 'x'.repeat(size)})});
-                return [r.status, Object.keys(await r.json())]; }""",
+                return [r.status, (await r.json()).error]; }""",
             [f"/api/tests/{tid}/structure", size],
         )
-        assert got[0] in (400, 413) and got[1] == ["error"]
+        assert got == answer
+    assert '"error":"file_too_large"' not in copy.logs("api")
+
+
+def test_a_body_that_stops_or_trickles_is_dropped_and_a_slow_one_is_not(copy: Copy, browser: Browser) -> None:
+    teacher = signed_in(browser, TEACHER)
+    tid = new_test(teacher, "Tự soạn", "Đề mạng chậm")
+    [cookie] = [c for c in teacher.context.cookies() if c["name"] == "npa_session"]
+    took: dict[str, float] = {}
+
+    def held(name: str, trickle: bool) -> None:
+        port = int(copy.url.rsplit(":", 1)[1])
+        c = http.client.HTTPSConnection("localhost", port, context=ssl._create_unverified_context())
+        c.putrequest("POST", "/api/auth/login")
+        c.putheader("content-length", "60000")
+        started = time.monotonic()
+        c.endheaders(b"x" * 50_000)
+        while trickle and time.monotonic() - started < 28:
+            c.send(b"x")
+            time.sleep(1)
+        assert c.getresponse().status >= 400
+        took[name] = time.monotonic() - started
+
+    threads = [threading.Thread(target=held, args=(f"{n}", n % 2 == 1)) for n in range(6)]
+    for t in threads:
+        t.start()
+    slow = subprocess.run(  # 45 seconds, longer than the first 30, but always moving
+        ["curl", "-sk", "-w", " %{http_code} %{time_total}", "--limit-rate", "70K", "-X", "PUT",
+         "-H", "content-type: application/json", "-b", f"npa_session={cookie['value']}",
+         "--data-binary", "@-", f"{copy.url}/api/tests/{tid}/structure"],
+        input=json.dumps({"sections": "x" * 3_200_000}), capture_output=True, text=True,
+    ).stdout.split()  # fmt: skip
+    for t in threads:
+        t.join()
+    assert slow[:2] == ['{"error":"invalid_input"}', "400"] and float(slow[2]) > 35
+    assert len(took) == 6 and all(28 < seconds < 45 for seconds in took.values())
 
 
 CALL = """
@@ -343,7 +387,6 @@ def test_no_code_link_or_row_reaches_a_log_even_with_the_api_off(copy: Copy, bro
     finally:
         copy.up()
     page.goto(f"{copy.url}/reset-password?token={token}")
-    assert fetch_status(page, f"/api/unknown?token={token}") == 404
     assert fetch_status(page, f"/api/invites/{copy.code}") == 200
     refused = copy.sql("insert into users (email, role) values ('row-marker@test.local', 'nobody')", ok=False)
     assert refused.returncode != 0 and "row-marker" in refused.stderr

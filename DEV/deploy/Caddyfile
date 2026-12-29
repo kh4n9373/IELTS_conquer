@@ -30,14 +30,35 @@ https://{$SITE_ADDRESS} {
 		Referrer-Policy strict-origin-when-cross-origin
 	}
 
-	# No body limit here: the API has one on every route and answers with its own message.
+	# A body must keep arriving at 50 KB/s (0.4 Mbit/s) or faster, after a first 30 seconds: 30 MB may
+	# take 11 minutes, 5 MB two. A slower one is dropped, here and in the API. This is about sending,
+	# not about waiting for the answer. Stock Caddy cannot limit how much one address holds open.
+	timeouts {
+		read_timeout 30s 50000
+	}
+
 	# X-Forwarded-For from a browser is dropped, because no `trusted_proxies` is set.
 	handle /api/* {
-		reverse_proxy api:3000 {
-			transport http {
-				response_header_timeout 90s
+		# The largest file the app takes, 30 MB. More is refused before it reaches the API, with the
+		# app's own error code, so people read the same message. Smaller limits are the API's.
+		@too_large `{header.Content-Length} != "" && int({header.Content-Length}) > 31457280`
+		handle @too_large {
+			error 413
+		}
+		handle {
+			request_body {
+				max_size 30MiB
+			}
+			reverse_proxy api:3000 {
+				transport http {
+					response_header_timeout 90s
+				}
 			}
 		}
+	}
+	handle_errors 413 {
+		header Content-Type application/json
+		respond `{"error":"file_too_large"}`
 	}
 
 	# Signed links to files. The signature covers the path and the Host header, port included:

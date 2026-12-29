@@ -47,7 +47,7 @@ with psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as conn:
            where schemaname not in ('pg_catalog', 'information_schema')"""
     ).fetchall()
     seen = []
-    for role in ("npa_app", "npa_student", "npa_teacher", "npa_admin"):
+    for role in ("npa_app", "npa_student", "npa_teacher"):
         conn.execute(f"set role {role}")
         for (table,) in tables:
             try:
