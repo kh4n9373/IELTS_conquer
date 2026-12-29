@@ -1139,6 +1139,27 @@ def test_a_database_error_after_reading_does_not_read_again(
     assert (s.job["state"], s.questions, readings(tmp_path)) == ("done", [1, 2], 1)
 
 
+@pytest.mark.parametrize(
+    "refused",
+    [[(0, "one")], [(0, "one"), (0, "two")], [(1, "one"), (2, "two")], [(0, "one"), (1, "\ud800")]],
+    ids=["a page missing", "a page twice", "a page out of range", "text that cannot be stored"],
+)
+def test_a_refused_reading_is_done_again(
+    h: Harness, cookie: str, tmp_path: Path, refused: list[tuple[int, str]]
+) -> None:
+    s, out, provider = seed(h, cookie, "scan"), Outside(h), mineru(tmp_path)
+    found = tmp_path / "found.json"
+    good = found.read_text()
+    pages = [{"page_idx": n, "blocks": [{"type": "text", "content": text}]} for n, text in refused]
+    found.write_text(json.dumps({"pages": pages}))
+    assert read_once(h, provider, out)
+    assert (s.job["state"], s.job["error_code"], s.texts) == ("queued", "bad_result", [])
+    found.write_text(good)
+    out.clock.at += timedelta(seconds=60)
+    assert read_once(h, provider, out)
+    assert (s.job["state"], s.questions, readings(tmp_path)) == ("done", [1, 2], 2)
+
+
 def test_a_reader_that_crashes_fails_one_job_and_is_logged_by_code(
     h: Harness, cookie: str, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:

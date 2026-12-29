@@ -15,7 +15,7 @@ from typing import Any
 
 import pypdfium2 as pdfium
 
-from ..domain.ocr import OcrError, OcrLine, OcrPage
+from ..domain.ocr import OcrError, OcrLine, OcrPage, clean_pages
 from .ocr_text import block_lines, parse_bbox, plain_lines
 from .pdf import PDFIUM_LOCK
 
@@ -141,7 +141,8 @@ class MineruOcrProvider:
             pages = read_result(folder / "result.json")
         finally:
             shutil.rmtree(folder, ignore_errors=True)
-        if len(pages) == count:  # otherwise the next try reads the file again
+        with suppress(OcrError):  # pages the job will refuse are not kept: the next try reads again
+            clean_pages(pages, count)
             self._digest, self._pages = digest, pages
         return pages
 
