@@ -111,6 +111,14 @@ def pickable(question_type: str, options: Sequence[str], accepted: Sequence[str]
     return not picks.isdisjoint(keys)
 
 
+def split_letters(question_type: str, accepted: Sequence[str]) -> bool:
+    """Whether a key "A; C" stands where "A, C" was meant: A alone or C alone is right, but not both."""
+    if question_type != "multiple_choice_multi":
+        return False
+    keys = {canon(question_type, a, []) for a in accepted} - {""}
+    return len(keys) > 1 and all(len(k) == 1 for k in keys)
+
+
 def typed_ahead(question_type: str, options: Sequence[str], accepted: Sequence[str]) -> bool:
     """Whether no part of the key is an option of the stored list yet, so it did not mean another one."""
     if listed(question_type, options):

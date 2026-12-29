@@ -7,7 +7,7 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from ...shared.domain.answers import MAX_ANSWER, listed, pickable
+from ...shared.domain.answers import MAX_ANSWER, listed, pickable, split_letters
 from ...shared.domain.errors import DomainError
 from ...shared.domain.text import storable
 from .structure import Shape
@@ -72,11 +72,18 @@ def require_questions(numbers: Collection[int], questions: Collection[int]) -> N
         raise DomainError("invalid_input")
 
 
-def require_pickable(answers: Mapping[int, list[str]], questions: Mapping[int, Shape]) -> None:
-    """No student could be right on a question whose answer is none of the options in its list."""
+def usable(kind: str, options: Sequence[str], accepted: Sequence[str], grouped: bool) -> bool:
+    """Whether the answer is one of the options, and several letters are not typed as alternatives.
+    `grouped`: graded together with another question, so each box may take either letter."""
+    return pickable(kind, options, accepted) and (grouped or not split_letters(kind, accepted))
+
+
+def require_usable(
+    answers: Mapping[int, list[str]], questions: Mapping[int, Shape], grouped: Collection[int]
+) -> None:
     for number, accepted in answers.items():
         kind, _, options = questions[number]
-        if not pickable(kind, options, accepted):
+        if not usable(kind, options, accepted, number in grouped):
             raise DomainError("answer_not_option")
 
 

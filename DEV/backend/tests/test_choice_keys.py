@@ -216,3 +216,96 @@ def test_a_key_is_refused_exactly_when_no_choice_is_right() -> None:
         assert pickable(kind, options, key) is right, (kind, options, key)
         seen[right] += 1
     assert min(seen.values()) > 1000
+
+
+# (type, accepted answers, may be used). "A; C" is typed as two answers: A alone or C alone.
+SPLIT = [
+    (MULTI, ["A", "C"], False),
+    (MULTI, ["a.", "C", "D"], False),
+    (MULTI, ["A", "F"], False),
+    (MULTI, ["A, C"], True),
+    (MULTI, ["C"], True),
+    (MULTI, ["A", "a."], True),  # one letter, written twice
+    (MULTI, ["A, C", "A, D"], True),
+    (MULTI, ["A", "C", "A, C"], True),  # both letters together are right too
+    (SINGLE, ["A", "C"], True),
+]
+
+
+@pytest.mark.parametrize(("kind", "answers", "ok"), SPLIT)
+def test_letters_typed_as_alternatives_block_publishing(
+    h: Harness, cookie: str, kind: str, answers: list[str], ok: bool
+) -> None:
+    tid = create(h, cookie)
+    items = {"items": [{"number": 1, "answers": answers}]}
+    assert structure(h, cookie, tid, [question(kind, COLOURS)]).status == 200
+    assert h.call(cookie, "PUT", f"/api/tests/{tid}/key/items", items).status == 200
+    assert h.call(cookie, "POST", f"/api/tests/{tid}/key/review", items).status == 200
+    assert blockers(h, cookie, tid) == ([] if ok else ["answer_not_option"])
+    assert h.call(cookie, "POST", f"/api/tests/{tid}/publish").status == (200 if ok else 409)
+
+
+@pytest.mark.parametrize(("kind", "answers", "ok"), SPLIT)
+def test_a_correction_to_letters_typed_as_alternatives_is_refused(
+    h: Harness, kind: str, answers: list[str], ok: bool
+) -> None:
+    qs = [question(kind, COLOURS)]
+    teacher, tid, _ = typed_test(h, email(), qs, [{"number": 1, "answers": ["B"]}])
+    res = correct(h, teacher, tid, 1, *answers)
+    assert (res.status, res.json.get("error")) == ((200, None) if ok else (409, "answer_not_option"))
+
+
+def test_imported_letters_given_as_alternatives_are_flagged(h: Harness, cookie: str) -> None:
+    """A scan of a key goes through the same `decide`."""
+    kinds = [MULTI, MULTI, MULTI, SINGLE, MULTI, MULTI]
+    tid = create(h, cookie)
+    qs = [question(k, COLOURS, n) for n, k in enumerate(kinds, 1)]
+    qs[4]["answerGroup"] = qs[5]["answerGroup"] = 5
+    assert structure(h, cookie, tid, qs).status == 200
+    t = {"a": cookie}
+    put_key(h, t, tid, make_pdf(1, text="1. A; C 2. A, C 3. A, C; A, D 4. A; C 5. A; C 6. A; C"))
+    assert post(h, t, tid, "import").json["flagged"] == 1
+    items = h.call(cookie, "GET", f"/api/tests/{tid}/key").json["items"]
+    assert [i["number"] for i in items if i["flagged"]] == [1]
+    assert items[0]["answers"] == ["A", "C"]  # never read as "A, C": the teacher decides
+
+
+def test_letters_as_alternatives_need_no_stored_options() -> None:
+    """The options of a PDF test can be only on paper: the student types "A, C" and is wrong as well."""
+    draft = KeyDraft(1, ["A", "C"], False, None, None)
+    assert decide(draft, {1: (MULTI, None, [])}, None) == "fill_flagged"
+    assert decide(draft, {1: (SINGLE, None, [])}, None) == "fill"
+
+
+@pytest.mark.parametrize(("size", "ok"), [(2, True), (1, False)])
+def test_choose_two_as_multi_questions_takes_either_letter_in_each_box(
+    h: Harness, size: int, ok: bool
+) -> None:
+    """Graded together, A in one box and C in the other are both right. A group of one has no other box."""
+    qs = [question(MULTI, COLOURS, n) | {"answerGroup": 1} for n in range(1, size + 1)]
+    h.create_user(address := email(), "teacher")
+    cookie = h.login(address)
+    tid = create(h, cookie)
+    assert structure(h, cookie, tid, [q | {"answers": ["A", "C"]} for q in qs]).status == 200
+    assert blockers(h, cookie, tid) == ([] if ok else ["answer_not_option"])
+    assert h.call(cookie, "POST", f"/api/tests/{tid}/publish").status == (200 if ok else 409)
+    if ok:
+        assert correct(h, cookie, tid, 1, "A", "D").status == 200
+
+
+def test_a_published_test_with_letters_as_alternatives_keeps_its_marks_until_corrected(h: Harness) -> None:
+    qs = [question(SINGLE, COLOURS, n) for n in (1, 2)]
+    keys = [{"number": 1, "answers": ["A", "C"]}, {"number": 2, "answers": ["B"]}]
+    teacher, tid, _ = typed_test(h, email(), qs, keys)
+    # As published before this was checked.
+    h.owner_rows("update questions set question_type = %s where test_id = %s and number = 1", (MULTI, tid))
+    asg, [student] = assign(h, teacher, tid)
+    attempt = submit(h, student, asg, {1: "A, C", 2: "A"})
+    assert result(h, student.cookie, attempt)["correct"] == 0
+    assert correct(h, teacher, tid, 2, "A").json["scoreChanged"] == 1  # another question
+    assert result(h, student.cookie, attempt)["correct"] == 1
+    body = {"baseVersion": 2, "items": [{"number": 1, "answers": ["A, C"]}]}
+    with h.later(hours=4):
+        fixed = h.call(teacher, "POST", f"/api/tests/{tid}/key/corrections", body)
+    assert fixed.json["scoreChanged"] == 1
+    assert result(h, student.cookie, attempt)["correct"] == 2

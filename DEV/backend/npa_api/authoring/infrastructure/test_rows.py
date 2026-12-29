@@ -82,7 +82,9 @@ class PostgresTestRows:
                 "select passage_pages, question_pages from sections where test_id = %s", (test_id,)
             ).fetchall(),
             questions=self.tx.execute(
-                "select number, question_type, prompt, options from questions where test_id = %s", (test_id,)
+                """select number, question_type, answer_group, prompt, options
+                   from questions where test_id = %s""",
+                (test_id,),
             ).fetchall(),
             items=self.tx.execute(
                 """select question_number, answers, flagged, reviewed_at from keys.answer_key_items

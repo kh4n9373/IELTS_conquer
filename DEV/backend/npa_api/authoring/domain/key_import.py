@@ -2,12 +2,12 @@
 Everything imported stays unreviewed until a teacher checks it."""
 
 import re
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass, replace
 from typing import Literal
 
-from ...shared.domain.answers import listed, pickable
-from .answer_key import NUMBERED, StoredAnswer, normalize_answers, overlong
+from ...shared.domain.answers import listed
+from .answer_key import NUMBERED, StoredAnswer, normalize_answers, overlong, usable
 from .regions import BBox
 from .structure import Shape
 
@@ -157,7 +157,12 @@ def fits_question(answers: list[str], kind: str, word_limit: int | None) -> bool
 Decision = Literal["unmatched", "keep", "conflict", "empty", "fill", "fill_flagged"]
 
 
-def decide(draft: KeyDraft, questions: Mapping[int, Shape], stored: StoredAnswer | None) -> Decision:
+def decide(
+    draft: KeyDraft,
+    questions: Mapping[int, Shape],
+    stored: StoredAnswer | None,
+    grouped: Collection[int] = (),
+) -> Decision:
     """`stored` is the answer the key already has for this number."""
     if draft.number not in questions:
         return "unmatched"
@@ -171,7 +176,9 @@ def decide(draft: KeyDraft, questions: Mapping[int, Shape], stored: StoredAnswer
     # A number that is no question here was probably part of an answer, which is now cut short.
     cut_short = bool(draft.line_numbers - questions.keys())
     limit = None if listed(kind, options) else word_limit  # an option of a list is picked whole
-    fits = fits_question(draft.answers, kind, limit) and pickable(kind, options, draft.answers)
+    fits = fits_question(draft.answers, kind, limit) and usable(
+        kind, options, draft.answers, draft.number in grouped
+    )
     if draft.flagged or cut_short or not fits or overlong(questions[draft.number], draft.answers):
         return "fill_flagged"
     return "fill"
