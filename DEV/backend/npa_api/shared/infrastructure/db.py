@@ -94,6 +94,20 @@ def write_audit(
     )
 
 
+def migration_error(err: psycopg.Error, text: str) -> str:
+    """The code, the line of the file and, when it can hold no value of a row, PostgreSQL's first line.
+
+    Values reach that line in conversions (class 22), in names looked up from data (class 42 without a
+    position) and in whatever a function, trigger or `do` block raises (it has a context).
+    """
+    position, message = err.diag.statement_position, None
+    if err.diag.context is None and err.sqlstate:
+        if err.sqlstate.startswith("23") or (err.sqlstate.startswith("42") and position):
+            message = err.diag.message_primary
+    place = f"line {text.count('\n', 0, int(position) - 1) + 1}" if position else None
+    return ", ".join(filter(None, (err.sqlstate, type(err).__name__, place, message)))
+
+
 def migrate(database_url: str) -> None:
     with psycopg.connect(database_url, autocommit=True) as conn:
         conn.execute("select pg_advisory_lock(%s)", (MIGRATION_LOCK,))
@@ -107,11 +121,13 @@ def migrate(database_url: str) -> None:
         for path in sorted(MIGRATIONS_DIR.glob("*.sql")):
             if path.name in applied:
                 continue
+            text = path.read_text(encoding="utf-8")
             try:
                 with conn.transaction():
                     # No parameters, so psycopg sends the whole multi-statement file as is.
-                    conn.execute(path.read_text(encoding="utf-8").encode())
+                    conn.execute(text.encode())
                     conn.execute("insert into schema_migrations (name) values (%s)", (path.name,))
             except psycopg.Error as err:
-                raise RuntimeError(f"Migration {path.name} failed: {err}") from err
+                # `from None`: psycopg's own text ends with the row that was refused.
+                raise RuntimeError(f"Migration {path.name} failed: {migration_error(err, text)}") from None
         # Closing the connection releases the session-level advisory lock.

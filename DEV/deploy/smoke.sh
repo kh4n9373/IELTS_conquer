@@ -36,8 +36,11 @@ check "Ghi và xóa file qua web bị từ chối" "403 403" \
 if [ -n "$(compose ps -q api 2>/dev/null)" ]; then
   check "API nối bằng npa_app, không đọc được dòng nào khi chưa có danh tính" "ok" "$(compose exec -T api python - <<'PY' 2>&1 | tail -1
 import os
+import sys
 import psycopg
 
+# The text of an error may hold the address with its password.
+sys.excepthook = lambda kind, *_: print(kind.__name__)
 with psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as conn:
     who = conn.execute(
         "select rolname, rolsuper, rolbypassrls from pg_roles where rolname = session_user"
@@ -58,8 +61,10 @@ with psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as conn:
 print("ok" if who == ("npa_app", False, False) and tables and not seen else f"{who} {seen}")
 PY
 )"
-  check "API chạy production và không có mật khẩu của owner" "production " \
-    "$(compose exec -T api sh -c 'printf "%s %s" "$APP_ENV" "$DATABASE_OWNER_URL$POSTGRES_PASSWORD"')"
+  # Only the names of the settings that are there: a failed check prints what it got.
+  check "API chạy production và không có mật khẩu của owner" "production, mật khẩu: không có" \
+    "$(compose exec -T api sh -c 'found=${DATABASE_OWNER_URL:+DATABASE_OWNER_URL }${POSTGRES_PASSWORD:+POSTGRES_PASSWORD}
+      echo "$APP_ENV, mật khẩu: ${found:-không có}"')"
 
   code=SMQKE$(printf '%03d' $((RANDOM % 1000)) | tr 01 23)
   status "$url/api/invites/$code" >/dev/null
