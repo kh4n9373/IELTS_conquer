@@ -435,6 +435,16 @@ def test_a_failed_migration_stops_the_start_and_data_survives(
     student.wait_for_function(f"({DARK_PIXELS})() > 100", timeout=15_000)
 
 
+def test_down_leaves_only_the_four_named_volumes(copy: Copy) -> None:
+    containers = copy.run("ps", "-aq").stdout.split()
+    names = "{{range .Mounts}}{{if .Name}}{{.Name}} {{end}}{{end}}"
+    mounts = subprocess.run(
+        ["docker", "inspect", "--format", names, *containers], capture_output=True, text=True,
+    ).stdout.split()  # fmt: skip
+    assert len(containers) == 7
+    assert set(mounts) == {f"{PROJECT}_{v}" for v in ("db-data", "minio-data", "caddy-data", "caddy-config")}
+
+
 def test_the_images_hold_only_the_app(copy: Copy) -> None:
     # Only what the build copied: node_modules and .venv of this machine never match the allowlist.
     looked_for = "-name '.env*' -o -name exam -o -name ocr -o -name node_modules -o -name .git -o -name tests"

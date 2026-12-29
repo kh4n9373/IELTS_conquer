@@ -17,6 +17,8 @@ services:
   check-settings:
     <<: *one-shot
     image: postgres:17-alpine
+    # Here and below: a folder the image wants as a volume. Otherwise each `down` leaves an unnamed one behind.
+    tmpfs: ["/var/lib/postgresql/data"]
     environment:
       SITE_ADDRESS: ${SITE_ADDRESS:?set it in deploy/.env}
       PUBLIC_URL: ${PUBLIC_URL:?set it in deploy/.env}
@@ -74,6 +76,7 @@ services:
       MINIO_BROWSER: "off"
     ports: ["127.0.0.1:${S3_LOCAL_PORT:-19000}:9000"]
     volumes: ["minio-data:/bitnami/minio/data"]
+    tmpfs: ["/certs"]
     healthcheck:
       test: ["CMD", "curl", "-fs", "http://127.0.0.1:9000/minio/health/live"]
       interval: 5s
@@ -84,6 +87,7 @@ services:
   minio-init:
     <<: *one-shot
     image: *minio
+    tmpfs: ["/bitnami/minio/data", "/certs"]
     depends_on:
       minio: { condition: service_healthy }
     entrypoint: ["/bin/sh", "-ec"]
