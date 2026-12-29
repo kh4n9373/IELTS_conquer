@@ -42,9 +42,10 @@ packages = ["npa_api"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["tests/live"]
-addopts = "-m 'not e2e and not pilot and not live and not mineru'"
+addopts = "-m 'not e2e and not pilot and not live and not mineru and not deploy'"
 markers = [
   "e2e: browser flow, needs Chrome and the web dev server",
+  "deploy: builds and runs the server containers with Docker, needs Chrome and about 5 minutes",
   "pilot: compares the real pilot key locally, skipped when DEV/exam is absent",
   "live: asks the real Groq and Gemini, costs money",
   "mineru: reads an invented scan with the real MinerU, needs DEV/ocr installed and 6 GB of free memory",

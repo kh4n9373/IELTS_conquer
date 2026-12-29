@@ -10,7 +10,7 @@ import pytest
 from conftest import Harness
 from npa_api.cli import migrate_command
 
-ODD = "it's \"odd\" \\ %s"  # would break out of a badly quoted statement
+ODD = 'it\'s "odd" \\ %s'  # would break out of a badly quoted statement
 
 
 def stored(h: Harness) -> str | None:
