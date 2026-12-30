@@ -46,7 +46,7 @@ echo "Đang dựng bản mới. Trang vẫn chạy bản cũ..."
 compose build || die "bản mới không dựng được. Bản đang chạy giữ nguyên."
 check_attempts # someone may have started during the build
 
-# #275: the backup goes here, and one that fails stops the update.
+./backup.sh "$old" || die "chưa sao lưu được nên chưa cập nhật gì. Bản đang chạy giữ nguyên."
 
 rename running previous
 echo "$old" >.previous

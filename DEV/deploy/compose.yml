@@ -163,9 +163,10 @@ services:
       SITE_ADDRESS: ${SITE_ADDRESS}
       PUBLIC_URL: ${PUBLIC_URL}
     # IPv4 only: Docker hides the address of an IPv6 visitor, and everyone would share one request limit.
+    # restore-drill.sh sets BIND_ADDRESS: its copy is for this machine only.
     ports:
-      - "0.0.0.0:${HTTP_PORT:-80}:80"
-      - "0.0.0.0:${HTTPS_PORT:-443}:443"
+      - "${BIND_ADDRESS:-0.0.0.0}:${HTTP_PORT:-80}:80"
+      - "${BIND_ADDRESS:-0.0.0.0}:${HTTPS_PORT:-443}:443"
     volumes:
       - caddy-data:/data # certificates
       - caddy-config:/config

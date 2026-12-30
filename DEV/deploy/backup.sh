@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+# Backs up the running copy: the database, the rights of its roles and every exam file.
+# Every night by panxg-backup.timer (see setup.sh), and by update.sh: ./backup.sh [commit that is running]
+# Students can save meanwhile: pg_dump only reads.
+set -euo pipefail
+umask 077
+cd "$(dirname "$0")"
+. ./backup-lib.sh
+dir=${BACKUP_DIR:-/var/backups/panxg}
+keep=14
+reserve=1048576 # KB left free for the running site
+tables="users classes class_members tests test_assets questions assignments attempts attempt_answers
+  attempt_comments keys.answer_key_versions keys.grading_runs schema_migrations"
+
+outside_git "$dir"
+commit=${1:-$(git rev-parse HEAD)}
+mkdir -p "$dir/files"
+chmod 700 "$dir"
+if type flock >/dev/null 2>&1; then # not on a Mac, where only tests run this
+  exec 9>"$dir/.lock"
+  flock -w 1800 9 || die "một lần sao lưu khác chạy quá 30 phút chưa xong."
+fi
+find "$dir" -maxdepth 1 -name '*Z.partial' -exec rm -rf {} + # left by a power cut
+
+new=$dir/$(date -u +%Y%m%dT%H%M%SZ).partial
+done=
+finish() {
+  [ -z "$done" ] || return 0
+  rm -rf "$new"
+  echo "SAO LƯU LỖI, không có bản mới. Các bản trước còn nguyên." >&2
+}
+trap finish EXIT
+trap 'exit 130' INT TERM HUP
+
+need=$(sql -c "select $reserve + pg_database_size('npa') / 1024
+  + greatest(0, (select coalesce(sum(byte_size), 0) from test_assets) / 1024 - $(du -sk "$dir/files" | cut -f1))::bigint") ||
+  die "database không trả lời."
+free=$(df -Pk "$dir" | awk 'NR == 2 { print $4 }')
+[ "$free" -ge "$need" ] || die "ổ đĩa sắp đầy: còn $((free / 1024)) MB, cần $((need / 1024)) MB."
+mkdir "$new"
+
+# One transaction sees the counts, the list of files and the dump, whatever is saved meanwhile.
+# Its output: the counts on the first line, one line per file, an empty line, the dump.
+# shellcheck disable=SC2086 # one word per table
+sql <<SQL | {
+begin isolation level repeatable read read only;
+$(count_rows $tables)
+select sha256 || '  ../files/' || storage_key from test_assets order by storage_key;
+\echo
+select pg_export_snapshot() as snapshot \gset
+\setenv SNAPSHOT :snapshot
+\! pg_dump -U npa_owner -d npa -Fc --snapshot="\$SNAPSHOT" </dev/null
+\if :SHELL_ERROR
+  do \$\$ begin raise exception 'pg_dump failed'; end \$\$;
+\endif
+commit;
+SQL
+  IFS= read -r counts
+  printf '{\n  "created_at": "%s",\n  "commit": "%s",\n  "counts": %s\n}\n' \
+    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$commit" "$counts" >"$new/manifest.json"
+  while IFS= read -r line && [ -n "$line" ]; do echo "$line"; done >"$new/files"
+  cat >"$new/db.dump"
+} || die "không chép được database."
+compose exec -T db pg_dumpall -U npa_owner --roles-only --no-role-passwords >"$new/roles.sql" ||
+  die "không chép được quyền của các role."
+compose exec -T db pg_restore -f /dev/null <"$new/db.dump" || die "bản chép database không đọc lại được."
+
+# After the dump, so it has every file the dump names. Names never change: only new files are copied.
+files "$dir/files" 'mc mirror -q s/npa-files /backup >/dev/null' || die "không chép được file đề."
+
+(cd "$new" && sha db.dump roles.sql manifest.json && cat files) >"$new/SHA256SUMS"
+rm "$new/files"
+check_copy "$new" || die "bản vừa chép không đủ. Chạy lại; vẫn lỗi ở một file trong files/ thì xóa file đó rồi chạy lại."
+sync
+mv "$new" "${new%.partial}"
+done=1
+
+copies "$dir" | sort -r | tail -n +$((keep + 1)) | while read -r old; do rm -rf "${dir:?}/$old"; done
+echo "XONG: ${new%.partial} ($(du -sh "${new%.partial}" | cut -f1 | tr -d ' '); mọi file đề: $(du -sh "$dir/files" | cut -f1 | tr -d ' '))"
