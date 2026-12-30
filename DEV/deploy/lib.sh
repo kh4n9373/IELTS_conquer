@@ -6,9 +6,16 @@ die() { echo "DỪNG: $*" >&2; exit 1; }
 # One of these scripts at a time, until its last child ends. A script that another one calls has the lock already.
 lock() {
   [ -z "${PANXG_LOCKED:-}" ] || return 0
-  exec 9>.lock
-  flock -n 9 || die "đang có lệnh khác chạy trên máy chủ này. Xem nó tới đâu: cat deploy/last-run.log
-Chờ nó xong rồi chạy lại."
+  local other pid
+  exec 9>>.lock
+  if ! flock -n 9; then
+    read -r other pid <.lock || true
+    die "đang có lệnh khác chạy, hoặc đang chờ trả lời ở một cửa sổ khác: deploy/$other
+Còn cửa sổ đó thì trả lời nó, hoặc bấm Ctrl+C ở đó. Không còn thì gõ: kill $pid
+Phần thay bản đã bắt đầu thì vẫn tự chạy tới cùng: cat deploy/last-run.log
+Rồi chạy lại lệnh này."
+  fi
+  echo "${0##*/} $$" >.lock
   export PANXG_LOCKED=1
 }
 
@@ -24,27 +31,27 @@ rename() { local s; for s in migrate api web; do docker tag "panxg-$s:$1" "panxg
 start() {
   rm -f .good
   # A replacement that was killed leaves containers named <old id>_panxg-..., and Compose stumbles over them.
-  # The label leaves the copy of restore-drill.sh alone.
-  docker ps -aq --filter 'name=^[0-9a-f]{12}_panxg-' --filter label=com.docker.compose.project=panxg | xargs -r docker rm -f >/dev/null
+  docker ps -aq --filter label=com.docker.compose.project=panxg --filter 'name=^[0-9a-f]{12}_panxg-' | xargs -r docker rm -f >/dev/null
   compose up -d --wait --wait-timeout 300
 }
 passed() { git rev-parse HEAD >.good; }
 
 # away <function>: runs it to its end, also when this terminal goes away. Its output stays in last-run.log.
 away() {
-  local job shown="" code=0
+  local job code=0
   echo "Từ đây lệnh tự chạy tới cùng, kể cả khi mất kết nối. Xem kết quả: cat deploy/last-run.log"
   trap '' HUP INT TERM
   trap - EXIT
+  : >last-run.log
+  chmod 600 last-run.log
   set -m # a process group of its own, which Ctrl+C and a closed window do not reach
-  (echo "== ${0##*/}, $(date '+%H:%M %d/%m/%Y %Z')"; "$@") >last-run.log 2>&1 </dev/null &
+  (echo "== ${0##*/}, $(date '+%H:%M %d/%m/%Y %Z')"; "$@") >>last-run.log 2>&1 </dev/null &
   job=$!
   set +m
-  trap 'kill $shown; echo "Lệnh vẫn đang chạy tiếp. Xem kết quả: cat deploy/last-run.log"; exit 130' HUP INT TERM
-  tail -n +1 -f last-run.log 9>&- & # after the trap: a signal ignored here would be ignored by tail too
-  shown=$!
+  trap 'echo "Lệnh vẫn đang chạy tiếp. Xem kết quả: cat deploy/last-run.log"; exit 130' HUP INT TERM
+  exec 8<last-run.log # each `cat` goes on where the one before it stopped
+  while kill -0 "$job" 2>/dev/null; do cat <&8; sleep 1; done
   wait "$job" || code=$?
-  sleep 1 # tail shows the last lines
-  kill "$shown"
+  cat <&8
   exit "$code"
 }

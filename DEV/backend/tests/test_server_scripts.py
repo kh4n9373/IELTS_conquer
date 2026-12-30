@@ -23,6 +23,7 @@ STAND_INS = {
     "docker": """
 case "$*" in
   tag*:previous*:latest) [ -z "${IMAGES_GONE:-}" ] ;;
+  "image inspect"*) [ -z "${IMAGES_GONE:-}" ] ;;
   "volume inspect"*) [ -n "${OLD_DATA:-}" ] ;;
   *" build"*) [ -z "${BUILD_FAILS:-}" ] || exit 1 ;;
   *" up "*) sleep "${UP_TAKES:-0}"; [ -z "${UP_FAILS:-}" ] || exit 1 ;;
@@ -32,6 +33,7 @@ case "$*" in
 esac""",
     "curl": """
 case "$*" in
+  *--resolve*) [ -z "${SITE_DOWN:-}" ] ;;
   *cdn-cgi/trace*) printf 'fl=1\\nip=203.0.113.7\\n' ;;
   *api.github.com*) [ -z "${CI-success}" ] || printf '  "conclusion": %s,\\n' "${CI-\\"success\\"}" ;;
 esac""",
@@ -209,11 +211,46 @@ LISTEN 0 4096 127.0.0.1:6010 0.0.0.0:* users:(("sshd",pid=10,fd=7))"""
 
 
 def test_setup_asks_before_it_restarts_the_site_during_an_attempt(server: Server) -> None:
-    typed = "thi.test.local\n\n"
-    code, out = server.run("setup.sh", typed=typed + "\n", OPEN_AFTER_BUILD="2")
+    assert server.run("setup.sh", typed="thi.test.local\n\n")[0] == 0
+    code, out = server.run("setup.sh", typed="\n\n\n", OPEN_AFTER_BUILD="2")
     assert code != 0 and "2 Lượt làm" in out and not server.called(" up ")
-    assert server.run("setup.sh", typed=typed + "tiep tuc\n", OPEN_AFTER_BUILD="2")[0] == 0
+    assert server.run("setup.sh", typed="\n\ntiep tuc\n", OPEN_AFTER_BUILD="2")[0] == 0
     assert server.called(" up ")
+
+
+def test_setup_brings_a_dead_site_back_without_a_question(server: Server) -> None:
+    assert server.run("setup.sh", typed="thi.test.local\n\n")[0] == 0
+    code, out = server.run("setup.sh", typed="\n\n", OPEN_AFTER_BUILD="2", SITE_DOWN="1")
+    assert code == 0 and server.called(" up "), out
+
+
+def test_setup_starts_the_images_it_has_when_it_cannot_build(server: Server) -> None:
+    typed = "thi.test.local\n\n"
+    code, out = server.run("setup.sh", typed=typed, BUILD_FAILS="1", IMAGES_GONE="1")
+    assert code != 0 and "không dựng được" in out and not server.called(" up ")
+    code, out = server.run("setup.sh", typed=typed, BUILD_FAILS="1")
+    assert code == 0 and server.called(" up ")
+    assert "KHÔNG dựng lại được" in out and out.count(server.first[:7]) == 2
+    # An update that lost its power during the build: the images may be of either version.
+    (server.deploy / ".good").write_text("0" * 40)
+    code, _ = server.run("setup.sh", typed=typed, BUILD_FAILS="1")
+    assert code != 0 and not server.called(" up ")
+
+
+def test_only_the_owner_reads_the_kept_result_and_an_old_one_is_not_shown(server: Server) -> None:
+    log = server.deploy / "last-run.log"
+    log.write_text("XONG from long ago\n")
+    log.chmod(0o644)
+    code, out = server.run("setup.sh", typed="thi.test.local\n\n")
+    assert code == 0 and "long ago" not in out + log.read_text()
+    assert stat.S_IMODE(log.stat().st_mode) == 0o600
+    assert server.called("--filter label=com.docker.compose.project=panxg --filter name=")
+
+
+def test_a_refused_script_names_the_one_that_has_the_lock(server: Server) -> None:
+    assert server.run("setup.sh", typed="thi.test.local\n\n")[0] == 0
+    code, out = server.run("update.sh", LOCKED="1")
+    assert code != 0 and re.search(r"deploy/setup\.sh.*kill \d+", out, re.DOTALL)
 
 
 # ---- update.sh ----

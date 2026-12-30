@@ -122,9 +122,23 @@ systemctl daemon-reload
 systemctl enable -q --now panxg-backup.timer || die "chưa bật được sao lưu hằng đêm."
 
 echo "Đang dựng và chạy. Lần đầu mất vài phút..."
-compose build || die "không dựng được. Xem lỗi ở trên, rồi chạy lại."
-open=$(open_attempts 2>/dev/null) || open=0 # a first installation, or the site is down
-if [ "$open" != 0 ]; then
+not_built=
+if ! compose build; then
+  # Without the Internet the images of this very version may still be here. They are of this version unless
+  # .good names another one: then an update lost its power during the build.
+  docker image inspect panxg-migrate panxg-api panxg-web >/dev/null 2>&1 &&
+    [ "$(cat .good 2>/dev/null || git rev-parse HEAD)" = "$(git rev-parse HEAD)" ] ||
+    die "không dựng được. Xem lỗi ở trên, rồi chạy lại."
+  not_built="KHÔNG dựng lại được, dùng bản đã dựng sẵn trên máy: $(git log -1 --format='%h, ngày %cs')"
+  echo "CHÚ Ý: $not_built. Lỗi dựng ở ngay trên."
+fi
+
+# A site that is down hurts nobody by a restart, and its attempts stay open until it is back.
+healthy() {
+  [ -n "$old_domain" ] && curl -fsS -o /dev/null --max-time 20 --retry 2 --retry-delay 2 --retry-all-errors \
+    --resolve "$old_domain:443:127.0.0.1" "https://$old_domain/api/health" 2>/dev/null
+}
+if healthy && open=$(open_attempts || echo "một số") && [ "$open" != 0 ]; then
   echo "Đang có $open Lượt làm chưa nộp, và trang có thể ngắt vài giây. Bài đã lưu không mất."
   read -rp "Gõ \"tiep tuc\" để làm ngay, Enter để dừng: " answer || true
   [ "$answer" = "tiep tuc" ] || die "chưa khởi động lại gì. Chạy lại khi không có ai thi."
@@ -140,6 +154,6 @@ Lần chạy trước đã khôi phục xong rồi mới dừng ở bước khá
     die "chưa có chứng chỉ HTTPS. Mở cổng 80 và 443 ở trang của nhà cung cấp máy chủ, rồi chạy lại."
   ./smoke.sh || die "trang đã chạy nhưng có mục KHÔNG ĐẠT ở trên."
   passed
-  echo "XONG: https://$domain"
+  echo "XONG: https://$domain${not_built:+ ($not_built)}"
 }
 away swap

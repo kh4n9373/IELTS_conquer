@@ -13,7 +13,7 @@ check_attempts() {
   open=$(open_attempts) ||
     die "Không đếm được Lượt làm đang mở. Trang đang hỏng sẵn thì chạy: deploy/update.sh --force"
   [ "$open" = 0 ] || die "đang có $open Lượt làm chưa nộp. Chưa cập nhật gì.
-Chờ nộp xong rồi chạy lại. Vẫn muốn cập nhật ngay: deploy/update.sh --force"
+Chờ nộp xong rồi chạy lại. Trang đang hỏng, hoặc vẫn muốn cập nhật ngay: deploy/update.sh --force"
 }
 
 [ -z "$(git status --porcelain --untracked-files=no)" ] || die "có file code bị sửa trên máy chủ (xem: git status). Chưa cập nhật gì."
