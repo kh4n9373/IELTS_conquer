@@ -1422,6 +1422,25 @@ def test_a_refused_admin_is_reported_without_the_row_or_the_address(
         assert private not in said
 
 
+@pytest.mark.parametrize(
+    ("password", "said"), [("short-1", "từ 12 đến 200 ký tự"), (NEW_PASSWORD, "đã có tài khoản")]
+)
+def test_a_refused_admin_is_told_why_in_plain_words(
+    h: Harness, monkeypatch: pytest.MonkeyPatch, password: str, said: str
+) -> None:
+    email = fresh("cli")
+    before = h.create_user(email, "teacher")
+    monkeypatch.setenv("DATABASE_OWNER_URL", h.db.url)
+    monkeypatch.setenv("ADMIN_EMAIL", email)
+    monkeypatch.setenv("ADMIN_PASSWORD", password)
+    with pytest.raises(SystemExit) as stopped:
+        create_admin_command()
+    assert said in str(stopped.value.code) and password not in str(stopped.value.code)
+    assert h.owner_rows("select id, role from users where email = %s", (email,)) == [
+        {"id": before, "role": "teacher"}
+    ]
+
+
 # ---- npa-password-link: for as long as the server cannot send mail ----
 
 

@@ -1,0 +1,244 @@
+"""The scripts of deploy/ that install, update and roll back a server, with stand-ins for Docker, apt,
+DNS and the Internet. Git and the files are real. Each stand-in writes its call to a log."""
+
+import os
+import shutil
+import stat
+import subprocess
+from pathlib import Path
+
+import pytest
+
+DEPLOY = Path(__file__).parents[2] / "deploy"
+IP = "203.0.113.7"
+SECRETS = ("POSTGRES_PASSWORD", "APP_DB_PASSWORD", "S3_ACCESS_KEY", "S3_SECRET_KEY")
+MIGRATIONS = "DEV/backend/npa_api/migrations"
+STAND_INS = {
+    "docker": """
+case "$*" in
+  "volume inspect"*) [ -n "${OLD_DATA:-}" ] ;;
+  *" build"*) [ -z "${BUILD_FAILS:-}" ] || exit 1 ;;
+  *" up "*) [ -z "${UP_FAILS:-}" ] || exit 1 ;;
+  *psql*)
+    if grep -q " build" "$CALLS"; then echo "${OPEN_AFTER_BUILD-0}"; exit; fi
+    echo "${OPEN_ATTEMPTS-0}"; [ -n "${OPEN_ATTEMPTS-0}" ] ;;
+esac""",
+    "curl": """
+case "$*" in
+  *cdn-cgi/trace*) printf 'fl=1\\nip=203.0.113.7\\n' ;;
+  *api.github.com*) [ -z "${CI-success}" ] || printf '  "conclusion": %s,\\n' "${CI-\\"success\\"}" ;;
+esac""",
+    "dig": 'case "$*" in *AAAA*) echo "${AAAA:-}" ;; *) echo "${A-203.0.113.7}" ;; esac',
+    "ss": 'echo "${BUSY:-}"',
+    "id": "echo 0",
+    "sshd": "printf 'port 2222\\n'",
+    "ufw": "",
+    "apt-get": "",
+    "timedatectl": "",
+    "unattended-upgrade": "",
+}
+
+
+class Server:
+    def __init__(self, folder: Path) -> None:
+        self.origin, self.repo, self.calls = folder / "origin", folder / "panxg", folder / "calls"
+        self.deploy = self.repo / "DEV" / "deploy"
+        bin_dir = folder / "bin"
+        bin_dir.mkdir()
+        for name, body in STAND_INS.items():
+            (bin_dir / name).write_text(f'#!/bin/sh\necho "{name} $*" >> "$CALLS"\n{body}\n')
+            (bin_dir / name).chmod(0o755)
+        self.env = {
+            "PATH": f"{bin_dir}:{os.environ['PATH']}", "HOME": str(folder), "CALLS": str(self.calls),
+            "GIT_CONFIG_NOSYSTEM": "1",
+        }  # fmt: skip
+        private = shutil.ignore_patterns("*.env", ".previous")
+        shutil.copytree(DEPLOY, self.origin / "DEV" / "deploy", ignore=private)
+        (self.origin / "DEV" / "deploy" / "smoke.sh").write_text('#!/bin/sh\nexit "${SMOKE:-0}"\n')
+        shutil.copy(DEPLOY.parent / ".gitignore", self.origin / "DEV")
+        self.git("init", "-qb", "main", at=self.origin)
+        self.first = self.release("first")
+        self.git("clone", "-q", str(self.origin), str(self.repo), at=folder)
+
+    def git(self, *args: str, at: Path | None = None) -> str:
+        who = ("-c", "user.name=t", "-c", "user.email=t@test.local")
+        done = subprocess.run(
+            ["git", *who, *args], cwd=at or self.repo, env=self.env, capture_output=True, text=True
+        )
+        assert done.returncode == 0, done.stderr
+        return done.stdout.strip()
+
+    def release(self, name: str, path: str = "DEV/app.txt") -> str:
+        """A new version on GitHub."""
+        (self.origin / path).parent.mkdir(parents=True, exist_ok=True)
+        (self.origin / path).write_text(name)
+        self.git("add", "-A", at=self.origin)
+        self.git("commit", "-qm", name, at=self.origin)
+        return self.git("rev-parse", "HEAD", at=self.origin)
+
+    def run(self, script: str, *args: str, typed: str = "", **settings: str) -> tuple[int, str]:
+        self.calls.write_text("")
+        done = subprocess.run(
+            [str(self.deploy / script), *args],
+            env=self.env | settings, input=typed, capture_output=True, text=True,
+        )  # fmt: skip
+        return done.returncode, done.stdout + done.stderr
+
+    def called(self, what: str) -> bool:
+        return what in self.calls.read_text()
+
+    @property
+    def version(self) -> str:
+        return self.git("rev-parse", "HEAD")
+
+    @property
+    def settings(self) -> dict[str, str]:
+        lines = (self.deploy / ".env").read_text().splitlines()
+        assert len(lines) == len({line.split("=")[0] for line in lines})
+        return dict(line.split("=", 1) for line in lines)
+
+
+@pytest.fixture
+def server(tmp_path: Path) -> Server:
+    return Server(tmp_path)
+
+
+GOOGLE_ID = "123-abc.apps.googleusercontent.com"
+
+
+# ---- setup.sh ----
+
+
+def test_setup_makes_the_passwords_once_and_never_prints_them(server: Server) -> None:
+    code, out = server.run("setup.sh", typed="https://Thi.Test.Local/\n\n")
+    assert code == 0, out
+    first = server.settings
+    assert first["SITE_ADDRESS"] == "thi.test.local" and first["PUBLIC_URL"] == "https://thi.test.local"
+    assert len({first[name] for name in SECRETS}) == 4 and all(len(first[name]) == 48 for name in SECRETS)
+    assert stat.S_IMODE((server.deploy / ".env").stat().st_mode) == 0o600
+    assert not any(first[name] in out + server.calls.read_text() for name in SECRETS)
+    assert server.called("ufw allow 22/tcp") and server.called("ufw allow 2222/tcp")
+
+    # The second time: Enter keeps the name, and the Google ID can be added.
+    code, out = server.run("setup.sh", typed=f"\n{GOOGLE_ID}\n", OLD_DATA="1")
+    assert code == 0, out
+    assert server.settings == first | {"GOOGLE_CLIENT_ID": GOOGLE_ID}
+    assert not server.called("down") and not server.called("volume rm")
+
+
+@pytest.mark.parametrize(
+    ("typed", "world", "said"),
+    [
+        ("thi.test.local\n\n", {"A": "198.51.100.9"}, f"phải trỏ về {IP}"),
+        ("thi.test.local\n\n", {"A": ""}, f"phải trỏ về {IP}"),
+        ("thi.test.local\n\n", {"A": f"{IP}\n198.51.100.9"}, f"phải trỏ về {IP}"),
+        ("thi.test.local\n\n", {"AAAA": "2001:db8::1"}, "Xóa bản ghi AAAA"),
+        ("thi.test.local\n\n", {"BUSY": 'LISTEN 0 511 *:80 users:(("apache2",pid=7))'}, "apache2"),
+        ("khong phai ten mien\n\n", {}, "Tên miền không đúng"),
+        ("thi.test.local\nGOCSPX-zorb\n", {}, "Client ID không đúng"),
+        ("thi.test.local\n\n", {"OLD_DATA": "1"}, "mất file deploy/.env"),
+    ],
+)
+def test_setup_stops_before_it_starts_anything(
+    server: Server, typed: str, world: dict[str, str], said: str
+) -> None:
+    code, out = server.run("setup.sh", typed=typed, **world)
+    assert code != 0 and said in out and "GOCSPX" not in out
+    assert not server.called(" up ") and not server.called("ufw")
+    assert not (server.deploy / ".env").exists()
+
+
+# ---- update.sh ----
+
+
+def test_update_builds_the_newest_version_before_it_replaces_the_running_one(server: Server) -> None:
+    new = server.release("second")
+    code, out = server.run("update.sh")
+    assert code == 0, out
+    assert server.version == new
+    assert (server.deploy / ".previous").read_text().strip() == server.first
+    calls = server.calls.read_text()
+    assert calls.index(" build") < calls.index(" up ")
+    assert not server.git("status", "--porcelain")
+
+    code, out = server.run("update.sh")
+    assert code == 0 and "bản mới nhất" in out and not server.called(" up ")
+    assert (server.deploy / ".previous").read_text().strip() == server.first
+
+
+@pytest.mark.parametrize(
+    ("world", "said"),
+    [
+        ({"BUILD_FAILS": "1"}, "Bản đang chạy giữ nguyên"),
+        ({"OPEN_ATTEMPTS": "3"}, "3 Lượt làm"),
+        ({"OPEN_AFTER_BUILD": "2"}, "2 Lượt làm"),
+        ({"OPEN_ATTEMPTS": ""}, "Không đếm được"),
+        ({"CI": '"failure"'}, "failure"),
+        ({"CI": "null"}, "chưa kiểm tra xong"),
+        ({"CI": ""}, "chưa kiểm tra xong"),
+    ],
+)
+def test_update_that_stops_leaves_the_old_version(server: Server, world: dict[str, str], said: str) -> None:
+    server.release("second")
+    code, out = server.run("update.sh", **world)
+    assert code != 0 and said in out
+    assert server.version == server.first and not server.called(" up ")
+    assert not (server.deploy / ".previous").exists()
+
+
+def test_update_goes_on_with_open_attempts_only_when_forced(server: Server) -> None:
+    new = server.release("second")
+    assert server.run("update.sh", "--fast")[0] != 0 and server.version == server.first
+    assert server.run("update.sh", "--force", OPEN_ATTEMPTS="3")[0] == 0 and server.version == new
+
+
+@pytest.mark.parametrize("world", [{"UP_FAILS": "1"}, {"SMOKE": "1"}])
+def test_an_unhealthy_new_version_prints_the_way_back(server: Server, world: dict[str, str]) -> None:
+    server.release("second")
+    code, out = server.run("update.sh", **world)
+    assert code != 0 and "deploy/rollback.sh" in out
+    assert server.run("rollback.sh")[0] == 0 and server.version == server.first
+
+
+# ---- rollback.sh ----
+
+
+def test_rollback_goes_back_once(server: Server) -> None:
+    assert "Chưa có bản trước" in server.run("rollback.sh")[1]
+    server.release("second")
+    server.run("update.sh")
+    code, out = server.run("rollback.sh")
+    assert code == 0, out
+    assert server.version == server.first and server.called(" up ")
+    code, out = server.run("rollback.sh")
+    assert code != 0 and "Chưa có bản trước" in out
+
+
+def test_rollback_that_cannot_build_keeps_the_version_that_runs(server: Server) -> None:
+    new = server.release("second")
+    server.run("update.sh")
+    code, out = server.run("rollback.sh", BUILD_FAILS="1")
+    assert code != 0 and "giữ nguyên" in out and not server.called(" up ")
+    assert server.version == new and server.run("rollback.sh")[0] == 0
+
+
+def test_rollback_over_a_change_of_the_database_lists_it_and_asks(server: Server) -> None:
+    new = server.release("select 1", f"{MIGRATIONS}/0099_zorb.sql")
+    server.run("update.sh")
+    for typed in ("\n", "khong\n", ""):
+        code, out = server.run("rollback.sh", typed=typed)
+        assert code != 0 and "0099_zorb.sql" in out and not server.called("docker")
+        assert server.version == new
+    assert server.run("rollback.sh", typed="quay lai\n")[0] == 0 and server.version == server.first
+
+
+# ---- create-admin.sh ----
+
+
+def test_create_admin_puts_the_password_in_no_command_line(server: Server) -> None:
+    code, out = server.run("create-admin.sh", typed="ceo@test.local\nzorb password 1\nzorb password 1\n")
+    assert code == 0, out
+    assert server.called("npa-create-admin")
+    assert "zorb" not in out + server.calls.read_text()
+    code, out = server.run("create-admin.sh", typed="ceo@test.local\nzorb password 1\nzorb password 2\n")
+    assert code != 0 and "không giống nhau" in out and not server.called("npa-create-admin")

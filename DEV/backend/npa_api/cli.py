@@ -55,17 +55,21 @@ def create_admin_command() -> None:
     # The password comes from the environment so it never lands in shell history.
     password = _required("ADMIN_PASSWORD")
     if not 12 <= len(password) <= 200:
-        sys.exit("ADMIN_PASSWORD must be 12 to 200 characters")
+        sys.exit("Chưa tạo admin: mật khẩu phải có từ 12 đến 200 ký tự.")
     try:
         email = normalize_email(_required("ADMIN_EMAIL"))
     except ValueError:
-        sys.exit("ADMIN_EMAIL is not a valid email")
+        sys.exit("Chưa tạo admin: email không đúng dạng.")
     with _transaction("DATABASE_OWNER_URL") as conn:
-        conn.execute(
-            "insert into users (email, password_hash, display_name, role) values (%s, %s, 'Admin', 'admin')",
-            (email, hash_password(password)),
-        )
-    print(f"Admin created: {email}")
+        try:
+            conn.execute(
+                "insert into users (email, password_hash, display_name, role)"
+                " values (%s, %s, 'Admin', 'admin')",
+                (email, hash_password(password)),
+            )
+        except psycopg.errors.UniqueViolation as err:
+            sys.exit(f"Chưa tạo admin: email này đã có tài khoản, giữ nguyên như cũ. ({type_name(err)})")
+    print(f"Đã tạo admin: {email}")
 
 
 @dataclass(frozen=True)

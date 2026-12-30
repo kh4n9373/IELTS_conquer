@@ -30,3 +30,4 @@ __pycache__/
 
 # Settings of a server copy: secrets
 /deploy/*.env
+/deploy/.previous

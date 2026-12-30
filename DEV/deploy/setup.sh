@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# Installs the app on an Ubuntu server. Run it again to change the domain or the Google Client ID, or
+# to start everything: it keeps the passwords and the data. Guide: HUONG_DAN.md
+set -euo pipefail
+cd "$(dirname "$0")"
+compose() { docker compose -f compose.yml "$@"; }
+die() { echo "DỪNG: $*" >&2; exit 1; }
+apt() { DEBIAN_FRONTEND=noninteractive apt-get -qq -o DPkg::Lock::Timeout=600 "$@" >/dev/null; }
+
+setting() { [ ! -f .env ] || sed -n "s/^$1=//p" .env; }
+# Whole file at once, so a full disk cannot leave half of it. No secret reaches a command line: printf is built in.
+save() (
+  umask 077
+  { [ ! -f .env ] || grep -v "^$1=" .env || true; printf '%s=%s\n' "$1" "$2"; } >.env.new && mv .env.new .env
+)
+
+[ "$(id -u)" = 0 ] || die "cần quyền root. Gõ: sudo -i, vào lại thư mục này rồi chạy lại."
+
+old_domain=$(setting SITE_ADDRESS)
+read -rp "Tên miền, ví dụ thi.example.com${old_domain:+ (Enter để giữ $old_domain)}: " domain
+domain=$(printf %s "${domain:-$old_domain}" | tr '[:upper:]' '[:lower:]' | sed -E 's#^https?://##; s#[/ ]+$##')
+[[ $domain =~ ^([a-z0-9-]+\.)+[a-z][a-z0-9-]*[a-z0-9]$ ]] || die "Tên miền không đúng. Chỉ gõ tên, ví dụ thi.example.com"
+old_google=$(setting GOOGLE_CLIENT_ID)
+read -rp "Google Client ID (${old_google:+đã có, }Enter để bỏ qua): " google
+google=${google:-$old_google}
+# The value is not repeated: people paste the client secret here.
+[[ -z $google || $google =~ ^[a-z0-9-]+\.apps\.googleusercontent\.com$ ]] ||
+  die "Client ID không đúng: phải kết thúc bằng .apps.googleusercontent.com. Không dán Client secret vào đây."
+
+if ! type dig ss ufw curl openssl unattended-upgrade >/dev/null 2>&1; then
+  echo "Đang cài các công cụ của Ubuntu..."
+  apt update
+  apt install ca-certificates curl bind9-dnsutils iproute2 openssl ufw unattended-upgrades
+fi
+
+ip=$(curl -4fsS --max-time 20 https://1.1.1.1/cdn-cgi/trace | sed -n 's/^ip=//p') || die "máy chủ không ra được Internet."
+lookup() { dig +short +time=5 "$1" "$domain" @1.1.1.1; } # asks outside: /etc/hosts of a server may name itself
+a=$(lookup A) && aaaa=$(lookup AAAA) || die "không hỏi được DNS. Chạy lại sau một phút."
+a=$(grep -E '^[0-9.]+$' <<<"$a" || true)
+[ "$a" = "$ip" ] || die "$domain phải trỏ về $ip, hiện là: ${a:-chưa có bản ghi A}.
+Ở nơi quản lý tên miền: tạo đúng một bản ghi A có giá trị $ip (Cloudflare: tắt đám mây cam). Chờ 10 phút rồi chạy lại."
+! grep -q : <<<"$aaaa" || die "$domain có bản ghi AAAA (IPv6). Xóa bản ghi AAAA, chỉ giữ bản ghi A. Chờ 10 phút rồi chạy lại."
+
+if [ -z "$(compose ps -q --status running web 2>/dev/null)" ]; then
+  busy=$(ss -Hltnp '( sport = :80 or sport = :443 )')
+  [ -z "$busy" ] || die "cổng 80 hoặc 443 đang bị chương trình khác dùng:
+$busy
+Tên chương trình nằm trong ngoặc kép. Tắt hẳn nó, ví dụ: systemctl disable --now apache2, rồi chạy lại."
+fi
+
+if ! docker compose version >/dev/null 2>&1; then
+  read -rp "Máy chưa có Docker. Cài từ download.docker.com? (Enter = cài, n = dừng): " answer
+  [ -z "$answer" ] || die "chưa cài gì."
+  echo "Đang cài Docker..."
+  . /etc/os-release
+  curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+  chmod a+r /etc/apt/keyrings/docker.asc
+  echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $VERSION_CODENAME stable" \
+    >/etc/apt/sources.list.d/docker.list
+  apt update
+  apt install docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+fi
+
+if [ -z "$(setting POSTGRES_PASSWORD)" ] && docker volume inspect panxg_db-data >/dev/null 2>&1; then
+  die "đã có dữ liệu nhưng mất file deploy/.env. Mật khẩu mới sẽ không mở được dữ liệu cũ. Tìm lại file đó, đừng xóa gì."
+fi
+save SITE_ADDRESS "$domain"
+save PUBLIC_URL "https://$domain"
+save GOOGLE_CLIENT_ID "$google"
+for name in POSTGRES_PASSWORD APP_DB_PASSWORD S3_ACCESS_KEY S3_SECRET_KEY; do
+  [ -n "$(setting $name)" ] || save $name "$(openssl rand -hex 24)"
+done
+
+# Docker opens its own ports past ufw. The database is closed because compose.yml binds it to 127.0.0.1.
+ssh_ports=$(sshd -T 2>/dev/null | awk '$1 == "port" { print $2 }') || true
+if [ -n "$ssh_ports" ]; then
+  for port in 22 80 443 $ssh_ports; do ufw allow "$port/tcp" >/dev/null; done
+  ufw --force enable >/dev/null
+else
+  echo "CHÚ Ý: không đọc được cổng SSH nên chưa bật tường lửa, để bạn không bị khóa ngoài."
+fi
+timedatectl set-ntp true || echo "CHÚ Ý: chưa bật được đồng bộ giờ. Giờ thi tính theo đồng hồ máy chủ."
+
+echo "Đang dựng và chạy. Lần đầu mất vài phút..."
+compose up -d --build --wait --wait-timeout 300 || die "chưa chạy được. Xem mục \"Khi trang không mở được\" trong HUONG_DAN.md."
+echo "Đang chờ chứng chỉ HTTPS, tối đa 3 phút..."
+curl -fsS -o /dev/null --max-time 20 --retry 30 --retry-delay 5 --retry-max-time 180 --retry-all-errors \
+  "https://$domain/api/health" 2>/dev/null ||
+  die "chưa có chứng chỉ HTTPS. Mở cổng 80 và 443 ở trang của nhà cung cấp máy chủ, rồi chạy lại."
+./smoke.sh || die "trang đã chạy nhưng có mục KHÔNG ĐẠT ở trên."
+echo "XONG: https://$domain"

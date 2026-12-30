@@ -59,3 +59,21 @@ def test_an_address_that_cannot_be_read_is_not_printed(tmp_path: Path) -> None:
     out = smoke(tmp_path, DATABASE_URL=f"postgres://npa_owner:{PASSWORD}%zz@db/npa")
     assert PASSWORD not in out
     assert "khi chưa có danh tính (cần: ok, có: ProgrammingError)" in out
+
+
+@pytest.mark.parametrize(
+    ("open_port", "result"),
+    [("none", "ĐẠT        Cổng"), (":15432/", "có: 15432)"), (":3000/", "có: 3000)")],
+)
+def test_a_port_that_answers_from_outside_is_named(tmp_path: Path, open_port: str, result: str) -> None:
+    answers = f"*time_connect*{open_port}*) echo 0.012 ;; *time_connect*) echo 0.000000 ;;"
+    curl = f'#!/bin/sh\ncase "$*" in {answers} esac\n'
+    for name, script in (("docker", "#!/bin/sh\n"), ("curl", curl)):
+        (tmp_path / name).write_text(script)
+        (tmp_path / name).chmod(0o755)
+    done = subprocess.run(
+        [str(SMOKE), "https://thi.test.local"],
+        env={"PATH": f"{tmp_path}:{os.environ['PATH']}"}, capture_output=True, text=True,
+    )  # fmt: skip
+    [line] = [line for line in done.stdout.splitlines() if "Cổng" in line]
+    assert result in line

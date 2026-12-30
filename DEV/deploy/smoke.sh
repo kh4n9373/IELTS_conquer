@@ -33,6 +33,18 @@ check "Liệt kê kho file bị từ chối" "403 403 403" \
 check "Ghi và xóa file qua web bị từ chối" "403 403" \
   "$(status -X PUT -d x "$url/npa-files/tests/x.pdf") $(status -X DELETE "$url/npa-files/tests/x.pdf")"
 
+# On localhost some of these ports are open on purpose, for this machine only.
+if [ "${ask[1]}" = -s ]; then
+  host=${url#https://}
+  check "http:// tự chuyển sang https://" "$url/login" "$("${ask[@]}" -o /dev/null -w '%{redirect_url}' "http://$host/login")"
+  open=
+  for port in 5432 9000 3000 15432 19000; do
+    took=$(curl -s -o /dev/null --max-time 5 -w '%{time_connect}' "http://$host:$port/")
+    [ "$took" = 0.000000 ] || open="${open:+$open }$port" # it connected, whatever came after
+  done
+  check "Cổng của database, kho file và API đóng" "không cổng nào mở" "${open:-không cổng nào mở}"
+fi
+
 if [ -n "$(compose ps -q api 2>/dev/null)" ]; then
   check "API nối bằng npa_app, không đọc được dòng nào khi chưa có danh tính" "ok" "$(compose exec -T api python - <<'PY' 2>&1 | tail -1
 import os
