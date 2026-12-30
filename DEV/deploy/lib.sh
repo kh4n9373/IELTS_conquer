@@ -24,7 +24,8 @@ rename() { local s; for s in migrate api web; do docker tag "panxg-$s:$1" "panxg
 start() {
   rm -f .good
   # A replacement that was killed leaves containers named <old id>_panxg-..., and Compose stumbles over them.
-  docker ps -aq --filter 'name=^[0-9a-f]{12}_panxg-' | xargs -r docker rm -f >/dev/null
+  # The label leaves the copy of restore-drill.sh alone.
+  docker ps -aq --filter 'name=^[0-9a-f]{12}_panxg-' --filter label=com.docker.compose.project=panxg | xargs -r docker rm -f >/dev/null
   compose up -d --wait --wait-timeout 300
 }
 passed() { git rev-parse HEAD >.good; }

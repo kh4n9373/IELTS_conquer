@@ -31,6 +31,8 @@ remove() { # more than once: Docker may still finish what a stopped command aske
   return 1
 }
 if [ -n "${clean_only:-}" ]; then remove; echo "Đã xóa bản diễn tập."; exit; fi
+# On a server: no update changes the code under this, and no second drill removes this copy. A Mac has no flock.
+if type flock >/dev/null 2>&1; then lock; fi
 
 verdict="KHÔNG ĐẠT: bị dừng giữa chừng."
 passed=
