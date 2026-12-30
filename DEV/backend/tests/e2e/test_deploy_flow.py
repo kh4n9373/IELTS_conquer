@@ -379,14 +379,17 @@ def test_a_backup_that_fails_says_so_and_keeps_the_good_ones(copy: Copy, damaged
         assert code != 0 and said in out and "SAO LƯU LỖI" in out and "XONG" not in out, out
         assert sorted(p for p in folder.iterdir() if p.name != ".lock") == before
 
+    pdf = next(folder.glob("files/**/*.pdf"))
+    good = pdf.read_bytes()
+    pdf.unlink()  # one file to fetch: with every file here already, the file store is not needed
     for service, said in (("db", "database không trả lời"), ("minio", "không chép được file đề")):
         copy.run("stop", service)
         try:
             refused(said)
         finally:
             copy.up()
+    pdf.write_bytes(good)
     # Damaged here since the last night: the copy that names it must not count as good.
-    pdf = next(folder.glob("files/**/*.pdf"))
     pdf.write_bytes(b"damaged")
     refused(pdf.name)
     pdf.unlink()  # what the message says to do
