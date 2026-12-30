@@ -12,7 +12,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from datetime import timedelta
 from functools import partial
@@ -22,6 +22,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import httpx
+import psycopg
 import pytest
 from fakes import make_pdf
 from test_authoring_contract import Json, asset, broken, items, make, save
@@ -436,6 +437,62 @@ def test_an_error_while_settling_leaves_run_once(h: Harness, cookie: str) -> Non
     with pytest.raises(RuntimeError, match="database gone"):
         out.once()
     assert (s.job["state"], s.job["attempts"]) == ("running", 1)
+
+
+def cut_connections(h: Harness) -> None:
+    """The network between the worker and the database is gone, for every connection it has."""
+    h.owner_rows(
+        """select pg_terminate_backend(pid, 5000) from pg_stat_activity
+           where datname = current_database() and usename = 'npa_app'"""
+    )
+
+
+def look_until(done: Callable[[], bool], out: Outside) -> None:
+    """`run_loop` does the same: an error of the database is logged, and the worker looks again."""
+    for _ in range(10):
+        if done():
+            return
+        with suppress(psycopg.OperationalError):
+            out.once()
+    raise AssertionError("the worker did not come back")
+
+
+def test_connections_cut_between_two_jobs_cost_no_try(h: Harness, cookie: str) -> None:
+    out = Outside(h)
+    assert out.once() is False  # an open connection waits in the pool
+    s = seed(h, cookie, "scan")
+    cut_connections(h)
+    look_until(lambda: s.job["state"] == "done", out)
+    assert (s.job["attempts"], s.questions, out.readings) == (1, [1, 2], 1)
+
+
+@pytest.mark.parametrize("step", ["ocr", "parse", "insert page_texts", "insert questions"])
+def test_a_job_whose_connections_were_cut_is_done_again_and_only_once(
+    h: Harness, cookie: str, step: str
+) -> None:
+    s, out = seed(h, cookie, "scan"), Outside(h)
+    out.during[step] = lambda: cut_connections(h)
+    with suppress(psycopg.OperationalError):
+        out.once()
+    assert s.job["state"] in ("queued", "running") and s.job["attempts"] == 1 and s.questions == []
+    out.clock.at += timedelta(minutes=15, seconds=1)  # a job that could not be given back waits this long
+    look_until(lambda: s.job["state"] == "done", out)
+    assert (s.job["attempts"], s.questions, s.texts) == (2, [1, 2], [(1, "one"), (2, "two")])
+
+
+def test_connections_cut_in_all_three_tries_end_in_a_failure_that_can_be_retried(
+    h: Harness, cookie: str
+) -> None:
+    s, out = seed(h, cookie, "scan"), Outside(h)
+    for _ in range(3):
+        out.during["parse"] = lambda: cut_connections(h)
+        look_until(lambda: "parse" not in out.during, out)
+        out.clock.at += timedelta(minutes=15, seconds=1)
+    look_until(lambda: s.job["state"] == "failed", out)
+    assert s.questions == [] and s.job["attempts"] == 3
+    assert h.call(cookie, "POST", f"/api/tests/{s.test_id}/ocr").status == 200
+    look_until(lambda: s.job["state"] == "done", out)
+    assert s.questions == [1, 2]
 
 
 # ---- two workers ----

@@ -10,7 +10,7 @@ import signal
 import stat
 import subprocess
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -96,15 +96,19 @@ OWN_STAND_INS = {
 }
 
 
+def stand_ins(folder: Path, tools: dict[str, str]) -> None:
+    for name, body in tools.items():
+        (folder / name).write_text(f'#!/bin/sh\necho "{name} $*" >> "$CALLS"\n{body}\n')
+        (folder / name).chmod(0o755)
+
+
 class Server:
     def __init__(self, folder: Path) -> None:
         self.origin, self.repo, self.calls = folder / "origin", folder / "panxg", folder / "calls"
         self.deploy = self.repo / "DEV" / "deploy"
         bin_dir = folder / "bin"
         bin_dir.mkdir()
-        for name, body in STAND_INS.items():
-            (bin_dir / name).write_text(f'#!/bin/sh\necho "{name} $*" >> "$CALLS"\n{body}\n')
-            (bin_dir / name).chmod(0o755)
+        stand_ins(bin_dir, STAND_INS)
         (bin_dir / "remote.py").write_text(REMOTE)
         self.env = {
             "PATH": f"{bin_dir}:{os.environ['PATH']}", "HOME": str(folder), "CALLS": str(self.calls),
@@ -918,9 +922,7 @@ def backups(server: Server, tmp_path: Path) -> Path:
     }
     if not shutil.which("timeout"):  # macOS; called as: timeout --foreground -k 10 <seconds> <command>
         tools["timeout"] = """shift 3; perl -e 'alarm shift; exec @ARGV' "$@"; [ $? = 0 ] || exit 124"""
-    for name, body in tools.items():
-        (tmp_path / "bin" / name).write_text(f'#!/bin/sh\necho "{name} $*" >> "$CALLS"\n{body}\n')
-        (tmp_path / "bin" / name).chmod(0o755)
+    stand_ins(tmp_path / "bin", tools)
     server.env |= {"BACKUP_DIR": str(tmp_path / "backups"), "STARTED": str(tmp_path / "started")}
     return tmp_path / "backups"
 
@@ -1149,6 +1151,420 @@ def test_pull_can_install_itself_for_every_day(server: Server, remote: Path, tmp
 def test_pull_takes_only_a_name_of_a_server(server: Server, remote: Path, server_name: str) -> None:
     assert server.run("pull-backup.sh", server_name)[0] == 2
     assert not server.called("ssh")
+
+
+# ---- add-tunnel-user.sh ----
+
+PUBLIC_KEY = "ssh-ed25519 " + "AAAAC3NzaC1lZDI1NTE5AAAAI" + "B" * 43
+HOME_OF_TUNNEL = "tunnel-home"
+USERS = {  # the user database of the server is the file $PASSWD
+    "getent": 'grep "^$2:" "$PASSWD"',
+    "useradd": """
+while [ $# -gt 1 ]; do case "$1" in --home-dir) home=$2 ;; --comment) note=$2 ;; esac; shift; done
+echo "$1:x:999:999:$note:$home:/bin/sh" >>"$PASSWD" """,
+    "userdel": '[ -z "${BUSY_USER:-}" ] && : >"$PASSWD"',
+    "pkill": "",
+    "sshd": 'printf "allowtcpforwarding yes\nforcecommand none\n%s\n" "${SSHD_RULE:-permitopen any}"',
+}
+
+
+@pytest.fixture
+def tunnel_home(server: Server, tmp_path: Path) -> Path:
+    stand_ins(tmp_path / "bin", USERS)
+    (tmp_path / "passwd").write_text("")
+    server.env |= {"PASSWD": str(tmp_path / "passwd"), "TUNNEL_HOME": str(tmp_path / HOME_OF_TUNNEL)}
+    return tmp_path / HOME_OF_TUNNEL
+
+
+def test_the_key_of_the_worker_opens_two_ports_and_nothing_else(server: Server, tunnel_home: Path) -> None:
+    code, out = server.run("add-tunnel-user.sh", f"{PUBLIC_KEY} someone@mac")
+    assert code == 0 and "XONG" in out and "CHÚ Ý" not in out, out
+    keys = tunnel_home / ".ssh" / "authorized_keys"
+    [line] = keys.read_text().splitlines()
+    rules, _, rest = line.partition(" ssh-ed25519 ")
+    assert f"ssh-ed25519 {rest}" == f"{PUBLIC_KEY} panxg-worker"
+    assert rules.startswith("restrict,port-forwarding,") and "pty" not in rules and "agent" not in rules
+    assert re.findall(r'permitopen="([^"]+)"', rules) == ["127.0.0.1:15432", "127.0.0.1:19000"]
+    assert re.findall(r'permitlisten="([^"]+)"', rules) == ["127.0.0.1:1"]  # or -R could listen anywhere
+    # sshd reads the file as that user, who must not be able to change it.
+    assert stat.S_IMODE(keys.stat().st_mode) == 0o644 and stat.S_IMODE(keys.parent.stat().st_mode) == 0o755
+
+    # The one command the key can run names the version, also in the middle of an update.
+    [command] = re.findall(r'command="([^"]+)"', rules)
+    ask = ["sh", "-c", command]
+    assert subprocess.run(ask, capture_output=True, text=True).stdout.strip() == server.first
+    (server.deploy / ".good").unlink()
+    second = server.release("second")
+    server.git("fetch", "-q", "origin")
+    server.git("checkout", "-q", "--detach", second)
+    assert subprocess.run(ask, capture_output=True, text=True).stdout.strip() == second
+
+
+def test_a_new_key_replaces_the_old_one_and_remove_leaves_nothing(server: Server, tunnel_home: Path) -> None:
+    other = PUBLIC_KEY.replace("B", "C")
+    for key in (PUBLIC_KEY, other):
+        assert server.run("add-tunnel-user.sh", key)[0] == 0
+    assert other in (tunnel_home / ".ssh" / "authorized_keys").read_text()
+    assert PUBLIC_KEY not in (tunnel_home / ".ssh" / "authorized_keys").read_text()
+    assert not server.called("useradd")  # the user was there
+    for _ in range(2):
+        code, out = server.run("add-tunnel-user.sh", "--remove")
+        assert code == 0 and "XONG" in out, out
+        assert not tunnel_home.exists() and not Path(server.env["PASSWD"]).read_text()
+
+
+def test_the_tunnel_script_leaves_the_user_of_someone_else_alone(server: Server, tunnel_home: Path) -> None:
+    Path(server.env["PASSWD"]).write_text("panxg-tunnel:x:1001:1001:An:/home/an:/bin/bash\n")
+    for argument in (PUBLIC_KEY, "--remove"):
+        code, out = server.run("add-tunnel-user.sh", argument)
+        assert code != 0 and "người khác tạo" in out
+        assert not server.called("useradd") and not server.called("userdel") and not server.called("pkill")
+
+
+@pytest.mark.parametrize(
+    "key",
+    ["", "zorb", "ssh-rsa AAAA", f'command="sh" {PUBLIC_KEY}', PUBLIC_KEY[:-3], f"{PUBLIC_KEY}$(zorb)"],
+)
+def test_the_tunnel_script_takes_only_a_public_key(server: Server, tunnel_home: Path, key: str) -> None:
+    code, out = server.run("add-tunnel-user.sh", key)
+    assert code != 0 and "cách dùng" in out and not server.called("useradd") and not tunnel_home.exists()
+
+
+def test_the_tunnel_script_shows_a_rule_of_ssh_and_keeps_it(server: Server, tunnel_home: Path) -> None:
+    code, out = server.run("add-tunnel-user.sh", PUBLIC_KEY, SSHD_RULE="allowusers root")
+    assert code == 0 and "CHÚ Ý" in out and "allowusers root" in out
+
+
+# ---- worker.sh, on the Mac ----
+
+SITE = "https://thi.test.local"
+VALUES = {name: digit * 48 for name, digit in zip(SECRETS, "abcd", strict=True)}
+GEMINI = "zorb-gemini-key"
+# The server is a folder. `-N` is the tunnel, which holds until the file `cut` appears. The file `version` is
+# what the server runs, and the file `no` is why it does not take the key.
+SSH_WORKER = """
+import os, pathlib, re, socket, subprocess, sys, time
+args, home = sys.argv[1:], pathlib.Path(os.environ["HOME"])
+if "panxg-tunnel@" not in " ".join(args):  # the administrator
+    command = args[1].replace("sudo -n ", "").replace("/opt/panxg/DEV/deploy", os.environ["THERE"])
+    os.execvp("sh", ["sh", "-c", command])
+if (home / "no").exists():
+    sys.exit((home / "no").read_text())
+if "-N" not in args:
+    print((home / "version").read_text())
+    sys.exit()
+[path] = [a.partition("=")[2] for a in args if a.startswith("ControlPath=")]
+listener = socket.socket(socket.AF_UNIX)
+listener.bind(path)
+(home / "ssh.pid").write_text(str(os.getpid()))
+while not (home / "cut").exists():
+    time.sleep(0.05)
+os.unlink(path)
+sys.exit(255)
+"""
+# Writes down what it got. `reading` in its folder: a file is being read, so a stop has to wait for it.
+WORKER = """#!/bin/sh
+env >"$HOME/worker-env.new"; ps -o args= -p $$ >"$HOME/worker-args"; echo $$ >"$HOME/worker.pid"
+trap 'while [ -f "$HOME/reading" ]; do sleep 0.1; done; echo "worker ended by itself"; exit 0' TERM INT
+mv "$HOME/worker-env.new" "$HOME/worker-env"
+while [ ! -f "$HOME/crash" ]; do sleep 0.1; done
+exit 3
+"""
+
+
+def alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+class Mac:
+    """The Mac and the server are the same clone here: only `version` says what the server runs."""
+
+    def __init__(self, server: Server, home: Path) -> None:
+        self.server, self.home, self.process = server, home, None
+        dev = server.repo / "DEV"
+        for path, body in {
+            "backend/.venv/bin/npa-worker": WORKER,
+            "backend/.venv/bin/python": '#!/bin/sh\n[ ! -f "$HOME/bad" ] || ! cat "$HOME/bad" >&2\n',
+            "ocr/.venv/bin/python": "",
+            "ocr/home/models/x": "",
+        }.items():
+            (dev / path).parent.mkdir(parents=True, exist_ok=True)
+            (dev / path).write_text(body)
+            (dev / path).chmod(0o755)
+        tools = {
+            "ssh": 'exec python3 "$HOME/bin/tunnel.py" "$@"',
+            "uv": "",
+            "caffeinate": "",
+            "ssh-keygen": 'for f; do :; done; echo private >"$f"; echo "$PUBLIC_KEY me@mac" >"$f.pub"',
+        }
+        stand_ins(home / "bin", tools)
+        (home / "bin" / "tunnel.py").write_text(SSH_WORKER)
+        (home / "there").mkdir()
+        lines = {"SITE_ADDRESS": "thi.test.local", "PUBLIC_URL": SITE, **VALUES}
+        (home / "there/.env").write_text("".join(f"{k}={v}\n" for k, v in lines.items()))
+        added = '#!/bin/sh\necho "$1" >"$HOME/added"\n'
+        (home / "there/add-tunnel-user.sh").write_text(added)
+        (home / "there/add-tunnel-user.sh").chmod(0o755)
+        server.env |= {"THERE": str(home / "there"), "PUBLIC_KEY": PUBLIC_KEY, "VERSION_EVERY": "1"}
+        (home / "version").write_text(server.first)
+
+    def setup(self, typed: str = f"{GEMINI}\n") -> tuple[int, str]:
+        return self.server.run("worker.sh", "--setup", f"root@{IP}", typed=typed)
+
+    @property
+    def settings(self) -> Path:
+        return self.server.deploy / "worker.env"
+
+    @property
+    def said(self) -> str:
+        return (self.home / "said").read_text()
+
+    def start(self, **settings: str) -> None:
+        self.server.calls.write_text("")
+        with (self.home / "said").open("w") as said:
+            self.process = subprocess.Popen(
+                [str(self.server.deploy / "worker.sh")], env=self.server.env | settings,
+                stdin=subprocess.DEVNULL, stdout=said, stderr=said, start_new_session=True,
+            )  # fmt: skip
+        wait_for(lambda: "Đang chờ file đề" in self.said and (self.home / "worker-env").exists())
+
+    def press_ctrl_c(self) -> None:
+        assert self.process
+        os.killpg(self.process.pid, signal.SIGINT)  # as a terminal does: the whole group in the foreground
+
+    def ended(self) -> int:
+        """The exit code, once nothing that worker.sh started is left."""
+        assert self.process
+        code = self.process.wait(30)
+        for name in ("ssh.pid", "worker.pid"):
+            assert not alive(int((self.home / name).read_text())), name
+        return code
+
+
+@pytest.fixture
+def mac(server: Server, tmp_path: Path) -> Iterator[Mac]:
+    mac = Mac(server, tmp_path)
+    yield mac
+    if mac.process and mac.process.poll() is None:
+        mac.press_ctrl_c()
+        mac.press_ctrl_c()
+        mac.process.wait(30)
+
+
+def test_worker_setup_takes_the_passwords_and_shows_none(mac: Mac) -> None:
+    code, out = mac.setup()
+    assert code == 0 and "XONG" in out, out
+    text = mac.settings.read_text()
+    assert stat.S_IMODE(mac.settings.stat().st_mode) == 0o600
+    values = dict(line.split("=", 1) for line in text.splitlines() if not line.startswith("#"))
+    assert {values[n] for n in SECRETS[1:]} == {VALUES[n] for n in SECRETS[1:]}
+    assert values["PUBLIC_URL"] == SITE and values["HOST"] == IP and values["GEMINI_API_KEY"] == GEMINI
+    # The owner of the database stays on the server.
+    assert VALUES["POSTGRES_PASSWORD"] not in text and "POSTGRES_PASSWORD" not in values
+    assert (mac.home / "added").read_text() == f"{PUBLIC_KEY} me@mac\n"
+    for secret in (*VALUES.values(), GEMINI):
+        assert secret not in out + mac.server.calls.read_text()
+    assert mac.server.git("status", "--porcelain") == ""  # Git ignores all of it
+
+    # Again, after a new domain: what was typed in on the Mac stays.
+    mac.settings.write_text(text.replace("AI_EXPLANATIONS=", "AI_EXPLANATIONS=1"))
+    code, out = mac.setup(typed="\n")
+    assert code == 0 and mac.settings.read_text() == text.replace("AI_EXPLANATIONS=", "AI_EXPLANATIONS=1")
+    names = {line.split("=")[0] for line in (DEPLOY / "worker.env.example").read_text().splitlines()}
+    assert {n for n in names if not n.startswith("#")} == set(values)
+
+
+def test_worker_setup_without_a_gemini_key_says_so(mac: Mac) -> None:
+    code, out = mac.setup(typed="\n")
+    assert code != 0 and "GEMINI_API_KEY" in out and "XONG" not in out
+
+
+@pytest.mark.parametrize("name", ["", "-oProxyCommand=zorb", "root@a b", "root@$(zorb)", "root@-x"])
+def test_worker_setup_takes_only_a_name_of_a_server(mac: Mac, name: str) -> None:
+    assert mac.server.run("worker.sh", "--setup", name)[0] == 2
+    assert not mac.server.called("ssh")
+
+
+def test_the_worker_gets_the_settings_of_the_server_whatever_the_terminal_holds(mac: Mac) -> None:
+    assert mac.setup()[0] == 0
+    dev = {
+        "DATABASE_URL": "postgres://npa_app:dev@127.0.0.1:5433/npa", "DATABASE_OWNER_URL": "dev-owner",
+        "S3_ENDPOINT": "http://dev", "S3_BUCKET": "dev", "S3_SECRET_KEY": "dev", "GEMINI_API_KEY": "dev",
+        "GEMINI_MODEL": "dev", "AI_EXPLANATIONS": "1", "GROQ_API_KEY": "dev", "PGHOST": "dev",
+        "PGOPTIONS": "dev", "AWS_ENDPOINT_URL": "http://dev", "HTTPS_PROXY": "http://dev", "APP_ENV": "dev",
+    }  # fmt: skip
+    mac.start(**dev)
+    lines = mac.said.splitlines()
+    assert SITE in lines[0] and "TRANG THẬT" in lines[0] and "tắt" in lines[1]
+    got = dict(line.split("=", 1) for line in (mac.home / "worker-env").read_text().splitlines())
+    url = got["DATABASE_URL"]
+    assert url.startswith(f"postgres://npa_app:{VALUES['APP_DB_PASSWORD']}@127.0.0.1:25432/npa?options=")
+    assert got["S3_ENDPOINT"] == "http://127.0.0.1:29000" and got["S3_PUBLIC_ENDPOINT"] == SITE
+    assert (got["S3_BUCKET"], got["S3_ACCESS_KEY"]) == ("npa-files", VALUES["S3_ACCESS_KEY"])
+    assert (got["S3_SECRET_KEY"], got["GEMINI_API_KEY"]) == (VALUES["S3_SECRET_KEY"], GEMINI)
+    assert not got["AI_EXPLANATIONS"] and "dev" not in {v for k, v in got.items() if k != "HOME"}
+    assert not {"DATABASE_OWNER_URL", "PGHOST", "PGOPTIONS", "AWS_ENDPOINT_URL", "HTTPS_PROXY"} & set(got)
+    calls = mac.server.calls.read_text()
+    for secret in (*VALUES.values(), GEMINI):
+        assert secret not in mac.said + calls + (mac.home / "worker-args").read_text()
+    worker_pid = (mac.home / "worker.pid").read_text().strip()
+    assert f"caffeinate -i -w {worker_pid}\n" in calls
+
+
+def test_ctrl_c_ends_the_worker_and_the_tunnel(mac: Mac) -> None:
+    assert mac.setup()[0] == 0
+    mac.start()
+    mac.press_ctrl_c()
+    assert mac.ended() == 0 and "Đã dừng worker" in mac.said and not mac.server.called("osascript")
+
+
+def test_ctrl_c_lets_the_file_finish_and_the_second_one_does_not(mac: Mac) -> None:
+    assert mac.setup()[0] == 0
+    (mac.home / "reading").touch()
+    mac.start()
+    mac.press_ctrl_c()
+    wait_for(lambda: "đọc nốt" in mac.said)
+    time.sleep(1.5)
+    assert alive(int((mac.home / "ssh.pid").read_text()))  # the result still has to get to the server
+    (mac.home / "reading").unlink()
+    assert mac.ended() == 0 and "worker ended by itself" in mac.said
+
+    (mac.home / "worker-env").unlink()
+    (mac.home / "reading").touch()
+    mac.start()
+    mac.press_ctrl_c()
+    wait_for(lambda: "đọc nốt" in mac.said)
+    mac.press_ctrl_c()
+    assert mac.ended() == 130 and "15 phút" in mac.said and "worker ended by itself" not in mac.said
+
+
+def test_a_lost_connection_is_made_again_and_the_worker_stays(mac: Mac) -> None:
+    fast = {"PATH": f"{mac.home / 'fast'}:{mac.server.env['PATH']}"}
+    (mac.home / "fast").mkdir()
+    (mac.home / "fast/sleep").write_text('#!/bin/sh\n[ "$1" = 10 ] || exec /bin/sleep "$1"\n')
+    (mac.home / "fast/sleep").chmod(0o755)
+    assert mac.setup()[0] == 0
+    mac.start(**fast)
+    first, worker_pid = (mac.home / "ssh.pid").read_text(), (mac.home / "worker.pid").read_text()
+    (mac.home / "cut").touch()
+    wait_for(lambda: "Mất kết nối" in mac.said)
+    (mac.home / "cut").unlink()
+    wait_for(lambda: "Đã nối lại" in mac.said)
+    assert (mac.home / "ssh.pid").read_text() != first
+    assert (mac.home / "worker.pid").read_text() == worker_pid and alive(int(worker_pid))
+
+    # The key was taken away: asking again and again would only get this address blocked.
+    (mac.home / "no").write_text("Permission denied (publickey).")
+    (mac.home / "cut").touch()
+    assert mac.ended() != 0 and "không còn nhận kết nối" in mac.said
+    wait_for(lambda: mac.server.called("osascript"))
+
+
+def test_a_worker_that_ends_by_itself_is_not_quiet(mac: Mac) -> None:
+    assert mac.setup()[0] == 0
+    mac.start()
+    (mac.home / "crash").touch()
+    assert mac.ended() != 0 and "worker tự dừng (mã 3)" in mac.said
+    wait_for(lambda: mac.server.called("osascript"))
+
+
+@pytest.mark.parametrize(
+    ("name", "content", "said"),
+    [
+        ("no", "Permission denied (publickey)", "không nối được tới máy chủ"),
+        ("version", "ref: refs/heads/main", "chưa có bản nào chạy tốt"),
+        ("bad", "database (OperationalError)", "không mở được: database (OperationalError)"),
+    ],
+)
+def test_the_worker_does_not_start_when_the_server_is_not_there(
+    mac: Mac, name: str, content: str, said: str
+) -> None:
+    assert mac.setup()[0] == 0
+    (mac.home / name).write_text(content)
+    code, out = mac.server.run("worker.sh")
+    assert code != 0 and said in out
+    assert not (mac.home / "worker.pid").exists()
+
+
+def test_the_worker_names_what_is_missing_on_the_mac(mac: Mac) -> None:
+    code, out = mac.server.run("worker.sh")
+    assert code != 0 and "--setup" in out
+    assert mac.setup()[0] == 0
+    good = mac.settings.read_text()
+    mac.settings.write_text(good.replace(VALUES["S3_SECRET_KEY"], "zorb").replace(GEMINI, ""))
+    code, out = mac.server.run("worker.sh")
+    assert code != 0 and "S3_SECRET_KEY, GEMINI_API_KEY" in out and "zorb" not in out
+    mac.settings.write_text(good)
+    shutil.rmtree(mac.server.repo / "DEV/ocr/home")
+    code, out = mac.server.run("worker.sh")
+    assert code != 0 and "MinerU" in out and out.startswith("Worker nối tới TRANG THẬT")
+    assert not mac.server.called("ssh")
+
+
+def on_github(mac: Mac, path: str) -> str:
+    return mac.server.release(path, path)
+
+
+def test_the_worker_starts_only_with_code_that_knows_the_database_of_the_server(mac: Mac) -> None:
+    assert mac.setup()[0] == 0
+    # The server is ahead by a change of the pages: fine. The Mac had not heard of that version.
+    (mac.home / "version").write_text(on_github(mac, "DEV/frontend/a.ts"))
+    mac.start()
+    assert "CHÚ Ý: hai bản khác nhau" in mac.said
+    mac.press_ctrl_c()
+    assert mac.ended() == 0
+    (mac.home / "worker.pid").unlink()
+
+    # Ahead by a migration.
+    new = on_github(mac, f"{MIGRATIONS}/0099_zorb.sql")
+    (mac.home / "version").write_text(new)
+    code, out = mac.server.run("worker.sh")
+    assert code != 0 and "git switch main && git pull" in out and new[:7] in out
+    # Behind by one, for example after a rollback.
+    mac.server.git("pull", "-q")
+    (mac.home / "version").write_text(mac.server.first)
+    code, out = mac.server.run("worker.sh")
+    assert code != 0 and "Máy Mac đang mới hơn" in out and "git switch" not in out
+    # A version that GitHub does not know.
+    (mac.home / "version").write_text("0" * 40)
+    code, out = mac.server.run("worker.sh")
+    assert code != 0 and "chưa so được" in out
+    assert not (mac.home / "worker.pid").exists()
+
+
+def test_the_worker_runs_no_code_that_is_not_merged(mac: Mac) -> None:
+    assert mac.setup()[0] == 0
+    draft = mac.server.repo / "DEV/backend/npa_api/zorb.py"
+    draft.parent.mkdir(parents=True, exist_ok=True)
+    draft.write_text("x = 1\n")
+    code, out = mac.server.run("worker.sh")
+    assert code != 0 and "đang sửa dở" in out
+    mac.server.git("add", "-A")
+    mac.server.git("commit", "-qm", "draft")
+    code, out = mac.server.run("worker.sh")
+    assert code != 0 and "chưa được merge" in out and "git switch main && git pull" in out
+    assert not (mac.home / "worker.pid").exists()
+
+
+def test_a_running_worker_follows_the_updates_of_the_server(mac: Mac) -> None:
+    assert mac.setup()[0] == 0
+    (mac.home / "reading").touch()
+    mac.start()
+    page = on_github(mac, "DEV/frontend/a.ts")
+    (mac.home / "version").write_text(page)
+    wait_for(lambda: f"chuyển sang bản {page[:7]}" in mac.said)
+    # Whatever this folder is on now, the worker still has the code it started with.
+    migration = on_github(mac, f"{MIGRATIONS}/0099_zorb.sql")
+    mac.server.git("pull", "-q")
+    (mac.home / "version").write_text(migration)
+    assert mac.ended() != 0  # at once: the file it is reading would be written into other tables
+    assert "worker ended by itself" not in mac.said and "worker không được ghi vào" in mac.said
+    assert "git switch main && git pull" in mac.said
+    wait_for(lambda: mac.server.called("osascript"))
 
 
 # ---- HUONG_DAN.md ----
