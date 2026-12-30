@@ -11,13 +11,23 @@ from ...shared.domain.errors import DomainError
 from ..domain.account import check_google_sign_in
 from ..domain.passwords import burn_password_check, hash_password, verify_password
 from ..domain.tokens import hash_token, new_token
-from .ports import BeginSystem, GoogleError, GoogleIdentity, GoogleVerifier, Mail, Mailer
+from .ports import BeginSystem, GoogleError, GoogleIdentity, GoogleVerifier, Later, Mail, Mailer
 
 log = logging.getLogger("npa.auth")
 
 SESSION_TTL = timedelta(days=14)
 RESET_TTL = timedelta(hours=1)
 SIGNUP_TTL = timedelta(minutes=30)
+# The link is the last line: the password link command prints only that.
+LINK_TEXT = """Chào bạn,
+
+Dùng liên kết ở cuối email này để đặt mật khẩu cho tài khoản PANXG English của bạn.
+
+Liên kết dùng được một lần, trong {hours} giờ kể từ lúc gửi. Nhận nhiều email thì chỉ liên kết mới nhất dùng được. Ai có liên kết cũng đặt được mật khẩu, nên đừng chuyển tiếp email này.
+
+Bạn không yêu cầu? Hãy bỏ qua email này, mật khẩu của bạn không đổi.
+
+{link}"""  # noqa: E501
 
 
 @dataclass(frozen=True)
@@ -117,7 +127,7 @@ class SendPasswordLink:
     public_url: str
 
     def __call__(self, email: str, ttl: timedelta, subject: str) -> bool:
-        """Returns False when the email has no active account or the mail could not be sent."""
+        """Waits for the mail server. False: no active account, or the mail could not be sent."""
         if self.mailer is None:  # before the lookup, so the answer is the same for every email
             raise DomainError("mail_unavailable")
         token = new_token()
@@ -128,11 +138,29 @@ class SendPasswordLink:
             return False
         link = f"{self.public_url}/reset-password?token={token}"
         try:
-            self.mailer.send(Mail(address, subject, f"Mở liên kết sau để đặt mật khẩu:\n{link}"))
+            text = LINK_TEXT.format(hours=ttl // timedelta(hours=1), link=link)
+            self.mailer.send(Mail(address, subject, text))
         except Exception:
             log.exception("Could not send password link")
             return False
         return True
+
+
+@dataclass(frozen=True)
+class ForgotPassword:
+    """The answer does not tell whether the email has an account, neither in words nor in time: what
+    differs, the new link and its mail, is left to `later`."""
+
+    begin: BeginSystem
+    send_password_link: SendPasswordLink
+    later: Later  # raises `mail_unavailable` when too many wait
+
+    def __call__(self, email: str) -> None:
+        if self.send_password_link.mailer is None:
+            raise DomainError("mail_unavailable")
+        with self.begin() as accounts:
+            accounts.find(email)  # only so that a database that is away is an error, for every email
+        self.later(lambda: self.send_password_link(email, RESET_TTL, "Đặt lại mật khẩu"))
 
 
 @dataclass(frozen=True)

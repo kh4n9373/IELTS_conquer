@@ -214,3 +214,35 @@ def test_admin_teacher_class_invite_student_with_tenant_isolation(servers: None)
 
         assert errors == []
         browser.close()
+
+
+@pytest.mark.e2e
+def test_the_pages_say_what_happens_to_the_mail_whether_the_server_sends_or_not(servers: None) -> None:
+    with sync_playwright() as p:
+        browser = p.chromium.launch(channel="chrome", headless=True)
+        page = browser.new_context().new_page()
+
+        def ask() -> None:
+            page.goto(f"{WEB_URL}/forgot-password")
+            page.get_by_label("Email").fill("admin@test.local")
+            page.locator("form button").click()
+
+        ask()
+        expect(page.get_by_text("sẽ tới trong vài phút")).to_be_visible()
+        assert "/reset-password?token=" in last_link()
+        page.route("**/api/auth/forgot", lambda r: r.fulfill(status=503, json={"error": "mail_unavailable"}))
+        ask()
+        expect(page.get_by_role("alert")).to_contain_text("chưa gửi được email")
+        expect(page.get_by_text("sẽ tới trong vài phút")).to_have_count(0)
+
+        made = {"id": "1", "email": "lan@test.local", "displayName": "Lan", "activationSent": False}
+        login(page, "admin@test.local", "admin-password-123")
+        page.get_by_label("Họ tên").fill("Lan")
+        page.get_by_label("Email").fill("lan@test.local")
+        page.route(
+            "**/api/admin/teachers",
+            lambda r: r.fulfill(status=201, json=made) if r.request.method == "POST" else r.fallback(),
+        )
+        page.get_by_role("button", name="Tạo tài khoản").click()
+        expect(page.get_by_text("Đã tạo tài khoản nhưng chưa gửi được email")).to_contain_text("mục 7")
+        browser.close()

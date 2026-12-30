@@ -4,6 +4,7 @@ for Docker, apt, DNS, SSH and the Internet. Git and the files are real. Each sta
 import hashlib
 import os
 import plistlib
+import pty
 import re
 import shutil
 import signal
@@ -144,6 +145,30 @@ class Server:
         )  # fmt: skip
         return done.returncode, done.stdout + done.stderr
 
+    def at_a_terminal(self, script: str, answers: dict[str, str]) -> tuple[int, str]:
+        """Types each answer when its question is on the screen. Returns the whole screen."""
+        self.calls.write_text("")
+        screen, keys = pty.openpty()
+        done = subprocess.Popen(
+            [str(self.deploy / script)], env=self.env, stdin=keys, stdout=keys, stderr=keys,
+            start_new_session=True,
+        )  # fmt: skip
+        os.close(keys)
+        seen, waiting = b"", dict(answers)
+        while True:
+            try:
+                data = os.read(screen, 4096)
+            except OSError:  # how Linux tells that the other side is closed
+                data = b""
+            if not data:
+                break
+            seen += data
+            for question in [q for q in waiting if q.encode() in seen]:
+                time.sleep(0.2)  # `read -s` turns the echo off just before it asks
+                os.write(screen, waiting.pop(question).encode() + b"\n")
+        os.close(screen)
+        return done.wait(30), seen.decode()
+
     def called(self, what: str) -> bool:
         return what in self.calls.read_text()
 
@@ -185,6 +210,53 @@ def test_setup_makes_the_passwords_once_and_never_prints_them(server: Server) ->
     assert code == 0, out
     assert server.settings == first | {"GOOGLE_CLIENT_ID": GOOGLE_ID}
     assert not server.called("down") and not server.called("volume rm")
+
+
+MAIL = {"SMTP_HOST": "smtp.gmail.com", "SMTP_PORT": "587", "SMTP_USER": "panxg@gmail.com",
+        "SMTP_PASSWORD": "zorbzorbzorbzorb"}  # fmt: skip
+
+
+@pytest.mark.parametrize("space", [" ", "\u00a0"])
+def test_setup_takes_the_gmail_password_unseen_and_keeps_it(server: Server, space: str) -> None:
+    typed = space.join(["zorb"] * 4)
+    first = {"Tên miền": "thi.test.local", "Client ID": "", "Địa chỉ Gmail": " PANXG@gmail.com ",
+             "Mật khẩu ứng dụng": typed}  # fmt: skip
+    code, screen = server.at_a_terminal("setup.sh", first)
+    assert code == 0, screen
+    settings = server.settings
+    assert settings.items() >= MAIL.items()
+    assert "zorb" not in screen + server.calls.read_text() + (server.deploy / "last-run.log").read_text()
+
+    # Enter at a terminal, or two Enters from a script: everything stays.
+    again = {"Tên miền": "", "Client ID": "", "Enter để giữ panxg@gmail.com": ""}
+    code, screen = server.at_a_terminal("setup.sh", again)
+    assert code == 0 and server.settings == settings, screen
+    code, out = server.run("setup.sh", typed="\n\n")
+    assert code == 0 and server.settings == settings and "Gmail" not in out, out
+
+
+def test_setup_without_mail_sets_nothing(server: Server) -> None:
+    answers = {"Tên miền": "thi.test.local", "Client ID": ""}
+    code, screen = server.at_a_terminal("setup.sh", {**answers, "Địa chỉ Gmail": ""})
+    assert code == 0 and "ứng dụng" not in screen, screen
+    assert not [name for name in server.settings if name.startswith("SMTP")]
+
+
+@pytest.mark.parametrize(
+    ("mail", "password", "said"),
+    [
+        ("panxg", "", "Địa chỉ Gmail không đúng"),
+        ("panxg@gmail.com", "Zorb-login-password1", "không phải mật khẩu ứng dụng"),
+        ("panxg@gmail.com", "", "không phải mật khẩu ứng dụng"),
+    ],
+)
+def test_setup_refuses_a_wrong_mail_setting_and_does_not_repeat_the_password(
+    server: Server, mail: str, password: str, said: str
+) -> None:
+    answers = {"Tên miền": "thi.test.local", "Client ID": "", "Địa chỉ Gmail": mail}
+    code, screen = server.at_a_terminal("setup.sh", {**answers, "Mật khẩu ứng dụng": password})
+    assert code != 0 and said in screen and "Zorb" not in screen
+    assert not server.called(" up ") and not (server.deploy / ".env").exists()
 
 
 @pytest.mark.parametrize(

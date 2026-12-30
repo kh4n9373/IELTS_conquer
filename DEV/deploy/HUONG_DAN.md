@@ -91,6 +91,7 @@ Lệnh hỏi:
 
 - **Tên miền.**
 - **Google Client ID.** Chưa có thì bấm Enter, thêm sau ở mục 6.
+- **Địa chỉ Gmail để gửi link đặt mật khẩu.** Chưa có thì bấm Enter, thêm sau ở mục 6.
 - Có cài Docker không: bấm Enter.
 - **Có bật tường lửa không** (chỉ hỏi lần đầu, khi tường lửa của máy đang tắt). Máy chỉ chạy PANXG thì gõ `bat`. Máy còn chạy thứ khác, hoặc không chắc, thì bấm Enter: trang vẫn chạy. Luật tường lửa có sẵn không bị đổi; luật nào chặn cổng 80 hay 443 thì lệnh dừng và nêu ra.
 
@@ -117,12 +118,47 @@ deploy/create-admin.sh
 
 Gõ email rồi gõ mật khẩu hai lần, từ 12 ký tự. Mật khẩu không hiện khi gõ. Sau đó vào `https://TEN-MIEN/login` để thử.
 
-## 6. Bật đăng nhập Google
+## 6. Bật gửi email và đăng nhập Google
 
-**Rất nên bật**, vì máy chủ chưa gửi được email:
+Hai phần độc lập, **rất nên bật cả hai**. Chưa bật gửi email thì:
 
-- Giáo viên do admin tạo không nhận được email đặt mật khẩu. Họ vào thẳng bằng Google, nếu email đó là tài khoản Google. Không có Google thì mỗi người cần bạn gửi một link ở mục 7.
-- "Quên mật khẩu" trên trang không dùng được. Người có Google thì vẫn vào lại được.
+- Giáo viên do admin tạo không nhận được email đặt mật khẩu, và "Quên mật khẩu" trên trang báo chưa gửi được email.
+- Họ chỉ vào được bằng Google, nếu phần đó đã bật và email đó là tài khoản Google. Không thì mỗi người cần bạn gửi một link ở mục 7.
+
+### Gửi email bằng Gmail
+
+Nên tạo một Gmail riêng cho việc này: người nhận thấy địa chỉ đó, và ai đọc được file `deploy/.env` là đọc và gửi được thư của Gmail đó.
+
+1. Đăng nhập Gmail đó, mở [Bảo mật của tài khoản Google](https://myaccount.google.com/security) và bật **Xác minh 2 bước**. Chưa bật thì Google không cho làm bước 2.
+2. Mở [Mật khẩu ứng dụng](https://myaccount.google.com/apppasswords), gõ tên bất kỳ (ví dụ `PANXG`), bấm **Tạo**. Google hiện **16 chữ cái**, chia bốn nhóm. Đây không phải mật khẩu đăng nhập Gmail. Để nguyên cửa sổ đó, vì Google chỉ hiện một lần.
+3. **Ở máy chủ**, lúc không có ai thi (trang ngắt vài giây):
+
+   ```bash
+   cd /opt/panxg/DEV
+   deploy/setup.sh
+   ```
+
+   Enter hai lần để giữ tên miền và Google Client ID. Gõ địa chỉ Gmail, Enter. Dán 16 chữ cái, Enter: **màn hình không hiện gì là đúng**, dán cả khoảng trắng cũng được. Chờ tới dòng `XONG`.
+4. Gửi một thư thử. **Ở máy chủ**, thay bằng một địa chỉ email khác của bạn:
+
+   ```bash
+   docker compose -f deploy/compose.yml exec api npa-test-mail ban@example.com
+   ```
+
+   `Đã gửi` thì mở hộp thư đó xem. Rồi thử "Quên mật khẩu" trên trang bằng tài khoản của bạn. Bấm **Không phải thư rác** nếu thư nằm trong mục Thư rác, và dặn người dùng xem mục đó.
+
+Khi thư không tới:
+
+- Lệnh thử báo **không nhận địa chỉ hoặc mật khẩu ứng dụng**: mật khẩu đã bị xóa, hoặc bạn vừa đổi mật khẩu Gmail (đổi là mọi mật khẩu ứng dụng mất hiệu lực). Làm lại từ bước 2, gõ lại địa chỉ Gmail khi `setup.sh` hỏi.
+- Lệnh thử báo **không nối được** hoặc **không trả lời**: nhà cung cấp máy chủ có thể chặn cổng gửi mail. Nhắn họ mở **cổng 587 chiều đi (TCP)**.
+- Lệnh thử báo **từ chối**: thường là hết số thư của ngày. Gmail thường gửi được khoảng **500 thư mỗi ngày**, Google Workspace khoảng 2.000. Quá số đó Gmail ngừng gửi tới 24 giờ rồi tự chạy lại.
+- Lệnh thử báo `Đã gửi` mà không thấy: xem mục Thư rác, và xem hộp thư của Gmail gửi có thư báo trả lại không.
+- "Quên mật khẩu" **luôn trả lời giống nhau**, dù email có tài khoản hay không và thư có gửi được hay không, để người lạ không dò được ai có tài khoản. Muốn biết có lỗi không: `docker compose -f deploy/compose.yml logs --tail 200 api | grep -A1 "Could not send"`.
+- Trong lúc chờ sửa, dùng link ở mục 7.
+
+Muốn tắt gửi email: `sed -i '/^SMTP_/d' deploy/.env` rồi chạy `deploy/setup.sh`, Enter ở cả ba câu hỏi. Rồi xóa mật khẩu ứng dụng ở trang của bước 2.
+
+### Đăng nhập bằng Google
 
 Làm ở [Google Cloud Console](https://console.cloud.google.com/), bằng tài khoản Google của bạn:
 
@@ -131,13 +167,13 @@ Làm ở [Google Cloud Console](https://console.cloud.google.com/), bằng tài 
 3. Ở phần **Audience**, bấm **Publish app** để trạng thái là **In production**. Còn "Testing" thì chỉ người trong danh sách thử mới vào được.
 4. Vào **Clients**, tạo client loại **Web application**. Ở **Authorized JavaScript origins**, thêm đúng `https://TEN-MIEN`, không có dấu `/` ở cuối.
 5. Chép **Client ID** (kết thúc bằng `.apps.googleusercontent.com`). Không cần Client secret.
-6. **Ở máy chủ**, lúc không có ai thi (trang ngắt vài giây), chạy lại `deploy/setup.sh`: Enter để giữ tên miền, rồi dán Client ID.
+6. **Ở máy chủ**, lúc không có ai thi (trang ngắt vài giây), chạy lại `deploy/setup.sh`: Enter để giữ tên miền, dán Client ID, rồi Enter để giữ phần Gmail.
 
 Google có thể cần vài phút tới vài giờ mới nhận. Thử bằng một tài khoản Google khác với tài khoản đã tạo project.
 
 ## 7. Có người không vào được
 
-Lệnh này in một link đặt mật khẩu cho người đã có tài khoản (học viên, giáo viên hoặc admin). **Ở máy chủ:**
+Bảo họ thử "Quên mật khẩu" trước, nếu đã bật gửi email (mục 6). Vẫn không được, hoặc chưa bật, thì lệnh này in một link đặt mật khẩu cho người đã có tài khoản (học viên, giáo viên hoặc admin). **Ở máy chủ:**
 
 ```bash
 docker compose -f deploy/compose.yml exec api npa-password-link hocvien@example.com
@@ -201,7 +237,7 @@ deploy/update.sh
 - Đang có học viên làm bài thì lệnh dừng và nêu số Lượt làm. Chờ họ nộp. Chỉ khi thật gấp mới dùng `deploy/update.sh --force`.
 - Dòng cuối là `XONG` thì mở trang xem lại. `DỪNG:` thì dòng đó nói trang đang chạy bản nào và làm gì tiếp.
 
-> **Máy chủ cài từ trước khi có sao lưu** (gõ `systemctl list-timers panxg-backup.timer` thấy `0 timers listed`): sau lần `deploy/update.sh` đầu tiên, chạy `deploy/setup.sh` **một lần** (Enter hai lần), rồi `deploy/backup.sh`, rồi làm mục 12. Lần cập nhật đó chạy bằng lệnh cũ, nên báo `XONG` mà **chưa có sao lưu nào**. Từ đó về sau `update.sh` tự cài và cập nhật lịch, cả lịch của tự cập nhật.
+> **Máy chủ cài từ trước khi có sao lưu** (gõ `systemctl list-timers panxg-backup.timer` thấy `0 timers listed`): sau lần `deploy/update.sh` đầu tiên, chạy `deploy/setup.sh` **một lần** (Enter ba lần), rồi `deploy/backup.sh`, rồi làm mục 12. Lần cập nhật đó chạy bằng lệnh cũ, nên báo `XONG` mà **chưa có sao lưu nào**. Từ đó về sau `update.sh` tự cài và cập nhật lịch, cả lịch của tự cập nhật.
 
 Lệnh báo `ổ đĩa sắp đầy` thì xem cuối mục 11.
 
@@ -242,10 +278,10 @@ Làm lần lượt, tới khi trang chạy lại:
    ```bash
    cd /opt/panxg/DEV
    df -h /            # cột Use% là 100% thì ổ đĩa đầy: xem dưới
-   deploy/setup.sh    # Enter hai lần. Tự kiểm tên miền, cổng, chứng chỉ rồi chạy lại mọi phần
+   deploy/setup.sh    # Enter ba lần. Tự kiểm tên miền, cổng, chứng chỉ rồi chạy lại mọi phần
    ```
 
-4. `setup.sh` báo `DỪNG:` thì làm theo. Nó dừng ở phần nào chưa chạy được thì xem log của phần đó (mục 10): `check-settings` là sai cài đặt, `migrate` là lỗi database, `web` là lỗi chứng chỉ hoặc tên miền.
+4. `setup.sh` báo `DỪNG:` thì làm theo. Nó dừng ở phần nào chưa chạy được thì xem log của phần đó (mục 10): `check-settings` là sai cài đặt, `migrate` là lỗi database, `api` có dòng `Mail settings missing` hoặc `SMTP_…` là cài đặt email trong `deploy/.env` bị thiếu hay sai (chạy lại `setup.sh` và gõ lại địa chỉ Gmail), `web` là lỗi chứng chỉ hoặc tên miền.
    Trang đang hỏng thì lệnh bật lại ngay, kể cả khi có Lượt làm chưa nộp. Trang vẫn khỏe mà có người đang thi thì lệnh hỏi trước: bấm Enter để không khởi động lại gì, gõ `tiep tuc` nếu vẫn cần (ví dụ trang mở được mà PDF không hiện).
    `XONG` có kèm `KHÔNG dựng lại được`: trang đã chạy bằng bản dựng sẵn, thường do mất mạng tới Docker Hub. Không cần làm gì thêm.
 5. Trang hỏng ngay sau khi cập nhật thì chạy `deploy/rollback.sh`.
@@ -329,5 +365,5 @@ Bài làm sau lần sao lưu cuối không lấy lại được. Mọi thứ tr�
    deploy/setup.sh --restore /var/backups/panxg/NGAY-GIO
    ```
 
-   Lệnh hỏi như mục 4; dán lại Google Client ID. Mọi tài khoản và mật khẩu của học viên như cũ. **Không** chạy `deploy/setup.sh` trơn trước lệnh này: máy đã có dữ liệu thì lệnh khôi phục từ chối. Khôi phục xong mà lệnh dừng ở bước sau (ví dụ chứng chỉ) thì sửa theo dòng `DỪNG:` rồi chạy `deploy/setup.sh`, không kèm `--restore`.
+   Lệnh hỏi như mục 4; dán lại Google Client ID, gõ lại Gmail và một mật khẩu ứng dụng mới (mục 6). Mọi tài khoản và mật khẩu của học viên như cũ. **Không** chạy `deploy/setup.sh` trơn trước lệnh này: máy đã có dữ liệu thì lệnh khôi phục từ chối. Khôi phục xong mà lệnh dừng ở bước sau (ví dụ chứng chỉ) thì sửa theo dòng `DỪNG:` rồi chạy `deploy/setup.sh`, không kèm `--restore`.
 4. Vào trang, xem một bài đã chấm. Rồi ở Mac chạy lại `deploy/pull-backup.sh --install root@IP-MOI`.

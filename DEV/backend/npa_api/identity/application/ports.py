@@ -47,6 +47,9 @@ class Mailer(Protocol):
     def send(self, mail: Mail) -> None: ...
 
 
+Later = Callable[[Callable[[], object]], object]  # runs a job after the answer, or refuses it
+
+
 @dataclass(frozen=True)
 class Account:
     id: UUID

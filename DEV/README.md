@@ -101,7 +101,7 @@ Open https://localhost:8443. The browser warns about the certificate, because on
 - To use other ports, change `HTTP_PORT` and `HTTPS_PORT`, and the port in `PUBLIC_URL`.
 - `docker compose -f deploy/compose.yml down` keeps the data. With `-v` it deletes the database and every file.
 
-**Someone cannot sign in, while the server sends no email:** print a link that sets a password, and send it to that person yourself. It also works for a teacher you just created and for an admin.
+**Someone cannot sign in and gets no email:** print a link that sets a password, and send it to that person yourself. It also works for a teacher you just created and for an admin.
 
 ```bash
 docker compose -f deploy/compose.yml exec api npa-password-link hocvien@example.com
@@ -166,9 +166,16 @@ Nothing of it is stored here. The student must have agreed to AI use and have no
 - **Empty or `development`:** password and activation links are printed in the API log.
 - **`production`, or any other value (so a typo is safe):** cookies are secure, forwarded headers are trusted from `FORWARDED_ALLOW_IPS`, and no password link is ever logged.
 
-**A server must set `APP_ENV=production`**; left empty, it prints the links.
+**A server must set `APP_ENV=production`**; left empty, it prints the links (unless `SMTP_*` is set).
 
-No mail provider is chosen yet, so in production mail is off. The API starts, logs one warning, and sign-in with a password or Google works. "Forgot password" answers 503 `mail_unavailable` for every email, and a new teacher account is created with `activationSent: false`: that teacher can sign in with Google, or with a password after [`npa-password-link`](#run-it-like-a-server).
+### Mail
+
+Password links go out over SMTP when `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER` and `SMTP_PASSWORD` are all set: port 587 with STARTTLS or 465 with TLS, always with a checked certificate and never in plain text. With only some of them the API does not start, and says which is missing. Gmail with an app password: [deploy/HUONG_DAN.md](deploy/HUONG_DAN.md), section 6. `npa-test-mail <email>` sends one mail and says what is wrong.
+
+- "Forgot password" answers before the link is made and sent, so neither the answer nor its time tells whether an email has an account. One thread sends the mails in turn. When 100 wait, new requests get 503 `mail_unavailable`. A failed mail is logged by the type of its error and not tried again: the person asks again. A stop waits 5 seconds for the mails that wait, and logs how many were lost.
+- Creating a teacher waits for the mail, and `activationSent` says whether the mail server took it.
+
+Without these settings, mail is off in production. The API starts, logs one warning, and sign-in with a password or Google works. "Forgot password" answers 503 `mail_unavailable` for every email, and a new teacher account is created with `activationSent: false`: that teacher can sign in with Google, or with a password after [`npa-password-link`](#run-it-like-a-server).
 
 ## Cổng AI
 

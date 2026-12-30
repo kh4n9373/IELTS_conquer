@@ -1,4 +1,6 @@
 import os
+import smtplib
+import ssl
 import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -15,6 +17,7 @@ from .identity.application.ports import Accounts, Mail
 from .identity.application.sign_in import RESET_TTL, SendPasswordLink
 from .identity.domain.passwords import hash_password
 from .identity.infrastructure.accounts import PostgresAccounts
+from .identity.infrastructure.mail import smtp_from_env
 from .shared.domain.text import normalize_email
 from .shared.infrastructure.db import Conn, migrate
 from .shared.infrastructure.logs import type_name
@@ -110,7 +113,39 @@ def password_link_command() -> None:
         sys.exit("Chưa tạo link: tài khoản này đang bị khóa. Lệnh này không mở khóa.")
     print("Link dùng một lần, hết hạn sau 1 giờ. Link cũ của tài khoản này không dùng được nữa.")
     print("Ai có link cũng đặt được mật khẩu: chỉ gửi riêng cho đúng chủ tài khoản.")
-    print(kept.mails[0].text)
+    print(kept.mails[0].text.splitlines()[-1])
+
+
+def test_mail_command() -> None:
+    """Sends one mail with the settings of the server, and says in plain words what is wrong with them."""
+    if len(sys.argv) != 2:
+        sys.exit("Cách dùng: npa-test-mail <email nhận thử>")
+    try:
+        to = normalize_email(sys.argv[1])
+    except ValueError:
+        sys.exit("Email không đúng dạng.")
+    try:
+        mailer = smtp_from_env()
+    except RuntimeError as err:  # names the settings, never their values
+        sys.exit(f"Cài đặt gửi email chưa đúng: {err}")
+    if mailer is None:
+        sys.exit("Chưa cài đặt gửi email. Chạy deploy/setup.sh và nhập địa chỉ Gmail.")
+    text = "Máy chủ PANXG English gửi được email. Bạn không cần làm gì thêm."
+    try:
+        mailer.send(Mail(to, "PANXG English: thư thử", text))
+    except Exception as err:  # its text may hold the addresses
+        if isinstance(err, smtplib.SMTPAuthenticationError):
+            why = "máy chủ mail không nhận địa chỉ hoặc mật khẩu ứng dụng. Tạo mật khẩu ứng dụng mới."
+        elif isinstance(err, ssl.SSLError):
+            why = "chứng chỉ hoặc kết nối mã hóa của máy chủ mail không tin được."
+        elif isinstance(err, smtplib.SMTPServerDisconnected | TimeoutError):
+            why = "máy chủ mail không trả lời, hoặc ngắt giữa chừng."
+        elif isinstance(err, smtplib.SMTPException):
+            why = "máy chủ mail từ chối. Có thể sai địa chỉ nhận, hoặc đã hết số email của hôm nay."
+        else:
+            why = "Không nối được tới máy chủ mail. Nhà cung cấp máy chủ có thể đang chặn cổng gửi mail."
+        sys.exit(f"Chưa gửi được: {why} ({type_name(err)})")
+    print("Đã gửi. Mở hộp thư đó xem, kể cả mục Thư rác (Spam).")
 
 
 def _test_id(text: str) -> UUID:

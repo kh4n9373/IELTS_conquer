@@ -11,7 +11,7 @@ from .app import build_app
 from .delivery.infrastructure.sweep_thread import SweepThread
 from .identity.application.ports import GoogleVerifier, Mailer
 from .identity.infrastructure.google import TokenInfoVerifier
-from .identity.infrastructure.mail import ConsoleMailer
+from .identity.infrastructure.mail import ConsoleMailer, MailThread, smtp_from_env
 from .shared.infrastructure.db import open_pool
 from .shared.infrastructure.logs import quiet_http_logs
 from .shared.infrastructure.storage import create_store
@@ -26,10 +26,12 @@ def is_production() -> bool:
 
 
 def create_mailer() -> Mailer | None:
-    """No real provider is chosen yet (BA question 1). Production starts anyway: only mail is off."""
+    """Without the SMTP settings production starts anyway: only mail is off. Half of them is an error."""
+    if smtp := smtp_from_env():
+        return smtp
     if not is_production():
         return ConsoleMailer()
-    log.warning("No mail provider is set up: password links are not sent")
+    log.warning("No mail server is set up: password links are not sent")
     return None
 
 
@@ -45,26 +47,31 @@ def create_app() -> FastAPI:
         raise RuntimeError("DATABASE_URL is required (connect as npa_app)")
     logging.basicConfig(level=logging.INFO)
     quiet_http_logs()
+    mailer = create_mailer()
     pool = open_pool(database_url)
     # Optional: without GROQ_API_KEY and GEMINI_API_KEY both chat routes return 503.
     llm_client = httpx.Client(follow_redirects=False)
     chat = chat_from_env(llm_client)
+    mails = MailThread()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         # Started here, not in build_app, so tests that build the app never get a background thread.
         sweeper = SweepThread(app.state.attempts.settling.sweep)
         sweeper.start()
+        mails.start()
         try:
             yield
         finally:
             sweeper.stop()
+            mails.stop()
             pool.close()
             llm_client.close()
 
     return build_app(
         pool=pool,
-        mailer=create_mailer(),
+        mailer=mailer,
+        later=mails.add,
         public_url=os.environ.get("PUBLIC_URL", "http://localhost:5173"),
         secure_cookies=is_production(),
         lifespan=lifespan,
