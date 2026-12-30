@@ -6,16 +6,23 @@ die() { echo "DỪNG: $*" >&2; exit 1; }
 # One of these scripts at a time, until its last child ends. A script that another one calls has the lock already.
 lock() {
   [ -z "${PANXG_LOCKED:-}" ] || return 0
-  local other pid
+  local other group
   exec 9>>.lock
   if ! flock -n 9; then
-    read -r other pid <.lock || true
-    die "đang có lệnh khác chạy, hoặc đang chờ trả lời ở một cửa sổ khác: deploy/$other
-Còn cửa sổ đó thì trả lời nó, hoặc bấm Ctrl+C ở đó. Không còn thì gõ: kill $pid
+    read -r other group <.lock || true
+    # Its whole process group, like Ctrl+C: a build left behind would replace the images that its script put back.
+    # The swap has a group of its own. When only that is left there is nothing to stop. 0 and 1 are not a script.
+    if [[ $group =~ ^[1-9][0-9]+$ ]] && kill -0 -- "-$group" 2>/dev/null; then
+      die "đang có lệnh khác chạy, hoặc đang chờ trả lời ở một cửa sổ khác: deploy/$other
+Còn cửa sổ đó thì trả lời nó, hoặc bấm Ctrl+C ở đó. Không còn thì gõ đúng dòng này:
+kill -HUP -- -$group
 Phần thay bản đã bắt đầu thì vẫn tự chạy tới cùng: cat deploy/last-run.log
 Rồi chạy lại lệnh này."
+    fi
+    die "đang có lệnh khác chạy: deploy/$other. Nó tự chạy tới cùng. Chờ vài phút rồi chạy lại lệnh này.
+Xem nó tới đâu: cat deploy/last-run.log"
   fi
-  echo "${0##*/} $$" >.lock
+  echo "${0##*/} $(ps -o pgid= -p $$ | tr -d ' ')" >.lock
   export PANXG_LOCKED=1
 }
 

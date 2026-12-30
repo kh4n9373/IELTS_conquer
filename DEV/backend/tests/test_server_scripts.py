@@ -22,7 +22,9 @@ case "$*" in
   tag*:previous*:latest) [ -z "${IMAGES_GONE:-}" ] ;;
   "image inspect"*) [ -z "${IMAGES_GONE:-}" ] ;;
   "volume inspect"*) [ -n "${OLD_DATA:-}" ] ;;
-  *" build"*) [ -z "${BUILD_FAILS:-}" ] || exit 1 ;;
+  *" build"*)
+    [ -z "${BUILD_FAILS:-}" ] || exit 1
+    [ -z "${BUILD_TAKES:-}" ] || { sleep "$BUILD_TAKES"; echo "new images are latest" >>"$CALLS"; } ;;
   *" up "*) sleep "${UP_TAKES:-0}"; [ -z "${UP_FAILS:-}" ] || exit 1 ;;
   *psql*)
     if grep -q " build" "$CALLS"; then echo "${OPEN_AFTER_BUILD-0}"; exit; fi
@@ -30,7 +32,8 @@ case "$*" in
 esac""",
     "curl": """
 case "$*" in
-  *--resolve*) [ -z "${SITE_DOWN:-}" ] ;;
+  *--resolve*"${SERVES:-}:443:"*) [ -z "${SITE_DOWN:-}" ] ;;
+  *--resolve*) exit 1 ;;
   *cdn-cgi/trace*) printf 'fl=1\\nip=203.0.113.7\\n' ;;
   *api.github.com*) [ -z "${CI-success}" ] || printf '  "conclusion": %s,\\n' "${CI-\\"success\\"}" ;;
 esac""",
@@ -39,7 +42,11 @@ esac""",
     "flock": '[ -z "${LOCKED:-}" ]',
     "id": "echo 0",
     "sshd": "printf 'port 2222\\n'",
-    "ufw": "",
+    "ufw": """
+case "$*" in
+  status) echo "Status: ${UFW-active}" ;;
+  "show added") printf 'Added user rules:\\n%b' "${RULES:-(None)\\n}" ;;
+esac""",
     "apt-get": "",
     "systemctl": "",
     "timedatectl": "",
@@ -178,8 +185,69 @@ def test_setup_asks_before_it_restarts_the_site_during_an_attempt(server: Server
     assert server.called(" up ")
 
 
+def test_a_refused_change_of_the_domain_changes_nothing(server: Server) -> None:
+    assert server.run("setup.sh", typed="thi.test.local\n\n")[0] == 0
+    before = (server.deploy / ".env").read_bytes()
+    world = {"OPEN_AFTER_BUILD": "2", "SERVES": "thi.test.local"}
+    for typed in (f"moi.test.local\n{GOOGLE_ID}\n\n", "\n\n\n"):  # refused, then run again with Enter only
+        code, out = server.run("setup.sh", typed=typed, **world)
+        assert code != 0 and "2 Lượt làm" in out and not server.called(" up ")
+        assert (server.deploy / ".env").read_bytes() == before
+    assert server.run("setup.sh", typed="moi.test.local\n\ntiep tuc\n", **world)[0] == 0
+    assert server.settings["SITE_ADDRESS"] == "moi.test.local"
+    assert server.settings["PUBLIC_URL"] == "https://moi.test.local"
+
+
+def test_setup_turns_the_firewall_on_only_when_told(server: Server) -> None:
+    code, out = server.run("setup.sh", typed="thi.test.local\n\n\n", UFW="inactive")
+    assert code == 0 and "tường lửa" in out.lower(), out
+    assert not server.called("ufw allow") and not server.called("enable\n")
+    # Installed now, and off by choice: no question may stand in the way of a dead site.
+    code, out = server.run("setup.sh", typed="\n\n", UFW="inactive", SITE_DOWN="1")
+    assert code == 0 and "Gõ" not in out and not server.called("ufw allow")
+
+    (server.deploy / ".env").unlink()
+    code, out = server.run("setup.sh", typed="thi.test.local\n\nbat\n", UFW="inactive")
+    calls = server.calls.read_text()
+    assert code == 0 and calls.index("ufw allow 2222/tcp") < calls.index("ufw --force enable")
+
+
+@pytest.mark.parametrize(
+    ("rules", "added"),
+    [
+        ("ufw limit 22/tcp\nufw allow 80,443/tcp\n", ["2222"]),
+        ("ufw allow 8000:9000/tcp comment 'not 443 or 80'\nufw deny out 443\n", ["22", "80", "443", "2222"]),
+        ("ufw deny from 192.0.2.7 to any port 443\nufw deny 443/udp\n", ["22", "80", "443", "2222"]),
+        ("ufw allow 1:1000/tcp\nufw deny 443\nufw deny 2222\n", []),  # the first rule that fits wins
+    ],
+)
+def test_setup_keeps_the_rules_of_the_firewall(server: Server, rules: str, added: list[str]) -> None:
+    code, out = server.run("setup.sh", typed="thi.test.local\n\n", RULES=rules)
+    assert code == 0, out
+    assert re.findall(r"^ufw allow (\d+)/tcp$", server.calls.read_text(), re.MULTILINE) == added
+    assert not server.called("ufw --force enable")
+
+
+@pytest.mark.parametrize(
+    ("rule", "ufw", "typed"),
+    [
+        ("ufw deny 443/tcp", "active", ""),
+        ("ufw limit 80", "active", ""),
+        ("ufw reject 400:500/tcp", "inactive", "bat\n"),
+        ("ufw allow from 192.0.2.0/24 to any port 443 proto tcp", "active", ""),
+        ("ufw deny 2222/tcp", "inactive", "bat\n"),  # turning it on would lock the owner out
+    ],
+)
+def test_setup_stops_at_a_rule_that_blocks_the_site(server: Server, rule: str, ufw: str, typed: str) -> None:
+    code, out = server.run("setup.sh", typed=f"thi.test.local\n\n{typed}", RULES=f"{rule}\n", UFW=ufw)
+    assert code != 0 and rule in out and not server.called(" up ") and not (server.deploy / ".env").exists()
+    assert not server.called("ufw allow") and not server.called("enable\n")
+
+
 def test_setup_brings_a_dead_site_back_without_a_question(server: Server) -> None:
     assert server.run("setup.sh", typed="thi.test.local\n\n")[0] == 0
+    code, out = server.run("setup.sh", typed="\n\n", SITE_DOWN="1", RULES="ufw deny 443\n")
+    assert code == 0 and server.called(" up ") and "ufw deny 443" in out, out
     code, out = server.run("setup.sh", typed="\n\n", OPEN_AFTER_BUILD="2", SITE_DOWN="1")
     assert code == 0 and server.called(" up "), out
 
@@ -210,7 +278,38 @@ def test_only_the_owner_reads_the_kept_result_and_an_old_one_is_not_shown(server
 def test_a_refused_script_names_the_one_that_has_the_lock(server: Server) -> None:
     assert server.run("setup.sh", typed="thi.test.local\n\n")[0] == 0
     code, out = server.run("update.sh", LOCKED="1")
-    assert code != 0 and re.search(r"deploy/setup\.sh.*kill \d+", out, re.DOTALL)
+    assert code != 0 and re.search(r"deploy/setup\.sh.*kill -HUP -- -\d+$", out, re.DOTALL | re.MULTILINE)
+    # Nothing to stop: a group that is gone, no name yet, and numbers that `kill` takes for every program.
+    for held in (f"setup.sh {2**22 - 1}\n", "", "setup.sh\n", "setup.sh 1\n", "setup.sh 0\n"):
+        (server.deploy / ".lock").write_text(held)
+        code, out = server.run("update.sh", LOCKED="1")
+        assert code != 0 and "đang có lệnh khác" in out and "last-run.log" in out and "kill" not in out
+
+
+def test_the_advice_of_a_refused_script_stops_the_whole_build(server: Server) -> None:
+    server.release("second")
+    server.calls.write_text("")
+    for start in ([], ["bash"]):
+        first = subprocess.Popen(
+            [*start, str(server.deploy / "update.sh")], env=server.env | {"BUILD_TAKES": "4"},
+            start_new_session=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+        )  # fmt: skip
+        deadline = time.monotonic() + 30
+        while not server.called(" build"):
+            assert time.monotonic() < deadline
+            time.sleep(0.05)
+        built = time.monotonic() + 5
+        refused = subprocess.run(
+            [str(server.deploy / "update.sh")], env=server.env | {"LOCKED": "1"}, stderr=subprocess.PIPE
+        )
+        advice = re.search(r"kill .*", refused.stderr.decode())
+        assert advice and subprocess.run(["bash", "-c", advice[0]]).returncode == 0
+        first.wait(10)
+        assert server.version == server.first
+        time.sleep(max(0, built - time.monotonic()))
+        calls = server.calls.read_text()
+        assert "docker tag panxg-api:running panxg-api:latest" in calls and "new images" not in calls
+        server.calls.write_text("")
 
 
 # ---- update.sh ----
@@ -314,6 +413,8 @@ def test_a_swap_that_lost_its_terminal_goes_on_and_keeps_its_result(
     while not server.called(" up "):
         assert time.monotonic() < deadline
         time.sleep(0.05)
+    if sent == signal.SIGHUP:  # as the message of a refused script says
+        assert (server.deploy / ".lock").read_text() == f"{script} {terminal.pid}\n"
     os.killpg(terminal.pid, sent)
     terminal.wait(10)
     log = server.deploy / "last-run.log"

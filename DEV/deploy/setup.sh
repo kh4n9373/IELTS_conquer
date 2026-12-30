@@ -67,25 +67,70 @@ systemctl enable -q --now docker || die "Docker không chạy được. Xem: jou
 if [ -z "$(setting POSTGRES_PASSWORD)" ] && docker volume inspect panxg_db-data >/dev/null 2>&1; then
   die "đã có dữ liệu nhưng mất file deploy/.env. Mật khẩu mới sẽ không mở được dữ liệu cũ. Tìm lại file đó, đừng xóa gì."
 fi
-save SITE_ADDRESS "$domain"
-save PUBLIC_URL "https://$domain"
-save GOOGLE_CLIENT_ID "$google"
-for name in POSTGRES_PASSWORD APP_DB_PASSWORD S3_ACCESS_KEY S3_SECRET_KEY; do
-  [ -n "$(setting $name)" ] || save $name "$(openssl rand -hex 24)"
-done
 
+# The first rule of ufw for a TCP port decides: prints its action. "part" when all of them are only for some
+# addresses and one of those is an allow. Nothing: no rule.
+rule() {
+  LC_ALL=C ufw show added | sed "s/ comment .*//" | awk -v port="$1" '
+    function fits(spec,   list, ends, i) {
+      if (spec !~ /^[0-9:,]+(\/tcp)?$/) return 0
+      sub(/\/tcp$/, "", spec)
+      for (i = split(spec, list, ","); i; i--) {
+        if (split(list[i], ends, ":") == 1) ends[2] = ends[1]
+        if (port + 0 >= ends[1] + 0 && port + 0 <= ends[2] + 0) return 1
+      }
+      return 0
+    }
+    action || $1 != "ufw" || $3 == "out" || / proto udp/ { next }
+    NF == 3 && fits($3) { action = $2; next }
+    { for (i = 4; i < NF; i++) if ($i == "port" && $2 == "allow" && fits($(i + 1))) part = "part" }
+    END { print action ? action : part }'
+}
 # Docker opens its own ports past ufw. The database is closed because compose.yml binds it to 127.0.0.1.
 ssh_ports=$(
   sshd -T 2>/dev/null | awk '$1 == "port" { print $2 }'
   ss -Hltnp | awk '/"sshd"/ && $4 !~ /^(127|\[::1)/ { sub(/.*:/, "", $4); print $4 }' # set in ssh.socket
 ) || true
-if [ -n "$ssh_ports" ]; then
-  for port in 22 80 443 $ssh_ports; do ufw allow "$port/tcp" >/dev/null; done
-  ufw --force enable >/dev/null
-else
-  echo "CHÚ Ý: không đọc được cổng SSH nên chưa bật tường lửa, để bạn không bị khóa ngoài."
+turn_on=
+firewall=$(LC_ALL=C ufw status | sed -n 's/^Status: active$/on/p')
+if [ -z "$firewall$ssh_ports" ]; then
+  echo "CHÚ Ý: không đọc được cổng SSH nên không bật tường lửa, để bạn không bị khóa ngoài."
+elif [ -z "$firewall" ] && [ -z "$old_domain" ]; then
+  echo "Tường lửa của máy (ufw) đang tắt. Bật lên thì chương trình khác trên máy có thể mất kết nối."
+  read -rp "Gõ \"bat\" nếu máy này chỉ chạy PANXG, Enter để giữ nguyên: " answer || true
+  [ "$answer" != bat ] || turn_on=1
+elif [ -z "$firewall" ]; then
+  echo "CHÚ Ý: tường lửa của máy (ufw) đang tắt, giữ nguyên."
+fi
+if [ -n "$firewall$turn_on" ]; then
+  add=
+  for port in $(printf '%s\n' 22 80 443 $ssh_ports | awk '!seen[$0]++'); do
+    found=$(rule "$port")
+    case $found in
+      "") add="$add $port" ;;
+      allow) ;;
+      *) # an owner's rule stays. For SSH it matters only when the firewall is about to go on.
+        said="tường lửa của máy (ufw) có luật chặn hoặc giới hạn cổng $port. Luật đó được giữ nguyên. Các luật đang có:
+$(LC_ALL=C ufw show added | grep '^ufw ')"
+        case " 80 443 ${turn_on:+$ssh_ports }" in
+          *[[:space:]]"$port"[[:space:]]*)
+            # A site that ran with this rule must come back when it is down, so there it is only said.
+            [ -z "$old_domain" ] || { echo "CHÚ Ý: $said"; continue; }
+            die "$said
+Hỏi người đặt luật đó. Bỏ được thì gõ \"ufw delete\" kèm phần sau chữ ufw của luật, rồi chạy lại." ;;
+        esac ;;
+    esac
+  done
+  for port in $add; do ufw allow "$port/tcp" >/dev/null; done
+  [ -z "$turn_on" ] || ufw --force enable >/dev/null
 fi
 timedatectl set-ntp true || echo "CHÚ Ý: chưa bật được đồng bộ giờ. Giờ thi tính theo đồng hồ máy chủ."
+
+# Compose takes these before the ones in .env, which keeps the old ones until the restart is sure.
+export SITE_ADDRESS=$domain PUBLIC_URL=https://$domain GOOGLE_CLIENT_ID=$google
+for name in POSTGRES_PASSWORD APP_DB_PASSWORD S3_ACCESS_KEY S3_SECRET_KEY; do
+  [ -n "$(setting $name)" ] || save $name "$(openssl rand -hex 24)"
+done
 
 echo "Đang dựng và chạy. Lần đầu mất vài phút..."
 not_built=
@@ -111,6 +156,9 @@ if healthy && open=$(open_attempts || echo "một số") && [ "$open" != 0 ]; th
 fi
 
 swap() {
+  save SITE_ADDRESS "$SITE_ADDRESS"
+  save PUBLIC_URL "$PUBLIC_URL"
+  save GOOGLE_CLIENT_ID "$GOOGLE_CLIENT_ID"
   start || die "chưa chạy được. Xem mục \"Khi trang không mở được\" trong HUONG_DAN.md."
   echo "Đang chờ chứng chỉ HTTPS, tối đa 3 phút..."
   curl -fsS -o /dev/null --max-time 20 --retry 30 --retry-delay 5 --retry-max-time 180 --retry-all-errors \
