@@ -267,9 +267,10 @@ def test_a_student_sees_the_pdf_in_the_exam_room(copy: Copy, browser: Browser) -
 
 def script(copy: Copy, name: str, *args: str, **env: str) -> tuple[int, str]:
     done = subprocess.run(
-        [str(DEPLOY / name), *args], env=copy.env | env, capture_output=True, text=True, timeout=900
-    )
-    return done.returncode, done.stdout + done.stderr
+        [str(DEPLOY / name), *args],
+        env=copy.env | env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=900,
+    )  # fmt: skip
+    return done.returncode, done.stdout
 
 
 def back_up(copy: Copy, folder: Path) -> Path:
@@ -355,7 +356,7 @@ def test_the_14_newest_copies_stay_and_files_are_not_copied_again(copy: Copy, da
     before = {p: p.stat().st_ino for p in folder.glob("files/**/*.pdf")}
     newest = back_up(copy, folder)
     assert sorted(p.name for p in folder.glob("2*")) == [
-        *(f"202601{day}T193000Z" for day in range(5, 17)), damaged.name, newest.name]  # fmt: skip
+        *(f"202601{day:02}T193000Z" for day in range(5, 17)), damaged.name, newest.name]  # fmt: skip
     assert {p: p.stat().st_ino for p in folder.glob("files/**/*.pdf")} == before
 
 

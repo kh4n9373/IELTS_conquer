@@ -1,10 +1,13 @@
-"""The scripts of deploy/ that install, update and roll back a server, with stand-ins for Docker, apt,
-DNS and the Internet. Git and the files are real. Each stand-in writes its call to a log."""
+"""The scripts of deploy/ that install, update and roll back a server and fetch its backups, with stand-ins
+for Docker, apt, DNS, SSH and the Internet. Git and the files are real. Each stand-in logs its call."""
 
+import hashlib
 import os
+import plistlib
 import shutil
 import stat
 import subprocess
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -38,6 +41,19 @@ esac""",
     "systemctl": "",
     "timedatectl": "",
     "unattended-upgrade": "",
+    # The Mac and its way to the server, which is the folder $REMOTE.
+    "ssh": '[ -z "${NO_SSH:-}" ] || exit 255; case "$*" in *" ls "*) ls "$REMOTE" ;; esac',
+    "rsync": '[ -z "${CUT:-}" ] || exit 12; for to; do :; done; cp -R "$REMOTE/." "$to"',
+    "fdesetup": 'echo "FileVault is ${FILEVAULT:-On}."',
+    "osascript": "",
+    "launchctl": "",
+    "sleep": "",
+}
+# Scripts that need real containers: tests/e2e/test_deploy_flow.py runs them.
+OWN_STAND_INS = {
+    "smoke.sh": 'exit "${SMOKE:-0}"',
+    "backup.sh": 'echo "backup.sh $*" >> "$CALLS"; [ -z "${BACKUP_FAILS:-}" ]',
+    "restore.sh": 'echo "restore.sh $*" >> "$CALLS"; [ -z "${RESTORE_FAILS:-}" ]',
 }
 
 
@@ -52,11 +68,12 @@ class Server:
             (bin_dir / name).chmod(0o755)
         self.env = {
             "PATH": f"{bin_dir}:{os.environ['PATH']}", "HOME": str(folder), "CALLS": str(self.calls),
-            "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_CONFIG_NOSYSTEM": "1", "SYSTEMD_DIR": str(folder),
         }  # fmt: skip
         private = shutil.ignore_patterns("*.env", ".previous")
         shutil.copytree(DEPLOY, self.origin / "DEV" / "deploy", ignore=private)
-        (self.origin / "DEV" / "deploy" / "smoke.sh").write_text('#!/bin/sh\nexit "${SMOKE:-0}"\n')
+        for name, body in OWN_STAND_INS.items():
+            (self.origin / "DEV" / "deploy" / name).write_text(f"#!/bin/sh\n{body}\n")
         shutil.copy(DEPLOY.parent / ".gitignore", self.origin / "DEV")
         self.git("init", "-qb", "main", at=self.origin)
         self.first = self.release("first")
@@ -150,6 +167,29 @@ def test_setup_stops_before_it_starts_anything(
     assert not (server.deploy / ".env").exists()
 
 
+def test_setup_turns_on_the_backup_of_every_night(server: Server) -> None:
+    assert server.run("setup.sh", typed="thi.test.local\n\n")[0] == 0
+    units = Path(server.env["SYSTEMD_DIR"])
+    timer = (units / "panxg-backup.timer").read_text()
+    assert "OnCalendar=*-*-* 02:30:00 Asia/Ho_Chi_Minh" in timer and "Persistent=true" in timer
+    service = (units / "panxg-backup.service").read_text()
+    assert f'ExecStart="{server.deploy.resolve()}/backup.sh"' in service and "Restart=on-failure" in service
+    assert server.called("systemctl enable -q --now panxg-backup.timer")
+    assert not server.called("restore.sh")
+
+
+def test_setup_restores_a_backup_before_it_starts_the_site(server: Server, tmp_path: Path) -> None:
+    (tmp_path / "20270101T193000Z").mkdir()
+    args = ("setup.sh", "--restore", str(tmp_path / "20270101T193000Z"))
+    code, out = server.run(*args, typed="thi.test.local\n\n", RESTORE_FAILS="1")
+    assert code != 0 and "chưa khôi phục được" in out and not server.called(" up ")
+    code, out = server.run(*args, typed="\n\n", OLD_DATA="1")
+    assert code == 0, out
+    calls = server.calls.read_text()
+    assert calls.index("restore.sh") < calls.index(" up ")
+    assert server.run("setup.sh", "--restore", str(tmp_path / "nothing"))[0] == 2
+
+
 # ---- update.sh ----
 
 
@@ -160,7 +200,7 @@ def test_update_builds_the_newest_version_before_it_replaces_the_running_one(ser
     assert server.version == new
     assert (server.deploy / ".previous").read_text().strip() == server.first
     calls = server.calls.read_text()
-    assert calls.index(" build") < calls.index(" up ")
+    assert calls.index(" build") < calls.index(f"backup.sh {server.first}") < calls.index(" up ")
     assert not server.git("status", "--porcelain")
 
     code, out = server.run("update.sh")
@@ -172,6 +212,7 @@ def test_update_builds_the_newest_version_before_it_replaces_the_running_one(ser
     ("world", "said"),
     [
         ({"BUILD_FAILS": "1"}, "Bản đang chạy giữ nguyên"),
+        ({"BACKUP_FAILS": "1"}, "chưa sao lưu được"),
         ({"OPEN_ATTEMPTS": "3"}, "3 Lượt làm"),
         ({"OPEN_AFTER_BUILD": "2"}, "2 Lượt làm"),
         ({"OPEN_ATTEMPTS": ""}, "Không đếm được"),
@@ -248,3 +289,99 @@ def test_create_admin_puts_the_password_in_no_command_line(server: Server) -> No
     assert "zorb" not in out + server.calls.read_text()
     code, out = server.run("create-admin.sh", typed="ceo@test.local\nzorb password 1\nzorb password 2\n")
     assert code != 0 and "không giống nhau" in out and not server.called("npa-create-admin")
+
+
+# ---- pull-backup.sh, on the Mac ----
+
+
+def make_backup(folder: Path, hours_ago: float) -> Path:
+    """A small copy of the shape backup.sh writes."""
+    at = folder / (datetime.now(UTC) - timedelta(hours=hours_ago)).strftime("%Y%m%dT%H%M%SZ")
+    at.mkdir(parents=True)
+    (folder / "files").mkdir(exist_ok=True)
+    (folder / "files" / "zorb.pdf").write_text("invented")
+    (at / "db.dump").write_text("dump")
+    (at / "roles.sql").write_text("roles")
+    (at / "manifest.json").write_text('{\n  "counts": {"tests" : 1, "test_assets" : 1}\n}\n')
+    names = ("db.dump", "roles.sql", "manifest.json", "../files/zorb.pdf")
+    sums = [f"{hashlib.sha256((at / name).read_bytes()).hexdigest()}  {name}\n" for name in names]
+    (at / "SHA256SUMS").write_text("".join(sums))
+    return at
+
+
+@pytest.fixture
+def remote(server: Server, tmp_path: Path) -> Path:
+    server.env["REMOTE"] = str(tmp_path / "remote")
+    return tmp_path / "remote"
+
+
+def test_pull_brings_the_backups_to_the_mac(server: Server, remote: Path, tmp_path: Path) -> None:
+    old, new = make_backup(remote, 30), make_backup(remote, 6)
+    code, out = server.run("pull-backup.sh", "root@203.0.113.7")
+    assert code == 0 and "XONG" in out and "CHÚ Ý" not in out, out
+    mac = tmp_path / "PANXG-backup"
+    assert {p.name for p in mac.iterdir()} == {old.name, new.name, "files"}
+    assert stat.S_IMODE(mac.stat().st_mode) == 0o700
+    assert not server.called("osascript") and not server.called("launchctl")
+    assert "FileVault chưa bật" in server.run("pull-backup.sh", "root@203.0.113.7", FILEVAULT="Off")[1]
+
+
+@pytest.mark.parametrize("mode", ["", "--daily"])
+@pytest.mark.parametrize(
+    ("hours", "world", "said"),
+    [
+        (27, {}, "CŨ HƠN 26 GIỜ"),
+        (-5, {}, "ở tương lai"),
+        (6, {"NO_SSH": "1"}, "không vào được"),
+        (6, {"CUT": "1"}, "bị ngắt"),
+        (None, {}, "chưa có bản sao lưu nào"),
+    ],
+)
+def test_pull_says_loudly_that_the_backup_is_not_there(
+    server: Server, remote: Path, hours: float | None, world: dict[str, str], said: str, mode: str
+) -> None:
+    if hours is None:
+        make_backup(remote, 6).rename(remote / "20270101T193000Z.partial")
+    else:
+        make_backup(remote, hours)
+    code, out = server.run("pull-backup.sh", *filter(None, [mode]), "root@203.0.113.7", **world)
+    assert code != 0 and said in out and "CHƯA ĐẠT" in out and "XONG" not in out
+    assert server.called("osascript") == (mode == "--daily")
+
+
+def test_pull_checks_what_arrived(server: Server, remote: Path) -> None:
+    (make_backup(remote, 6) / "db.dump").write_text("dum")
+    code, out = server.run("pull-backup.sh", "root@203.0.113.7")
+    assert code != 0 and "db.dump" in out and "bị hỏng" in out
+
+
+def test_pull_refuses_a_folder_inside_a_git_repository(server: Server, remote: Path, tmp_path: Path) -> None:
+    make_backup(remote, 6)
+    (tmp_path / "link").symlink_to(server.repo)
+    for to in (server.repo / "a" / "b", tmp_path / "link" / "a", server.repo / ".git" / "a"):
+        code, out = server.run("pull-backup.sh", "root@203.0.113.7", PANXG_BACKUP=str(to))
+        assert code != 0 and "nằm trong repo Git" in out
+        assert not to.exists() and not server.called("ssh") and not server.called("rsync")
+
+
+def test_pull_can_install_itself_for_every_day(server: Server, remote: Path, tmp_path: Path) -> None:
+    make_backup(remote, 27)
+    assert server.run("pull-backup.sh", "--install", "root@203.0.113.7")[0] != 0
+    assert not server.called("launchctl")
+    make_backup(remote, 6)
+    code, out = server.run("pull-backup.sh", "--install", "root@203.0.113.7")
+    assert code == 0, out
+    job = plistlib.loads((tmp_path / "Library/LaunchAgents/vn.panxg.pull-backup.plist").read_bytes())
+    assert job["ProgramArguments"][1:] == ["--daily", "root@203.0.113.7"]
+    assert job["RunAtLoad"] and job["StartCalendarInterval"] == {"Hour": 9, "Minute": 0}
+    assert server.called("launchctl bootstrap")
+    # What the job runs, from its own folder.
+    env = server.env | job["EnvironmentVariables"]
+    done = subprocess.run(job["ProgramArguments"], env=env, capture_output=True, text=True)
+    assert done.returncode == 0 and "XONG" in done.stdout
+
+
+@pytest.mark.parametrize("server_name", ["", "-oProxyCommand=zorb", "root@a b", "root@$(zorb)"])
+def test_pull_takes_only_a_name_of_a_server(server: Server, remote: Path, server_name: str) -> None:
+    assert server.run("pull-backup.sh", server_name)[0] == 2
+    assert not server.called("ssh")

@@ -32,7 +32,7 @@ files "$all:ro" "
   done" || die "không khôi phục được file đề. Database chưa đổi."
 
 # npa_owner is always there, and the others after a failed attempt.
-sed -E "s/^CREATE ROLE ([a-z_]+);\$/select 'CREATE ROLE \1' where to_regrole('\1') is null \\\\gexec/" "$backup/roles.sql" |
+sed -E "s/^CREATE ROLE ([a-z_]+);\$/do \$\$ begin if to_regrole('\1') is null then create role \1; end if; end \$\$;/" "$backup/roles.sql" |
   sql >/dev/null || die "không khôi phục được quyền của các role."
 compose exec -T db pg_restore -U npa_owner -d npa --single-transaction --exit-on-error <"$backup/db.dump" ||
   die "không khôi phục được database."

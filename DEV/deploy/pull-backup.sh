@@ -41,10 +41,12 @@ rsync -a --exclude='*.partial' --exclude=.lock --rsync-path='sudo -n rsync' -e '
   "$server:$from/" "$to/" || die "chép về bị ngắt. Chạy lại lệnh này để chép tiếp."
 check_copy "$to/$newest" || die "bản $newest ở Mac bị hỏng. Xóa file hỏng nêu trên trong $to rồi chạy lại."
 
-ago() { date -u -v"-$1H" +%Y%m%dT%H%M%SZ 2>/dev/null || date -u -d "$1 hours ago" +%Y%m%dT%H%M%SZ; } # macOS, Linux
-[[ ! $newest < $(ago 26) ]] ||
+in_hours() { date -u -v"$1H" +%Y%m%dT%H%M%SZ 2>/dev/null || date -u -d "$1 hours" +%Y%m%dT%H%M%SZ; } # macOS, Linux
+oldest=$(in_hours -26) latest=$(in_hours +1)
+[[ $oldest =~ ^[0-9]{8}T && $latest =~ ^[0-9]{8}T ]] || die "không tính được giờ trên máy Mac này."
+[[ ! $newest < $oldest ]] ||
   die "BẢN MỚI NHẤT TRÊN MÁY CHỦ ĐÃ CŨ HƠN 26 GIỜ ($newest, giờ UTC). Máy chủ không còn sao lưu. Xem mục 12 trong HUONG_DAN.md."
-[[ ! $newest > $(ago -1) ]] || die "bản mới nhất ghi giờ ở tương lai ($newest, giờ UTC). Đồng hồ của máy chủ hoặc máy Mac bị sai."
+[[ ! $newest > $latest ]] || die "bản mới nhất ghi giờ ở tương lai ($newest, giờ UTC). Đồng hồ của máy chủ hoặc máy Mac bị sai."
 
 if [ "$mode" = --install ]; then
   # A copy of the scripts: the ones in the repository come and go with its branches.

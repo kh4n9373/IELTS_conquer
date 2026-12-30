@@ -23,13 +23,20 @@ for name in POSTGRES_PASSWORD APP_DB_PASSWORD S3_ACCESS_KEY S3_SECRET_KEY; do ex
 
 # The only command here that deletes. The name is written out: it can never be the running copy.
 clean() { docker compose --progress quiet -p panxg-drill -f compose.yml down -v --rmi local --remove-orphans; }
-if [ -n "${clean_only:-}" ]; then clean; echo "Đã xóa bản diễn tập."; exit; fi
+left() { docker ps -aq --filter label=com.docker.compose.project=panxg-drill; docker volume ls -q --filter label=com.docker.compose.project=panxg-drill; }
+remove() { # more than once: Docker may still finish what a stopped command asked for
+  for _ in 1 2 3; do
+    clean && sleep 1 && [ -z "$(left)" ] && return
+  done
+  return 1
+}
+if [ -n "${clean_only:-}" ]; then remove; echo "Đã xóa bản diễn tập."; exit; fi
 
 verdict="KHÔNG ĐẠT: bị dừng giữa chừng."
 passed=
 finish() {
   if [ -z "$passed" ] || [ -z "$keep" ]; then
-    clean || echo "CHÚ Ý: chưa xóa được bản diễn tập, trong đó có dữ liệu học viên. Chạy: deploy/restore-drill.sh --clean" >&2
+    remove || echo "CHÚ Ý: chưa xóa được bản diễn tập, trong đó có dữ liệu học viên. Chạy: deploy/restore-drill.sh --clean" >&2
   fi
   echo "$verdict"
   [ -n "$passed" ] || exit 1
@@ -46,7 +53,7 @@ if [ -z "$backup" ]; then
   [ -n "$backup" ] || fail "máy này chưa có bản sao lưu nào."
 fi
 echo "Diễn tập với $backup"
-clean || fail "không xóa được bản diễn tập cũ. Docker có đang chạy không?"
+remove || fail "không xóa được bản diễn tập cũ. Docker có đang chạy không?"
 ./restore.sh --project panxg-drill "$backup" || fail "không khôi phục được. Lý do ở dòng DỪNG phía trên."
 
 # What the restored database says about its files, against what the restored file store gives back.
