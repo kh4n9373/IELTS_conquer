@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import { PdfViewer, pdfUrlKey } from '../../components/pdf-viewer';
 import { Empty, ErrorAlert, Icon, Loading } from '../../components/ui';
 import { MAX_ANSWER } from '../../lib/exam-api';
@@ -102,9 +102,10 @@ function keyAnswers(q: DraftQ): string[] {
 /** One page for both ways of making a test: what changes is the left pane (PDF or passage text). */
 export function StructurePage() {
   const { test } = useTest();
+  const readerOff = useReaderOff(test);
   if (test.authoring === 'pdf' && test.status === 'draft') {
     if (!test.studentPdf) return <PdfUpload />;
-    if (test.ocr && ['queued', 'running'].includes(test.ocr.state)) return <Processing />;
+    if (test.ocr && ['queued', 'running'].includes(test.ocr.state)) return readerOff ? <ReaderOff /> : <Processing />;
   }
   if (test.authoring === 'manual' && test.status === 'draft') return <ManualDraft />;
   return <QuestionsLoader />;
@@ -175,6 +176,47 @@ function PdfUpload({ compact = false }: { compact?: boolean }) {
         <span>{send.isPending ? p.uploading : p.send}</span>
         <Icon name="arrow" />
       </button>
+    </section>
+  );
+}
+
+/** The longest one file may hold the worker (`LEASE` in the backend's `ocr_jobs.py`). Behind one file, a normal wait ends sooner. */
+const READER_OFF_MS = 15 * 60_000;
+
+/** True once the file has waited `READER_OFF_MS` and no worker ever took it (a failed try leaves an `errorCode`).
+ * shortcut: the API gives no waiting time, so this browser keeps when it first saw the file wait. Another browser
+ * counts from its own first look: return the job's `created_at` if that bites. */
+function useReaderOff(test: TestDetail): boolean {
+  const waiting = test.ocr?.state === 'queued' && test.ocr.errorCode === null;
+  const [off, setOff] = useState(false);
+  useEffect(() => {
+    const key = `panxg-pdf-waits-since:${test.id}`;
+    setOff(false);
+    let since = Date.now();
+    try {
+      if (!waiting) return localStorage.removeItem(key);
+      since = Number(localStorage.getItem(key)) || since;
+      localStorage.setItem(key, String(since));
+    } catch { /* Storage can be blocked: the wait then counts from opening this page. */ }
+    if (!waiting) return;
+    const timer = setTimeout(() => setOff(true), since + READER_OFF_MS - Date.now());
+    return () => clearTimeout(timer);
+  }, [waiting, test.id]);
+  return waiting && off;
+}
+
+function ReaderOff() {
+  const p = useI18n().t.tests.pdfFlow;
+  return (
+    <section className="panel processing" role="status">
+      <span className="tag">{p.waiting}</span>
+      <h2>{p.readerOffTitle}</h2>
+      <p className="muted">{p.readerOffBody}</p>
+      <p className="muted">{p.readerOffNow}</p>
+      <Link className="button-link" to="/tests/new?authoring=manual" viewTransition>
+        <span>{p.writeOwn}</span>
+        <Icon name="arrow" />
+      </Link>
     </section>
   );
 }
