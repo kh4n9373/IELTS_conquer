@@ -373,3 +373,83 @@ Bài làm sau lần sao lưu cuối không lấy lại được. Mọi thứ tr�
 
    Lệnh hỏi như mục 4; dán lại Google Client ID, gõ lại Gmail và một mật khẩu ứng dụng mới (mục 6). Mọi tài khoản và mật khẩu của học viên như cũ. **Không** chạy `deploy/setup.sh` trơn trước lệnh này: máy đã có dữ liệu thì lệnh khôi phục từ chối. Khôi phục xong mà lệnh dừng ở bước sau (ví dụ chứng chỉ) thì sửa theo dòng `DỪNG:` rồi chạy `deploy/setup.sh`, không kèm `--restore`.
 4. Vào trang, xem một bài đã chấm. Rồi ở Mac chạy lại `deploy/pull-backup.sh --install root@IP-MOI`.
+
+## 13. Đọc file đề PDF bằng máy Mac
+
+Phần đọc file PDF của đề (gọi là worker) chạy ở **máy Mac của bạn**, không chạy trên máy chủ, vì bộ đọc bản scan cần Mac chip Apple. Nó lấy file và ghi câu hỏi qua một đường nối SSH riêng.
+
+> **Phần chữ của đề được gửi cho Gemini (Google) để tách câu hỏi**, kể cả khi không bật Lời giải thích. Bản thân file PDF thì không gửi đi đâu ngoài máy Mac này. Đề nào không được phép gửi ra ngoài thì đừng tải PDF lên: hãy soạn tay từng câu.
+
+### Cài một lần
+
+1. Máy chủ phải có bản mới nhất (mục 8).
+2. Máy Mac phải cài `uv` và MinerU: các mục "Run locally" và "Read scans on this machine" trong `DEV/README.md`. MinerU cần khoảng 3 GB ổ đĩa.
+3. Có một khóa Gemini: tạo ở [Google AI Studio](https://aistudio.google.com/apikey). **Không có khóa này thì worker không chạy**, và không đọc file nào, kể cả bản scan. Mỗi đề tốn một ít tiền của khóa đó.
+4. **Ở máy Mac, trong thư mục `DEV`:**
+
+   ```bash
+   deploy/worker.sh --setup root@IP
+   ```
+
+   Lệnh hỏi khóa Gemini; dán vào thì không hiện gì. Dòng cuối phải là `XONG`.
+
+Lệnh này làm ba việc:
+
+- Tạo một khóa SSH riêng cho worker ở `~/.ssh/panxg-tunnel`.
+- Trên máy chủ, tạo người dùng `panxg-tunnel` chỉ dùng được với khóa đó. Khóa chỉ mở được cổng database và kho file, và hỏi được máy chủ đang chạy bản nào. Nó không gõ được lệnh, không mở được cổng khác. Cài đặt SSH, tường lửa và người dùng khác trên máy không bị đổi.
+- Chép các mật khẩu cần thiết thẳng vào file `deploy/worker.env` trên Mac, không hiện ra màn hình. **Không gửi file này cho ai, không dán vào chat với AI.**
+
+Chạy lại lệnh khi đổi tên miền, đổi máy chủ hoặc khôi phục sang máy chủ mới. Khóa Gemini đã nhập được giữ lại: bấm Enter.
+
+### Chạy
+
+**Ở máy Mac, trong thư mục `DEV`:**
+
+```bash
+deploy/worker.sh
+```
+
+- Dòng đầu tiên ghi worker nối tới trang nào. Thấy `Đang chờ file đề` là đang chạy.
+- **Giữ cửa sổ đó mở, cắm sạc, đừng gập máy.** Lệnh giữ cho Mac không tự ngủ, nhưng gập máy thì Mac vẫn ngủ và worker dừng đọc. Mở máy ra thì nó tự chạy tiếp.
+- Mất mạng thì worker tự nối lại, không cần làm gì. File đang đọc dở được đọc lại sau tối đa 15 phút.
+- **Dừng: bấm Ctrl+C.** Đang đọc dở một file thì worker đọc nốt rồi mới dừng, có thể tới 15 phút. Bấm Ctrl+C lần nữa là dừng ngay, và file đó sẽ được đọc lại sau.
+- Chỉ chạy ở một cửa sổ, trên một máy.
+- Worker không viết Lời giải thích, trừ khi bạn sửa `deploy/worker.env` thành `AI_EXPLANATIONS=1` (việc này tốn tiền, và máy chủ cũng phải bật cùng giá trị).
+
+### Khi máy chủ lên bản mới
+
+Worker ghi thẳng vào database, nên code trên Mac phải hiểu đúng database của máy chủ. Worker so hai bản lúc khởi động, rồi mỗi phút một lần:
+
+- **Bản mới không đổi database:** worker chạy tiếp, không cần làm gì.
+- **Bản mới có đổi database:** worker dừng ngay, Mac hiện một cửa sổ báo. Lấy code mới rồi chạy lại. **Ở máy Mac, trong thư mục `DEV`:**
+
+  ```bash
+  git switch main && git pull
+  deploy/worker.sh
+  ```
+
+- Máy Mac mới hơn máy chủ, và có đổi database: worker không chạy. Chờ máy chủ cập nhật xong rồi chạy lại.
+- Code trên Mac chưa được merge, hoặc đang sửa dở: worker không chạy với trang thật.
+
+### Khi worker không chạy
+
+- **Học viên không bị ảnh hưởng:** thi, nộp, chấm, xem điểm và nhận xét vẫn bình thường.
+- **Giáo viên tải PDF lên** thì file nằm chờ, không mất. Chờ quá 15 phút, trang báo "Hệ thống đọc đề đang chưa chạy" và chỉ cách tự soạn đề. Riêng file đang đọc dở lúc worker dừng thì trang vẫn hiện là đang đọc. Bật worker lên là các file được đọc lần lượt.
+- Trang báo **"Chưa xử lý được PDF này"** là đã thử ba lần không được. Giáo viên bấm "Thử lại", hoặc tự thêm câu hỏi.
+
+### Lệnh báo lỗi
+
+- `DỪNG:` thì làm theo dòng đó.
+- Nhiều dòng `OCR job …: parse_failed` hoặc `auth_failed` liền nhau: thường là khóa Gemini sai. Tạo khóa mới, chạy lại lệnh `--setup`, rồi chạy lại worker.
+- `quota_exceeded`: khóa Gemini hết hạn mức. Worker tự thử lại sau 1 giờ, tối đa ba lần cho mỗi file.
+- `không nối được tới máy chủ`: thử `ssh root@IP`. Vào được thì chạy lại lệnh `--setup`.
+
+### Gỡ bỏ
+
+**Ở máy chủ**, lệnh này xóa người dùng `panxg-tunnel` và khóa của nó, không đụng tới thứ khác:
+
+```bash
+/opt/panxg/DEV/deploy/add-tunnel-user.sh --remove
+```
+
+**Ở máy Mac, trong thư mục `DEV`:** `rm deploy/worker.env ~/.ssh/panxg-tunnel ~/.ssh/panxg-tunnel.pub`. Mất máy Mac thì làm phần ở máy chủ ngay.
