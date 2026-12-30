@@ -66,8 +66,11 @@ compose exec -T db pg_dumpall -U npa_owner --roles-only --no-role-passwords >"$n
   die "không chép được quyền của các role."
 compose exec -T db pg_restore -f /dev/null <"$new/db.dump" || die "bản chép database không đọc lại được."
 
-# After the dump, so it has every file the dump names. Names never change: only new files are copied.
-files "$dir/files" 'mc mirror -q s/npa-files /backup >/dev/null' || die "không chép được file đề."
+# After the dump, so it has every file the dump names. A name never gets another content: only new files
+# are copied, and none is overwritten.
+files "$dir" "sed 's#^[0-9a-f]*  ../files/##' '/backup/${new##*/}/files' | while read -r key; do
+    [ -f \"/backup/files/\$key\" ] || mc cp -q \"s/npa-files/\$key\" \"/backup/files/\$key\" >/dev/null || exit 1
+  done" || die "không chép được file đề."
 
 (cd "$new" && sha db.dump roles.sql manifest.json && cat files) >"$new/SHA256SUMS"
 rm "$new/files"

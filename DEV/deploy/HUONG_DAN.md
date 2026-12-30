@@ -242,7 +242,7 @@ Bài làm sau lần sao lưu cuối không lấy lại được. Mọi thứ tr�
 
    ```bash
    ssh root@IP-MOI 'apt update && apt install -y git rsync && install -d -m 700 /var/backups/panxg'
-   rsync -a ~/PANXG-backup/ root@IP-MOI:/var/backups/panxg/
+   rsync -a --no-owner --no-group ~/PANXG-backup/ root@IP-MOI:/var/backups/panxg/
    ls ~/PANXG-backup          # chọn thư mục có tên lớn nhất, là bản mới nhất
    ```
 

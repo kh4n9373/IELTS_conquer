@@ -162,6 +162,45 @@ def test_settings_that_are_examples_or_do_not_fit_stop_the_start(copy: Copy) -> 
     assert f"PUBLIC_URL must be {copy.url}" in refused(PUBLIC_URL="http://localhost:5173")
 
 
+# ---- backup.sh, restore.sh, restore-drill.sh ----
+
+
+def script(copy: Copy, name: str, *args: str, **env: str) -> tuple[int, str]:
+    done = subprocess.run(
+        [str(DEPLOY / name), *args],
+        env=copy.env | env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=900,
+    )  # fmt: skip
+    return done.returncode, done.stdout
+
+
+def back_up(copy: Copy, folder: Path) -> Path:
+    code, out = script(copy, "backup.sh", BACKUP_DIR=str(folder))
+    assert code == 0, out
+    return max(folder.glob("2*Z"))
+
+
+def drill(copy: Copy, *args: str) -> tuple[int, str]:
+    code, out = script(copy, "restore-drill.sh", *args)
+    print(out)
+    # Only the last line is the answer, and it never says one thing while the exit code says another.
+    assert re.search(r"^ĐẠT: ", out, re.MULTILINE) if code == 0 else "\nĐẠT: " not in out
+    assert "--keep" in args or not left_of_the_drill()
+    return code, out
+
+
+def left_of_the_drill() -> str:
+    mine = ["--filter", "label=com.docker.compose.project=panxg-drill"]
+    return "".join(
+        subprocess.run(["docker", *what, *mine], capture_output=True, text=True, check=True).stdout
+        for what in (["ps", "-aq"], ["volume", "ls", "-q"], ["network", "ls", "-q"])
+    )
+
+
+def test_a_backup_of_the_first_day_without_any_file_can_be_restored(copy: Copy, tmp_path: Path) -> None:
+    code, out = drill(copy, str(back_up(copy, tmp_path / "panxg")))
+    assert code == 0 and "0 file đúng" in out
+
+
 def test_a_whole_round_over_https(copy: Copy, browser: Browser) -> None:
     admin = signed_in(browser, ADMIN)
     [cookie] = [c for c in admin.context.cookies() if c["name"] == "npa_session"]
@@ -262,21 +301,7 @@ def test_a_student_sees_the_pdf_in_the_exam_room(copy: Copy, browser: Browser) -
     student.wait_for_function(f"({DARK_PIXELS})() > 100", timeout=15_000)
 
 
-# ---- backup.sh, restore.sh, restore-drill.sh ----
-
-
-def script(copy: Copy, name: str, *args: str, **env: str) -> tuple[int, str]:
-    done = subprocess.run(
-        [str(DEPLOY / name), *args],
-        env=copy.env | env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=900,
-    )  # fmt: skip
-    return done.returncode, done.stdout
-
-
-def back_up(copy: Copy, folder: Path) -> Path:
-    code, out = script(copy, "backup.sh", BACKUP_DIR=str(folder))
-    assert code == 0, out
-    return max(folder.glob("2*Z"))
+# ---- damaged backups and restores ----
 
 
 @pytest.fixture(scope="module")
@@ -307,23 +332,6 @@ def hash_again(backup: Path) -> None:
     lines = [line.split("  ")[1] for line in (backup / "SHA256SUMS").read_text().splitlines()]
     sums = [f"{hashlib.sha256((backup / name).read_bytes()).hexdigest()}  {name}\n" for name in lines]
     (backup / "SHA256SUMS").write_text("".join(sums))
-
-
-def drill(copy: Copy, *args: str) -> tuple[int, str]:
-    code, out = script(copy, "restore-drill.sh", *args)
-    print(out)
-    # Only the last line is the answer, and it never says one thing while the exit code says another.
-    assert re.search(r"^ĐẠT: ", out, re.MULTILINE) if code == 0 else "\nĐẠT: " not in out
-    assert "--keep" in args or not left_of_the_drill()
-    return code, out
-
-
-def left_of_the_drill() -> str:
-    mine = ["--filter", "label=com.docker.compose.project=panxg-drill"]
-    return "".join(
-        subprocess.run(["docker", *what, *mine], capture_output=True, text=True, check=True).stdout
-        for what in (["ps", "-aq"], ["volume", "ls", "-q"], ["network", "ls", "-q"])
-    )
 
 
 def test_a_backup_has_everything_and_no_secret(copy: Copy, backup: Path) -> None:
