@@ -10,7 +10,7 @@ import sys
 import unicodedata
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from itertools import count
 from typing import Any
 from uuid import UUID
@@ -27,7 +27,7 @@ from test_profile_setup import JPEG, STUDENT, _raw
 
 from conftest import PASSWORD, Harness, Mail, Result
 from npa_api.app import build_app
-from npa_api.cli import create_admin_command
+from npa_api.cli import create_admin_command, password_link_command
 from npa_api.server import ConsoleMailer, TokenInfoVerifier, create_app
 from npa_api.shared.infrastructure.logs import quiet_http_logs
 from npa_api.testing import url_for
@@ -1392,3 +1392,136 @@ def test_the_admin_from_the_command_line_can_sign_in(h: Harness, monkeypatch: py
     create_admin_command()
     res = login(h, email, NEW_PASSWORD)
     assert h.call(res.headers["set-cookie"].split(";")[0], "GET", "/api/me").json["role"] == "admin"
+
+
+@pytest.mark.parametrize("refused", ["taken", "constraint", "address"])
+def test_a_refused_admin_is_reported_without_the_row_or_the_address(
+    h: Harness, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], refused: str
+) -> None:
+    email = fresh("cli")
+    url = h.db.url if refused != "address" else "postgres://npa_owner:zorb%zzsecret@127.0.0.1:1/npa"
+    monkeypatch.setenv("DATABASE_OWNER_URL", url)
+    monkeypatch.setenv("ADMIN_EMAIL", email)
+    monkeypatch.setenv("ADMIN_PASSWORD", NEW_PASSWORD)
+    if refused == "taken":
+        h.create_user(email, "teacher")
+    if refused == "constraint":
+        h.owner_rows("alter table users add constraint zorb_refused check (false) not valid")
+    try:
+        with pytest.raises(SystemExit) as stopped:
+            create_admin_command()
+    finally:
+        h.owner_rows("alter table users drop constraint if exists zorb_refused")
+    said = str(stopped.value.code) + "".join(capsys.readouterr())
+    assert {
+        "taken": "UniqueViolation 23505 users_email_lower_key",
+        "constraint": "CheckViolation 23514 zorb_refused",
+        "address": "DATABASE_OWNER_URL",
+    }[refused] in said
+    for private in (email, "scrypt", "Failing row", "zorb%"):
+        assert private not in said
+
+
+# ---- npa-password-link: for as long as the server cannot send mail ----
+
+
+@pytest.fixture
+def link_for(
+    h: Harness, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> Callable[..., str]:
+    """Runs the command as in the container of the API. Returns what it printed."""
+    monkeypatch.setenv("DATABASE_URL", url_for(h.db.name, "npa_app"))
+    monkeypatch.setenv("PUBLIC_URL", "https://app.test")
+    monkeypatch.delenv("DATABASE_OWNER_URL", raising=False)
+    monkeypatch.setattr(h, "now", datetime.now(UTC))  # the command has the real time
+
+    def run(*args: str) -> str:
+        capsys.readouterr()
+        monkeypatch.setattr("sys.argv", ["npa-password-link", *args])
+        password_link_command()
+        return capsys.readouterr().out
+
+    return run
+
+
+def token_in(printed: str) -> str:
+    [token] = re.findall(r"^https://app\.test/reset-password\?token=([\w-]{43})$", printed, re.MULTILINE)
+    return str(token)
+
+
+@pytest.mark.parametrize("role", ["teacher", "student", "admin"])
+def test_the_command_prints_a_link_with_the_rules_of_a_forgotten_password(
+    h: Harness, link_for: Callable[..., str], caplog: pytest.LogCaptureFixture, role: str
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    email = fresh("link")
+    h.create_user(email, role, h.create_user(fresh("linkowner"), "teacher") if role == "student" else None)
+    old = h.login(email)
+    forgot(h, email)
+    mailed = h.last_token()
+    first = token_in(link_for(email))
+    assert answer(reset(h, mailed)) == error(400, "invalid_token")
+    token = token_in(printed := link_for(f" {email.upper()} "))
+    assert "1 giờ" in printed
+    assert answer(reset(h, first)) == error(400, "invalid_token")
+    with h.later(minutes=61):
+        assert answer(reset(h, token)) == error(400, "invalid_token")
+    with h.later(minutes=59):
+        assert reset(h, token).status == 204
+    assert h.call(old, "GET", "/api/me").status == 401
+    assert login(h, email).status == 401 and login(h, email, NEW_PASSWORD).status == 200
+    assert answer(reset(h, token, "yet-another-password")) == error(400, "invalid_token")
+    assert "token=" not in caplog.text and token not in caplog.text and email not in caplog.text
+
+
+def test_the_command_lets_a_new_teacher_in_who_got_no_mail(h: Harness, link_for: Callable[..., str]) -> None:
+    email = fresh("linknew")
+    h.create_user(boss := fresh("linkadmin"), "admin")
+    made = h.call(h.login(boss), "POST", "/api/admin/teachers", {"email": email, "displayName": "Lan"})
+    assert made.status == 201
+    assert reset(h, token_in(link_for(email))).status == 204
+    assert login(h, email, NEW_PASSWORD).status == 200
+
+
+@pytest.mark.parametrize(
+    ("status", "said"), [(None, "không có tài khoản"), ("locked", "đang bị khóa"), ("pending", "chờ duyệt")]
+)
+def test_the_command_gives_no_link_without_an_active_account(
+    h: Harness,
+    link_for: Callable[..., str],
+    capsys: pytest.CaptureFixture[str],
+    status: str | None,
+    said: str,
+) -> None:
+    email = fresh("linkno")
+    if status:
+        h.create_user(email, "teacher", status=status)
+    before = h.owner_rows("select count(*) as n from password_resets")
+    with pytest.raises(SystemExit) as stopped:
+        link_for(email)
+    assert said in str(stopped.value.code) and email not in str(stopped.value.code)
+    assert capsys.readouterr().out == ""
+    assert h.owner_rows("select count(*) as n from password_resets") == before
+    assert status_of(h, email) == status
+
+
+@pytest.mark.parametrize("args", [(), ("a@test.local", "b@test.local"), ("zorb-not-an-email",)])
+def test_the_command_refuses_what_is_not_one_email(
+    link_for: Callable[..., str], args: tuple[str, ...]
+) -> None:
+    with pytest.raises(SystemExit) as stopped:
+        link_for(*args)
+    assert isinstance(stopped.value.code, str) and "zorb" not in stopped.value.code
+
+
+def test_the_command_makes_no_link_when_its_output_is_the_log_of_a_container(
+    h: Harness, link_for: Callable[..., str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`docker compose run`: Docker keeps what the first process of a container prints."""
+    h.create_user(email := fresh("linkrun"), "teacher")
+    before = h.owner_rows("select count(*) as n from password_resets")
+    monkeypatch.setattr("os.getpid", lambda: 1)
+    with pytest.raises(SystemExit) as stopped:
+        link_for(email)
+    assert "docker compose exec" in str(stopped.value.code)
+    assert h.owner_rows("select count(*) as n from password_resets") == before

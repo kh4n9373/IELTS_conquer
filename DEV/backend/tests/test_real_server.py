@@ -16,12 +16,14 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from m3_helpers import make_class_with_students, publish_test
 
 from conftest import PASSWORD, Harness
 from npa_api.testing import url_for
 
 MB = 1024 * 1024
 ANSWER, TEXT, EMAIL = "zorbanswer", "zorbpassage", "zorb-secret@test.local"
+KEY = "zorbkey"
 FORGED = "npa_session=" + "A" * 43
 
 
@@ -105,8 +107,12 @@ def server(h: Harness, tmp_path_factory: pytest.TempPathFactory) -> Iterator[Ser
 
 
 def sign_in(h: Harness, server: Server, role: str) -> str:
-    """A cookie. The harness clock stands still in the past, so the session is made by the real server."""
     h.create_user(email := f"real-{role}@test.local", role)
+    return cookie_of(server, email)
+
+
+def cookie_of(server: Server, email: str) -> str:
+    """The harness clock stands still in the past, so the session is made by the real server."""
     body = json.dumps({"email": email, "password": PASSWORD}).encode()
     with server.open("POST", "/api/auth/login", None, len(body)) as s:
         s.sendall(body)
@@ -174,6 +180,44 @@ def test_a_500_logs_where_it_happened_and_nothing_that_was_sent(
         assert log.count("Unhandled error") == 1
         assert re.search(r"npa_api/\w+/infrastructure/\w+\.py:\d+ in \w+", log), log
         assert log.count("in run_in_threadpool") == 1, "uvicorn wrote the frames again"
+
+
+def test_a_500_while_a_student_saves_or_submits_logs_no_answer(h: Harness, server: Server) -> None:
+    h.create_user(email := "real-room@test.local", "teacher")
+    owner = h.login(email)
+    exam = publish_test(h, owner, answers={1: [KEY]})
+    class_id, [student] = make_class_with_students(h, owner, 1)
+    body = {"testId": exam, "classId": class_id, "opensAt": "2026-01-01T00:00:00Z",
+            "dueAt": "2099-01-01T00:00:00Z", "maxAttempts": 1, "mode": "exam"}  # fmt: skip
+    assignment = h.call(owner, "POST", "/api/assignments", body)
+    assert assignment.status == 201, assignment.json
+    cookie = cookie_of(server, student.email)
+
+    def send(method: str, path: str, body: Any) -> tuple[int, Any]:
+        return server.call(method, path, cookie, json.dumps(body).encode())
+
+    status, made = send(
+        "POST", f"/api/my/assignments/{assignment.json['id']}/attempts", {"device": "desktop"}
+    )
+    assert status == 200, made
+    url = f"/api/attempts/{made['attemptId']}"
+    writer = {"writerToken": send("POST", f"{url}/claim", {})[1]["writerToken"]}
+    saved = {**writer, "items": [{"number": 1, "value": ANSWER, "markedForReview": False, "seq": 1}]}
+    for table, method, action, sent in (
+        ("attempt_answers", "PUT", "answers", saved),
+        ("attempts", "POST", "submit", writer),
+        ("keys.grading_items", "POST", "submit", writer),
+    ):
+        before = len(server.log())
+        with refused_rows(h, table):
+            answered = send(method, f"{url}/{action}", sent)
+        assert answered == (500, {"error": "internal_error"}), table
+        log = server.log()[before:]
+        for private in (ANSWER, KEY, writer["writerToken"], student.email, "Failing row", "violates"):
+            assert private not in log, table
+        assert "Unhandled error\npsycopg.errors.CheckViolation 23514 zorb_refused\n  /" in log
+        if action == "answers":  # stored now, so the refused submits have an answer to show
+            assert send(method, f"{url}/{action}", sent)[0] == 200
 
 
 def test_a_startup_error_still_says_why(tmp_path: Path) -> None:
