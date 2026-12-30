@@ -275,7 +275,7 @@ def test_s10_chatbot_says_why_it_is_locked_during_an_attempt(browser: Browser) -
     page = student_page(browser, "lock-student@test.local")
     api(page, "POST", "/api/consents", {"purpose": "ai_processing", "granted": True}, 204)
     start(page)
-    page.goto(f"{WEB_URL}/chatbot/writing-task-2")
+    page.goto(f"{WEB_URL}/chatbot")
     for language, ask, reason in (
         ("Tiếng Việt", "Câu hỏi", "Bạn đang làm bài nên Chatbot tạm khóa"),
         ("English", "Question", "Chatbot is locked while you have a test in progress"),

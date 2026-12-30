@@ -33,7 +33,7 @@ def c(browser: Browser) -> Any:
 
 def no_chatbot(page: Page) -> None:
     expect(page).to_have_url(f"{WEB_URL}/home")
-    expect(page.get_by_role("link", name="Practice").first).to_be_visible()
+    expect(page.get_by_role("link", name="Exam").first).to_be_visible()
     expect(page.locator("a[href*='chatbot']")).to_have_count(0)
     expect(page.get_by_role("alert")).to_have_count(0)
 
