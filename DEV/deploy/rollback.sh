@@ -21,6 +21,9 @@ if [ -n "$changes" ]; then
 fi
 
 swap() {
+  mkdir -p -m 700 .auto
+  # auto-update.sh does not bring it back. After a try that failed, HEAD is the old version: skip has the bad one.
+  [ "$bad" = "$old" ] || echo "$bad" >.auto/skip
   git checkout -q --detach "$old"
   if ! rename previous latest; then # someone deleted them
     compose build || { git checkout -q --detach "$bad"; die "bản cũ không dựng được. Bản đang chạy giữ nguyên."; }
@@ -29,6 +32,8 @@ swap() {
   ./smoke.sh || die "bản cũ đã chạy nhưng có mục KHÔNG ĐẠT ở trên."
   passed
   rm .previous
-  echo "XONG, đã về bản trước. Đừng chạy update.sh cho tới khi lỗi được sửa: nó sẽ lấy lại bản vừa bỏ."
+  [ -f backup.sh ] || echo "CHÚ Ý: bản này KHÔNG sao lưu được, dù lịch hằng đêm vẫn bật. Các bản sao lưu cũ còn nguyên. Lên bản mới càng sớm càng tốt."
+  [ -f auto-update.sh ] || echo "CHÚ Ý: bản này chưa biết tự cập nhật, kể cả khi đã bật. Khi có bản sửa thì gõ: deploy/update.sh"
+  echo "XONG, đã về bản trước. Đừng chạy update.sh cho tới khi lỗi được sửa: nó sẽ lấy lại bản vừa bỏ. Tự cập nhật thì chỉ lấy bản mới hơn."
 }
 away swap

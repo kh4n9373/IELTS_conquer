@@ -83,7 +83,7 @@ docker compose --env-file .env --profile storage up -d
 
 `deploy/compose.yml` builds and runs the web pages, the API, PostgreSQL and file storage behind one HTTPS address. It has its own containers, volumes and ports, so it does not touch the development database. It needs Docker only, and runs no worker.
 
-**On a real server**, follow [deploy/HUONG_DAN.md](deploy/HUONG_DAN.md) (Vietnamese) instead: `setup.sh` installs, `update.sh` takes the newest `main`, `rollback.sh` goes back one version, `backup.sh` runs every night, `restore-drill.sh` proves that a backup can be restored. The lines below are for trying it on this machine.
+**On a real server**, follow [deploy/HUONG_DAN.md](deploy/HUONG_DAN.md) (Vietnamese) instead: `setup.sh` installs, `update.sh` takes the newest `main` (`auto-update.sh` does it after every merge, once its timer is on), `rollback.sh` goes back one version, `backup.sh` runs every night, `restore-drill.sh` proves that a backup can be restored. The lines below are for trying it on this machine.
 
 ```bash
 cp deploy/.env.example deploy/.env        # then fill the four secrets: openssl rand -hex 24
