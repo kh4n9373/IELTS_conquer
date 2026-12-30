@@ -392,7 +392,8 @@ def test_a_backup_that_fails_says_so_and_keeps_the_good_ones(
             copy.up()
     # A file store that hangs instead: the backup ends, and so does the container it was waiting for.
     if not shutil.which("timeout"):  # macOS; called as: timeout --foreground -k 10 <seconds> <command>
-        (tmp_path / "timeout").write_text("#!/bin/sh\nshift 3; exec perl -e 'alarm shift; exec @ARGV' \"$@\"\n")
+        alarm = "exec perl -e 'alarm shift; exec @ARGV' \"$@\""
+        (tmp_path / "timeout").write_text(f"#!/bin/sh\nshift 3; {alarm}\n")
         (tmp_path / "timeout").chmod(0o755)
     copy.run("pause", "minio")
     try:
