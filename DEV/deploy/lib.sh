@@ -51,6 +51,63 @@ start() {
 }
 passed() { git rev-parse HEAD >.good; }
 
+# Installs what the server runs by itself, or brings it to this version. A night missed while the server was
+# off is made up at the next start, when the database may need a few minutes: hence the retries.
+schedule() {
+  local units=${SYSTEMD_DIR:-/etc/systemd/system}
+  cat >"$units/panxg-backup.service" <<UNIT || return
+[Unit]
+Description=Backup of PANXG English
+After=docker.service
+StartLimitIntervalSec=12h
+StartLimitBurst=6
+[Service]
+Type=oneshot
+ExecStart="$PWD/backup.sh"
+TimeoutStartSec=70min
+Restart=on-failure
+RestartSec=5min
+UNIT
+  cat >"$units/panxg-backup.timer" <<'UNIT' || return
+[Unit]
+Description=Backup of PANXG English every night
+[Timer]
+OnCalendar=*-*-* 02:30:00 Asia/Ho_Chi_Minh
+Persistent=true
+[Install]
+WantedBy=timers.target
+UNIT
+  # Off until the owner turns the timer on, and calling this again does not change that: HUONG_DAN.md.
+  # KillMode: a stop or the time limit must not reach a swap, only the script, which ends the rest itself.
+  # LogLevelMax: without it systemd writes three lines for every run that found nothing.
+  cat >"$units/panxg-auto-update.service" <<UNIT || return
+[Unit]
+Description=Update of PANXG English to the newest main
+After=docker.service network-online.target
+Wants=network-online.target
+# After a rollback to a version from before this file.
+ConditionPathExists=$PWD/auto-update.sh
+[Service]
+Type=oneshot
+ExecStart="$PWD/auto-update.sh"
+Environment=HOME=/root
+SuccessExitStatus=75
+TimeoutStartSec=1h
+KillMode=process
+SyslogLevel=notice
+LogLevelMax=notice
+UNIT
+  cat >"$units/panxg-auto-update.timer" <<'UNIT' || return
+[Unit]
+Description=Update of PANXG English to the newest main, every 5 minutes
+[Timer]
+OnCalendar=*:0/5
+[Install]
+WantedBy=timers.target
+UNIT
+  systemctl daemon-reload && systemctl enable -q --now panxg-backup.timer
+}
+
 # away <function>: runs it to its end, also when this terminal goes away. Its output stays in last-run.log.
 away() {
   local job code=0
