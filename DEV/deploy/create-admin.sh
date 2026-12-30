@@ -8,4 +8,4 @@ IFS= read -rsp "Mật khẩu, từ 12 ký tự (gõ không hiện gì): " ADMIN_
 IFS= read -rsp "Gõ lại mật khẩu: " again; echo
 [ "$ADMIN_PASSWORD" = "$again" ] || { echo "Chưa tạo admin: hai lần gõ không giống nhau." >&2; exit 1; }
 export ADMIN_EMAIL ADMIN_PASSWORD
-docker compose -f compose.yml run --rm -T -e ADMIN_EMAIL -e ADMIN_PASSWORD migrate npa-create-admin </dev/null
+docker compose --progress quiet -f compose.yml run --rm -T -e ADMIN_EMAIL -e ADMIN_PASSWORD migrate npa-create-admin </dev/null
