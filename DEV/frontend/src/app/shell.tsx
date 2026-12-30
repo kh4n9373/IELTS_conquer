@@ -5,7 +5,7 @@ import { api, type Me } from '../lib/api';
 import { useI18n } from '../lib/i18n';
 import { gsap, reducedMotion } from '../lib/motion';
 import type { Copy } from '../locales/vi';
-import { homeFor, needsSetup, useMe } from './session';
+import { homeFor, needsSetup, useChatConfig, useMe } from './session';
 import { Avatar, Brand, ErrorAlert, Icon, LangSwitch, PageLoader, type IconName } from '../components/ui';
 
 /** Student areas without a screen yet route to SoonPage (see main.tsx). */
@@ -19,6 +19,7 @@ const TABS: Record<Me['role'], [string, keyof Copy['nav'], IconName][]> = {
 function TopNav({ role }: { role: Me['role'] }) {
   const { pathname } = useLocation();
   const { t, lang } = useI18n();
+  const chatOpen = !!useChatConfig(role === 'student').data?.chatEnabled;
   const navRef = useRef<HTMLElement>(null);
   const blockRef = useRef<HTMLSpanElement>(null);
   const placed = useRef(false);
@@ -43,12 +44,12 @@ function TopNav({ role }: { role: Me['role'] }) {
     window.addEventListener('resize', onResize);
     document.fonts?.ready.then(() => place(false));
     return () => window.removeEventListener('resize', onResize);
-  }, [pathname, role, lang]);
+  }, [pathname, role, lang, chatOpen]);
 
   return (
     <nav ref={navRef} className="top-nav" aria-label={t.nav.main}>
       <span ref={blockRef} className="top-block" aria-hidden="true" />
-      {TABS[role].map(([to, label, icon]) => (
+      {TABS[role].filter(([to]) => to !== '/chatbot' || chatOpen).map(([to, label, icon]) => (
         <NavLink key={to} to={to} viewTransition>
           <Icon name={icon} />
           <span>{t.nav[label]}</span>
@@ -182,6 +183,13 @@ export function Shell() {
       </main>
     </div>
   );
+}
+
+/** The Chatbot pages while the switch is on; otherwise its links lead home. */
+export function ChatGate() {
+  const config = useChatConfig();
+  if (config.isPending) return <PageLoader />;
+  return config.data?.chatEnabled ? <Outlet /> : <Navigate to="/home" replace />;
 }
 
 export function RoleGate({ roles }: { roles: Me['role'][] }) {

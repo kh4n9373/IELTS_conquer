@@ -46,7 +46,7 @@ def create_app() -> FastAPI:
     logging.basicConfig(level=logging.INFO)
     quiet_http_logs()
     pool = open_pool(database_url)
-    # Optional: without GROQ_API_KEY and GEMINI_API_KEY the chat route returns 503.
+    # Optional: without GROQ_API_KEY and GEMINI_API_KEY both chat routes return 503.
     llm_client = httpx.Client(follow_redirects=False)
     chat = chat_from_env(llm_client)
 
@@ -73,6 +73,8 @@ def create_app() -> FastAPI:
         chat=at_most(chat, MAX_CHATS) if chat else None,
         # Off unless the AI gate has passed (BA/MVP_PLAN.md, section 7).
         review_chat=os.environ.get("AI_REVIEW_CHAT") == "1",
+        explanations=os.environ.get("AI_EXPLANATIONS") == "1",  # the worker reads the same setting
+        general_chat=os.environ.get("AI_CHAT") == "1",
     )
 
 

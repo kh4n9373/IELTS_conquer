@@ -28,7 +28,7 @@ import { PreviewPage } from './pages/tests/preview';
 import { PublishPage } from './pages/tests/publish';
 import { StructurePage } from './pages/tests/structure';
 import { homeFor, useMe } from './app/session';
-import { RoleGate, Shell } from './app/shell';
+import { ChatGate, RoleGate, Shell } from './app/shell';
 import { ErrorAlert, PageLoader } from './components/ui';
 import { I18nProvider, useI18n } from './lib/i18n';
 import { STATIC_PREVIEW } from './lib/preview';
@@ -96,7 +96,7 @@ const router = createBrowserRouter(
         <Route element={<RoleGate roles={['student']} />}>
           <Route path="/home" element={<StudentHomePage />} />
           {/* Each area swaps its SoonPage for the real page when it ships. /exams, not /exam: /exam/* is the full-screen room. */}
-          <Route path="/chatbot">
+          <Route path="/chatbot" element={<ChatGate />}>
             <Route index element={<ChatbotProjectsPage />} />
             <Route path=":projectId" element={<ChatbotProjectPage />} />
           </Route>

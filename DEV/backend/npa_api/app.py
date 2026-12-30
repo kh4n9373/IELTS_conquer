@@ -157,6 +157,8 @@ def build_app(
     google: GoogleVerifier | None = None,
     chat: Chat | None = None,
     review_chat: bool = False,
+    explanations: bool = False,
+    general_chat: bool = False,
 ) -> FastAPI:
     # Docs routes are off: they would be endpoints without an access rule.
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
@@ -171,14 +173,14 @@ def build_app(
     app.state.classes, app.state.invites = classroom_use_cases(pool, now)
     app.state.tests = test_use_cases(pool, now)
     app.state.files = file_use_cases(pool, now, store)
-    app.state.answer_keys = key_use_cases(pool, now, store)
+    app.state.answer_keys = key_use_cases(pool, now, store, explanations)
     app.state.import_questions = import_questions(pool)
-    app.state.assignments = assignment_use_cases(pool, now)
+    app.state.assignments = assignment_use_cases(pool, now, explanations)
     attempts = attempt_use_cases(pool, now, store)
     app.state.attempts = attempts
-    app.state.review = review_use_cases(pool, now, attempts.settling)
+    app.state.review = review_use_cases(pool, now, attempts.settling, explanations)
     app.state.chat, app.state.review_chat = chat_use_cases(
-        pool, now, chat, app.state.review.queries.review, review_chat
+        pool, now, chat, app.state.review.queries.review, review_chat, general_chat
     )
     app.add_middleware(BodyLimit)
 

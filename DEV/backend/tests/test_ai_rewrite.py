@@ -30,6 +30,7 @@ KEY = [{"number": n, "answers": ["A"]} for n in range(1, 4)]
 @pytest.fixture(autouse=True)
 def clean(h: Harness, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("DATABASE_OWNER_URL", h.db.url)
+    monkeypatch.setenv("AI_EXPLANATIONS", "1")
     h.owner_rows("delete from explain_jobs")
 
 
@@ -110,6 +111,20 @@ def test_without_the_flag_it_only_says_what_it_would_do(
     # One group, at most three requests a try (Groq, Gemini in its place, Gemini for the rest), three tries.
     assert "tối đa 9 lần" in out
     assert not re.search("PROMPT|PASSAGE|OLD-", out)
+
+
+@pytest.mark.parametrize("value", [None, "", "0", "true"])
+def test_while_explanations_are_off_it_refuses_and_deletes_nothing(
+    h: Harness, monkeypatch: pytest.MonkeyPatch, value: str | None
+) -> None:
+    tid = explained(h, f"rw-off-{value}@test.local")
+    monkeypatch.delenv("AI_EXPLANATIONS")
+    if value is not None:
+        monkeypatch.setenv("AI_EXPLANATIONS", value)
+    with pytest.raises(SystemExit) as stop:
+        rewrite(monkeypatch, tid, "1", "--yes")
+    assert "AI_EXPLANATIONS=1" in str(stop.value.code)
+    assert (texts(h, tid), job_states(h, tid)) == (OLD, [])
 
 
 def test_the_summary_counts_the_questions_the_worker_writes_anyway(

@@ -70,9 +70,9 @@ set -a; source .env; set +a
 npm run dev:web                           # http://localhost:5173
 ```
 
-The API works without the settings that are empty in `.env.example`: uploads and the chat then answer 503, and Google sign-in is hidden.
+The API works without the settings that are empty in `.env.example`: uploads and the chat then answer 503, the [AI parts for students](#ai-switches) are off, and Google sign-in is hidden.
 
-To read uploaded files and write explanations, set the `S3_*` and `GEMINI_API_KEY` values, [install MinerU](#read-scans-on-this-machine), load `.env` again and start storage and the worker. Without one of them the worker does not start, also when only explanations wait. **The worker sends the text of queued files and tests to Gemini and Groq, which costs money.**
+To read uploaded files, and to write explanations when `AI_EXPLANATIONS=1`, set the `S3_*` and `GEMINI_API_KEY` values, [install MinerU](#read-scans-on-this-machine), load `.env` again and start storage and the worker. Without one of them the worker does not start, also when only explanations wait. **The worker sends the text of queued files and tests to Gemini and Groq, which costs money.**
 
 ```bash
 docker compose --env-file .env --profile storage up -d
@@ -95,6 +95,7 @@ Open https://localhost:8443. The browser warns about the certificate, because on
 
 - Use a terminal in which `DEV/.env` is not loaded: a value already set there wins over `deploy/.env`.
 - When the start stops at `check-settings`, `docker compose -f deploy/compose.yml logs check-settings` says which setting is wrong. When it stops at `migrate`, look at the log of `migrate` in the same way.
+- AI explanations and the Chatbot stay off until `AI_EXPLANATIONS=1` and `AI_CHAT=1` are in `deploy/.env` ([AI switches](#ai-switches)). After a change, run the `up` line again.
 - To use other ports, change `HTTP_PORT` and `HTTPS_PORT`, and the port in `PUBLIC_URL`.
 - `docker compose -f deploy/compose.yml down` keeps the data. With `-v` it deletes the database and every file.
 
@@ -124,12 +125,24 @@ After a new version of MinerU or of its models, write `models.sha256` again and 
 (cd backend && uv run pytest -o addopts='' -m mineru tests/test_mineru.py)
 ```
 
+### AI switches
+
+Three settings open the AI parts for students. Each is off unless its value is exactly `1`, also when the Groq and Gemini keys are set. They are read at start, so load `.env` again and restart after a change. Reading questions from an uploaded file is not one of them.
+
+| Setting | Read by | When it is off |
+|---|---|---|
+| `AI_EXPLANATIONS` | API, worker and `npa-ai-rewrite`: give all the same value | No explanation is asked for or written, and jobs that already wait stay where they are. Students see none, not even stored ones. Teachers still see the stored ones |
+| `AI_CHAT` | API | The Chatbot is not in the menu or on the home page, `/chatbot` leads to the home page, and `POST /api/chat` answers 503 |
+| `AI_REVIEW_CHAT` | API | See below |
+
+**An `.env` from before these switches has explanations and the Chatbot off.** To keep them, add `AI_EXPLANATIONS=1` and `AI_CHAT=1`. Jobs that wait are then written, which costs money.
+
 `AI_REVIEW_CHAT` lets students ask the AI about their own released result, on the Result page. It is off by default: the page then says that this part is not open yet. **Set it to `1` only after the AI gate is passed** (section [Cổng AI](#cổng-ai) below). It also needs `GROQ_API_KEY` or `GEMINI_API_KEY`. The API reads these settings at start, so load `.env` again and restart it after a change.
 
 When it is on, each question a student asks sends this to Groq, or to Gemini when Groq is not set or fails:
 
 - the conversation on that page, at most 20 messages, with the student's name, emails and phone numbers masked (a given name typed in lowercase is not caught, issue #180);
-- the questions asked about (at most 3): text, options, approved answer, the student's answer, the teacher's comment and cause, the AI explanation;
+- the questions asked about (at most 3): text, options, approved answer, the student's answer, the teacher's comment and cause, the AI explanation (only with `AI_EXPLANATIONS=1`);
 - the passages of those questions, and which questions of the attempt were right or wrong.
 
 When the reply has a false quote or a band, the student does not see it. The server sends the same again, once, with that reply and what was wrong with it. A student may wait up to 55 seconds, so a proxy in front of the API must allow at least 60.
@@ -149,11 +162,11 @@ No mail provider is chosen yet, so in production mail is off. The API starts, lo
 
 CEO chấm Lời giải thích của cả Đề pilot trước khi bật Hỏi AI cho học viên (mục 7 của [BA/MVP_PLAN.md](../BA/MVP_PLAN.md)). Làm theo thứ tự. Mọi lệnh chép vào Terminal đang mở ở thư mục `DEV/`, máy đã cài theo mục [Run locally](#run-locally).
 
-> **Đọc trước bước 2: học viên không phải chờ CEO chấm.** Học viên được giao Đề đọc được Lời giải thích trên trang Chi tiết ngay khi kết quả của họ được Công bố, dù CEO đã chấm hay chưa, Đạt hay chưa đạt. App chưa có chỗ tắt việc này. `AI_REVIEW_CHAT` chỉ bật hoặc tắt phần Hỏi AI. Muốn chấm trước khi có học viên thật đọc thì ở bước 2 chỉ giao cho một Lớp có tài khoản học viên thử.
+> **Đọc trước bước 2: khi `AI_EXPLANATIONS=1`, học viên không phải chờ CEO chấm.** Học viên được giao Đề đọc được Lời giải thích trên trang Chi tiết ngay khi kết quả của họ được Công bố, dù CEO đã chấm hay chưa, Đạt hay chưa đạt. Để trống `AI_EXPLANATIONS` (mặc định) thì học viên không thấy Lời giải thích nào, nhưng AI cũng không viết, nên bước 2 và 3 cần bật. Sau bước 3 có thể để trống lại và chạy lại API để chấm khi học viên chưa đọc được; bước 4 đến 6 vẫn làm được. `AI_REVIEW_CHAT` chỉ bật hoặc tắt phần Hỏi AI. Muốn chấm trước khi có học viên thật đọc thì ở bước 2 chỉ giao cho một Lớp có tài khoản học viên thử.
 
 1. **CEO quyết định có gửi nội dung đề thật cho AI hay không.** Viết Lời giải thích là gửi bài đọc, câu hỏi và đáp án cho Groq hoặc Gemini. Các câu chưa có lời đáp nằm ở mục "When data leaves the machine" và "Unconfirmed" của [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Chưa quyết thì dừng ở đây.
-2. Xuất bản Đề và giao cho một Lớp có ít nhất một học viên. Việc giao Đề xếp hàng viết Lời giải thích. Trước khi xuất bản, xem câu nào chưa có nội dung chữ: xuất bản rồi thì không sửa câu hỏi được nữa.
-3. Chạy worker để AI viết. **Bước này tốn tiền**, và worker cũng đọc mọi file đề đang chờ rồi gửi phần chữ cho Gemini. Trong `.env` phải có đủ các giá trị `S3_*` và `GEMINI_API_KEY`, thiếu thì worker dừng ngay và in tên giá trị còn thiếu. Máy cũng phải cài MinerU theo mục [Read scans on this machine](#read-scans-on-this-machine).
+2. Đặt `AI_EXPLANATIONS=1` trong `.env`, nạp lại `.env` và chạy lại API. Xuất bản Đề và giao cho một Lớp có ít nhất một học viên. Việc giao Đề xếp hàng viết Lời giải thích. Trước khi xuất bản, xem câu nào chưa có nội dung chữ: xuất bản rồi thì không sửa câu hỏi được nữa.
+3. Chạy worker để AI viết. **Bước này tốn tiền**, và worker cũng đọc mọi file đề đang chờ rồi gửi phần chữ cho Gemini. Trong `.env` phải có `AI_EXPLANATIONS=1`, nếu không worker chỉ đọc file đề và in `AI explanations are off`. Cũng phải có đủ các giá trị `S3_*` và `GEMINI_API_KEY`, thiếu thì worker dừng ngay và in tên giá trị còn thiếu. Máy cũng phải cài MinerU theo mục [Read scans on this machine](#read-scans-on-this-machine).
 
    ```bash
    set -a; source .env; set +a
@@ -208,7 +221,7 @@ set -a; source .env; set +a
 (cd backend && uv run npa-ai-rewrite <mã Đề> 12 30 --yes)   # xóa bản cũ, xếp hàng viết lại
 ```
 
-Lệnh in tên Đề, các câu và số lần gọi AI tối đa. Lệnh không gọi AI: **worker gọi, và tốn tiền.** Worker chưa chạy thì chạy như bước 3. Worker đang chạy từ trước khi cập nhật code thì phải tắt rồi chạy lại trước khi dùng lệnh.
+Lệnh cần `AI_EXPLANATIONS=1`, nếu không thì từ chối và không xóa gì. Lệnh in tên Đề, các câu và số lần gọi AI tối đa. Lệnh không gọi AI: **worker gọi, và tốn tiền.** Worker chưa chạy thì chạy như bước 3. Worker đang chạy từ trước khi cập nhật code thì phải tắt rồi chạy lại trước khi dùng lệnh.
 
 - **Bản cũ bị xóa hẳn ngay khi có `--yes`.** Từ lúc đó học viên không thấy Lời giải thích của câu này, chỉ thấy là đang viết, tới khi có bản mới. Worker tắt thì cứ chờ như vậy. AI lỗi cả ba lần thì câu đó không có Lời giải thích; làm tiếp như "Câu chưa có vì lý do khác" ở trên.
 - Có một câu không viết lại được thì lệnh nêu câu đó và không đổi câu nào: câu không có trong Đề, chưa có Lời giải thích (gồm câu đang chờ viết), Lời giải thích của giáo viên, hoặc câu không có đáp án hay nội dung chữ.

@@ -44,6 +44,7 @@ export function ReviewPage() {
       </>
     );
   }
+  const explained = data.items.some((i) => i.explanationState !== 'none');
   const jump = Number(params.get('q'));
   return (
     <div className="res rev">
@@ -55,7 +56,7 @@ export function ReviewPage() {
         </div>
         <p className="rev-score"><b>{`${data.items.filter((i) => i.correct).length}/${data.items.length}`}</b> {t.review.correctWord}</p>
       </header>
-      <ReviewList key={jump} items={data.items} label={t.review.title} note={t.review.aiNote} jump={jump} />
+      <ReviewList key={jump} items={data.items} label={t.review.title} note={explained ? t.review.aiNote : undefined} jump={jump} />
     </div>
   );
 }

@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link, useParams } from 'react-router';
+import { useChatConfig } from '../../app/session';
 import { Markdown } from '../../components/markdown';
 import { ErrorAlert, Icon, Loading, PageHead } from '../../components/ui';
 import { api, ApiError, type Consents } from '../../lib/api';
@@ -276,7 +277,7 @@ function ReviewPanes({ data: { items, comments } }: { data: ResultReleased | Res
   const [turns, setTurns] = useState<{ me: string; ai?: string; failed?: Failure }[]>([]);
   const [draft, setDraft] = useState('');
   const box = useRef<HTMLInputElement>(null);
-  const config = useQuery({ queryKey: ['chat-config'], queryFn: () => api.get<{ reviewEnabled: boolean }>('/api/chat/config') });
+  const config = useChatConfig();
   const consents = useQuery({ queryKey: ['consents'], queryFn: () => api.get<Consents>('/api/consents') });
   const pending = turns.some((m) => m.ai === undefined && !m.failed);
   const send = async (e: FormEvent) => {

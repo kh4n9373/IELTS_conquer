@@ -18,6 +18,15 @@ export function useMe() {
   });
 }
 
+/** Which chats a student may open. Still loading, or never loaded: treat both as closed. */
+export function useChatConfig(enabled = true) {
+  return useQuery({
+    queryKey: ['chat-config'],
+    enabled,
+    queryFn: () => api.get<{ reviewEnabled: boolean; chatEnabled: boolean }>('/api/chat/config'),
+  });
+}
+
 export const needsSetup = (me: Me) => me.role !== 'admin' && me.onboardedAt == null;
 
 export const homeFor = (role: Me['role']) => ({ admin: '/admin', teacher: '/classes', student: '/home' })[role];

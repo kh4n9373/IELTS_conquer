@@ -69,6 +69,7 @@ def app_on(h: Harness, pool: Any, chat: Any) -> TestClient:
         now=lambda: h.now,
         rate_limit=False,
         chat=chat,
+        general_chat=True,
     )
     return TestClient(app, raise_server_exceptions=False)
 
