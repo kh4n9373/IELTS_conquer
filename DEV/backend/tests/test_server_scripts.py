@@ -66,7 +66,7 @@ esac""",
 REMOTE = """
 import os, subprocess, sys
 args = sys.argv[1:]
-while args[0] == "-o":
+while args[0] in ("-o", "-l"):  # the rsync of Linux gives the user as `-l root`
     args = args[2:]
 command = " ".join(args[1:]).replace("/var/backups/panxg", os.environ["REMOTE"])
 left = int(os.environ.get("CUT_AT", "0"))
