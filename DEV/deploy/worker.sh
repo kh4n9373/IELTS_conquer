@@ -34,11 +34,11 @@ if [ "${1:-}" = --setup ]; then
   mkdir -p "${key%/*}"
   [ -f "$key" ] || ssh-keygen -q -t ed25519 -N '' -C panxg-worker -f "$key"
   # The only two steps with the key of the administrator.
-  ssh "$server" "sudo -n $there/add-tunnel-user.sh '$(cat "$key.pub")'" ||
+  ssh -n "$server" "sudo -n $there/add-tunnel-user.sh '$(cat "$key.pub")'" ||
     die "chưa thêm được khóa của worker vào máy chủ. Xem lỗi ở trên. Máy chủ phải có bản mới nhất: deploy/update.sh"
-  values=$(ssh "$server" "sudo -n sed -nE '/^(PUBLIC_URL|APP_DB_PASSWORD|S3_ACCESS_KEY|S3_SECRET_KEY)=/p' $there/.env") ||
+  values=$(ssh -n "$server" "sudo -n sed -nE '/^(PUBLIC_URL|APP_DB_PASSWORD|S3_ACCESS_KEY|S3_SECRET_KEY)=/p' $there/.env") ||
     die "không đọc được cài đặt trên máy chủ. Xem lỗi ở trên."
-  IFS= read -rsp "Dán GEMINI_API_KEY (không hiện gì khi dán$([ -z "$(setting GEMINI_API_KEY)" ] || echo ", Enter để giữ khóa đang có")): " gemini
+  IFS= read -rsp "Dán GEMINI_API_KEY (không hiện gì khi dán$([ -z "$(setting GEMINI_API_KEY)" ] || echo ", Enter để giữ khóa đang có")): " gemini || true
   echo
   gemini=${gemini:-$(setting GEMINI_API_KEY)}
   {

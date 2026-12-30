@@ -144,7 +144,7 @@ class Server:
         self.calls.write_text("")
         done = subprocess.run(
             [str(self.deploy / script), *args],
-            env=self.env | settings, input=typed, capture_output=True, text=True,
+            env=self.env | settings, input=typed, capture_output=True, text=True, timeout=180,
         )  # fmt: skip
         return done.returncode, done.stdout + done.stderr
 
@@ -1246,7 +1246,9 @@ SSH_WORKER = """
 import os, pathlib, re, socket, subprocess, sys, time
 args, home = sys.argv[1:], pathlib.Path(os.environ["HOME"])
 if "panxg-tunnel@" not in " ".join(args):  # the administrator
-    command = args[1].replace("sudo -n ", "").replace("/opt/panxg/DEV/deploy", os.environ["THERE"])
+    if args[0] != "-n":
+        sys.stdin.read()  # as the real one does: what is typed next would be gone
+    command = args[-1].replace("sudo -n ", "").replace("/opt/panxg/DEV/deploy", os.environ["THERE"])
     os.execvp("sh", ["sh", "-c", command])
 if (home / "no").exists():
     sys.exit((home / "no").read_text())
@@ -1349,9 +1351,10 @@ class Mac:
 def mac(server: Server, tmp_path: Path) -> Iterator[Mac]:
     mac = Mac(server, tmp_path)
     yield mac
-    if mac.process and mac.process.poll() is None:
-        mac.press_ctrl_c()
-        mac.press_ctrl_c()
+    if mac.process and mac.process.poll() is None:  # a test that failed; the second one stops at once
+        mac.process.terminate()
+        time.sleep(2)
+        mac.process.terminate()
         mac.process.wait(30)
 
 
