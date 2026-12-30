@@ -3,7 +3,7 @@ import type { FormEvent, ReactNode } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { api, type GoogleResult } from '../lib/api';
 import { savePending } from '../lib/onboarding';
-import { GoogleButton } from '../components/google-button';
+import { GoogleButton, useAuthConfig } from '../components/google-button';
 import { useI18n } from '../lib/i18n';
 import { Brand, ErrorAlert, Field, formValues, Icon, LangSwitch, Notice, order } from '../components/ui';
 
@@ -59,6 +59,9 @@ export function LoginPage() {
     onSuccess: done,
   });
   const google = useGoogleSignIn(done);
+  const config = useAuthConfig();
+  // Blank until known. After a failure there is no Google button either, so the invite link is the way in.
+  const hint = config.isPending ? '\u00a0' : config.data?.googleClientId ? t.auth.loginHint : t.auth.loginHintInvite;
   const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     login.mutate(formValues(e.currentTarget));
@@ -66,7 +69,7 @@ export function LoginPage() {
   return (
     <AuthLayout {...t.auth.loginArt}>
       <h1 className="in" style={order(1)}>{t.auth.login}</h1>
-      <p className="muted in" style={order(2)}>{t.auth.loginHint}</p>
+      <p className="muted in" style={order(2)}>{hint}</p>
       <form className="stack in" style={order(3)} onSubmit={submit}>
         <ErrorAlert error={login.error ?? google.error} />
         <Field label={t.common.email} name="email" type="email" autoComplete="username" required />

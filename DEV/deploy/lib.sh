@@ -4,6 +4,12 @@ compose() { docker compose -f compose.yml "$@"; }
 die() { echo "DỪNG: $*" >&2; exit 1; }
 later() { echo "DỪNG: $*" >&2; exit 75; } # nothing is wrong, only not now: auto-update.sh tries again
 
+# For what must not hang: the command and all it started end in time, and it cannot keep the lock.
+limited() { # limited <seconds> <command>
+  if type timeout >/dev/null 2>&1; then set -- timeout -k 10 "$@"; else shift; fi # a Mac has none: only tests run this there
+  "$@" 9>&-
+}
+
 # One of these scripts at a time, until its last child ends. A script that another one calls has the lock already.
 lock() { # lock [seconds to wait]
   [ -z "${PANXG_LOCKED:-}" ] || return 0

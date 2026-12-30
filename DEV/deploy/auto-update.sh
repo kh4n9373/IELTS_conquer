@@ -55,6 +55,9 @@ judge() { # judge [exit code of update.sh]
     [ -n "${1:-}" ] || echo "DỪNG: lệnh bị dừng giữa chừng." >>.auto/log
     say last "Chưa lên được bản $(name "$new"), trang vẫn chạy bản $(name "$from"). Thử lại sau 3 giờ. Lý do: $(reason)"
     exit 1
+  elif [ "$head" = "$from" ]; then # a person took it back before this run, but that version is not well either
+    rm .auto/from
+    say last "Bản $(name "$head") chưa đạt kiểm tra sau một lệnh gõ tay. Tự cập nhật dừng, chờ người xử lý."
   else
     trap '' TERM # a stop must not end rollback.sh before its swap
     echo "$head" >.auto/skip
@@ -85,8 +88,8 @@ if [ -f .auto/from ]; then
   [ ! -f .auto/from ] || judge
 fi
 # ls-remote, not fetch: it takes no lock that a person's update.sh may need, and it is not GitHub's API.
-if ! main=$(git ls-remote origin refs/heads/main 2>/dev/null | cut -f1) || [ -z "$main" ]; then
-  say later "Không hỏi được GitHub có bản mới không."
+if ! main=$(limited 60 git ls-remote origin refs/heads/main 2>/dev/null | cut -f1) || [ -z "$main" ]; then
+  say later "GitHub không trả lời, nên chưa biết có bản mới không."
   exit
 fi
 if nothing_to_do; then rm -f .auto/later; exit; fi
