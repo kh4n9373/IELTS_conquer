@@ -56,6 +56,8 @@ Vào lại. Lần này phải vào được mà không hỏi mật khẩu của 
 ssh -o PasswordAuthentication=no root@IP
 ```
 
+> **Bước dưới tắt mật khẩu cho mọi tài khoản trên máy.** Có người khác đang vào máy này bằng mật khẩu thì bỏ qua, sang mục 4: làm là họ bị khóa ngoài.
+
 Đã vào được bằng khóa thì tắt đăng nhập bằng mật khẩu, theo đúng thứ tự:
 
 1. **Giữ nguyên cửa sổ đang vào máy chủ.** Đừng đóng cho tới hết bước 3.
@@ -90,8 +92,9 @@ Lệnh hỏi:
 - **Tên miền.**
 - **Google Client ID.** Chưa có thì bấm Enter, thêm sau ở mục 6.
 - Có cài Docker không: bấm Enter.
+- **Có bật tường lửa không** (chỉ hỏi lần đầu, khi tường lửa của máy đang tắt). Máy chỉ chạy PANXG thì gõ `bat`. Máy còn chạy thứ khác, hoặc không chắc, thì bấm Enter: trang vẫn chạy. Luật tường lửa có sẵn không bị đổi; luật nào chặn cổng 80 hay 443 thì lệnh dừng và nêu ra.
 
-Lệnh tự tạo mọi mật khẩu, bật tường lửa, tự cập nhật bảo mật và đồng bộ giờ. Lần đầu mất vài phút. Chạy xong, dòng cuối là `XONG: https://TEN-MIEN`. Gặp dòng `DỪNG:` thì làm theo dòng đó rồi chạy lại; chạy lại bao nhiêu lần cũng không đổi mật khẩu và không mất dữ liệu.
+Lệnh tự tạo mọi mật khẩu, tự cập nhật bảo mật và đồng bộ giờ. Lần đầu mất vài phút. Chạy xong, dòng cuối là `XONG: https://TEN-MIEN`. Gặp dòng `DỪNG:` thì làm theo dòng đó rồi chạy lại; chạy lại bao nhiêu lần cũng không đổi mật khẩu và không mất dữ liệu.
 
 Mất kết nối giữa chừng, ở lệnh này cũng như `update.sh` và `rollback.sh`: vào lại máy chủ, gõ `cat /opt/panxg/DEV/deploy/last-run.log`. Dòng đầu ghi lệnh nào, chạy lúc nào. Có `XONG` hoặc `DỪNG:` ở cuối là đã chạy hết; chưa có thì chờ vài phút rồi xem lại. Không có file, hoặc file là của lần trước, thì lệnh đã dừng trước khi thay bản: chạy lại lệnh.
 

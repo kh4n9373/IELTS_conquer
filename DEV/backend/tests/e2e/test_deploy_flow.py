@@ -38,6 +38,16 @@ PROJECT = f"panxg-try-{secrets.token_hex(3)}"
 MB30 = 30 * 1024 * 1024
 ADMIN, TEACHER, STUDENT = "admin@test.local", "lan@test.local", "minh@test.local"
 STUDENT_PASSWORD = "student-password-1"
+TIMEOUT = """#!/usr/bin/perl
+splice @ARGV, 0, 3;
+my $seconds = shift;
+my $command = fork // die;
+exec @ARGV unless $command;
+$SIG{ALRM} = sub { kill 15, $command; $SIG{ALRM} = sub { kill 9, $command }; alarm 10 };
+alarm $seconds;
+1 while waitpid($command, 0) != $command;
+exit($? ? 1 : 0);
+"""
 
 
 class Copy:
@@ -392,8 +402,7 @@ def test_a_backup_that_fails_says_so_and_keeps_the_good_ones(
             copy.up()
     # A file store that hangs instead: the backup ends, and so does the container it was waiting for.
     if not shutil.which("timeout"):  # macOS; called as: timeout --foreground -k 10 <seconds> <command>
-        alarm = "exec perl -e 'alarm shift; exec @ARGV' \"$@\""
-        (tmp_path / "timeout").write_text(f"#!/bin/sh\nshift 3; {alarm}\n")
+        (tmp_path / "timeout").write_text(TIMEOUT)
         (tmp_path / "timeout").chmod(0o755)
     copy.run("pause", "minio")
     try:

@@ -14,8 +14,7 @@ tables="users classes class_members tests test_assets questions assignments atte
   attempt_comments keys.answer_key_versions keys.grading_runs schema_migrations"
 
 outside_git "$dir"
-mkdir -p "$dir/files"
-chmod 700 "$dir"
+mkdir -p "$dir/files" # umask: for the owner only, like everything below
 # The lock of setup.sh, update.sh and rollback.sh, but this waits for it: a night without a backup is worse
 # than a late one. A Mac has no flock, and only tests run this there.
 if type flock >/dev/null 2>&1; then lock 1800; fi
