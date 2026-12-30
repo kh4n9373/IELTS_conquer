@@ -29,6 +29,7 @@ class ResultQueries:
     begin_teacher: BeginTeacher
     now: Clock
     settle_if_due: SettleIfDue
+    explanations: bool  # off: students see none, and nobody asks for new ones
 
     def result(self, identity: Identity, attempt_id: UUID) -> Row:
         row, facts, released, visible = self._open(identity, attempt_id)
@@ -44,15 +45,19 @@ class ResultQueries:
         with self.begin() as work:
             data = work.rows.review(attempt_id)
             last = data["lastJobAt"]
-            generating = data["jobActive"]
+            generating = self.explanations and data["jobActive"]
             if (
-                not generating
+                self.explanations
+                and not generating
                 and any(_lacking(q) for q in data["questions"])
                 and may_ask_again(datetime.fromisoformat(last) if last else None, self.now())
             ):
                 # Safety net: a failed or never-queued job is retried when someone reads the review.
                 work.request_explanations(data["testId"])
                 generating = True
+        questions = data["questions"]
+        if not self.explanations and identity.role == "student":
+            questions = [q | {"explanation": None} for q in questions]
         name = None
         if identity.role == "teacher":
             with self.begin_teacher(identity) as attempts:
@@ -60,7 +65,7 @@ class ResultQueries:
         out: Row = {
             "released": released,
             "testTitle": row["testTitle"],
-            "items": _items(row, data["questions"], self._feedback(attempt_id), generating=generating),
+            "items": _items(row, questions, self._feedback(attempt_id), generating=generating),
         }
         return out if name is None else out | {"student": {"name": name}}
 

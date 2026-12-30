@@ -4,6 +4,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import partial
+from uuid import UUID
 
 from .authoring.api.answer_keys import KeyUseCases
 from .authoring.api.files import FileUseCases
@@ -246,7 +247,11 @@ def file_use_cases(pool: Pool, now: Clock, store: FileStore | None) -> FileUseCa
     )
 
 
-def key_use_cases(pool: Pool, now: Clock, store: FileStore | None) -> KeyUseCases:
+def _ask_for_nothing(test_id: UUID) -> None:
+    """In place of queueing explanations while they are off."""
+
+
+def key_use_cases(pool: Pool, now: Clock, store: FileStore | None, explanations: bool) -> KeyUseCases:
     begin = authoring_begin(pool)
 
     @contextmanager
@@ -258,7 +263,9 @@ def key_use_cases(pool: Pool, now: Clock, store: FileStore | None) -> KeyUseCase
                 tests=PostgresTests(tx),
                 keys=PostgresAnswerKeys(tx),
                 regrade=partial(regrade_test, PostgresRegrade(tx, plain)),
-                rewrite_explanations=partial(queue_rewritten_explanations, tx, identity.user_id),
+                rewrite_explanations=partial(queue_rewritten_explanations, tx, identity.user_id)
+                if explanations
+                else _ask_for_nothing,
                 audit=partial(write_audit, tx),
             )
 
@@ -277,14 +284,16 @@ def import_questions(pool: Pool) -> ImportQuestions:
     return ImportQuestions(authoring_begin(pool))
 
 
-def assignment_use_cases(pool: Pool, now: Clock) -> AssignmentUseCases:
+def assignment_use_cases(pool: Pool, now: Clock, explanations: bool) -> AssignmentUseCases:
     @contextmanager
     def begin(identity: Identity) -> Iterator[Work]:
         with with_identity(pool, identity) as tx:
             yield Work(
                 assignments=PostgresAssignments(tx, identity),
                 rows=PostgresAssignmentRows(tx),
-                request_explanations=partial(queue_explanations, tx, identity.user_id),
+                request_explanations=partial(queue_explanations, tx, identity.user_id)
+                if explanations
+                else _ask_for_nothing,
                 audit=partial(write_audit, tx),
             )
 
@@ -318,7 +327,9 @@ def attempt_use_cases(pool: Pool, now: Clock, store: FileStore | None) -> Attemp
     )
 
 
-def review_use_cases(pool: Pool, now: Clock, settling: SettleAttempts) -> ReviewUseCases:
+def review_use_cases(
+    pool: Pool, now: Clock, settling: SettleAttempts, explanations: bool
+) -> ReviewUseCases:
     @contextmanager
     def begin(identity: Identity) -> Iterator[TeacherAttempts]:
         with with_identity(pool, identity) as tx:
@@ -339,7 +350,7 @@ def review_use_cases(pool: Pool, now: Clock, settling: SettleAttempts) -> Review
 
     settle_if_due = settling.settle_if_due
     return ReviewUseCases(
-        queries=ResultQueries(begin_system, begin, now, settle_if_due),
+        queries=ResultQueries(begin_system, begin, now, settle_if_due, explanations),
         save_comment=SaveComment(begin, now, settle_if_due),
         delete_comment=DeleteComment(begin, settle_if_due),
         save_cause=SaveCause(begin, now, settle_if_due),
@@ -349,7 +360,12 @@ def review_use_cases(pool: Pool, now: Clock, settling: SettleAttempts) -> Review
 
 
 def chat_use_cases(
-    pool: Pool, now: Clock, chat: Chat | None, read_review: ReadReview, review_enabled: bool
+    pool: Pool,
+    now: Clock,
+    chat: Chat | None,
+    read_review: ReadReview,
+    review_enabled: bool,
+    general_enabled: bool,
 ) -> tuple[AnswerChat, AnswerReviewChat]:
     @contextmanager
     def begin(identity: Identity) -> Iterator[ChatWork]:
@@ -366,4 +382,7 @@ def chat_use_cases(
                 display_name=display_name,
             )
 
-    return AnswerChat(begin, now, chat), AnswerReviewChat(begin, now, chat, read_review, review_enabled)
+    return (
+        AnswerChat(begin, now, chat, general_enabled),
+        AnswerReviewChat(begin, now, chat, read_review, review_enabled),
+    )

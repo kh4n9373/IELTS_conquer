@@ -4,7 +4,7 @@ import { api, type ClassSummary, type Consents } from '../lib/api';
 import { useI18n } from '../lib/i18n';
 import { useFreshItems } from '../lib/motion';
 import type { Copy } from '../locales/vi';
-import { useMe } from '../app/session';
+import { useChatConfig, useMe } from '../app/session';
 import { MOCK_LATEST_ASSIGNMENT, MOCK_TODAY } from '../mocks/student-home';
 import { Empty, ErrorAlert, Icon, Loading, order, PageHead, type IconName } from '../components/ui';
 
@@ -24,6 +24,7 @@ function SampleTag() {
 export function StudentHomePage() {
   const me = useMe();
   const { t, lang } = useI18n();
+  const chatOpen = !!useChatConfig().data?.chatEnabled;
   const classes = useQuery({ queryKey: ['classes'], queryFn: () => api.get<ClassSummary[]>('/api/classes') });
   const listRef = useFreshItems<HTMLUListElement>(classes.data?.map((c) => c.id).join() ?? '');
   const due = new Date(MOCK_LATEST_ASSIGNMENT.due).toLocaleDateString(lang === 'vi' ? 'vi-VN' : 'en-GB');
@@ -59,7 +60,7 @@ export function StudentHomePage() {
       <section className="soon in" style={order(4)} aria-labelledby="areas-title">
         <div className="section-head"><h2 id="areas-title">{t.student.areasTitle}</h2></div>
         <ul className="soon-list">
-          {AREAS.map(([key, to, icon]) => (
+          {AREAS.filter(([key]) => key !== 'chatbot' || chatOpen).map(([key, to, icon]) => (
             <li key={key}>
               <Icon name={icon} size={22} />
               <Link to={to} viewTransition><strong>{t.student.areas[key].title}</strong></Link>

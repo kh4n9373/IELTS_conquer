@@ -10,6 +10,7 @@ import os
 import signal
 import sys
 import threading
+import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -905,6 +906,7 @@ def network(
     monkeypatch.setenv("GEMINI_API_KEY", "gemini-key")
     monkeypatch.setenv("GEMINI_MODEL", "gemini-test")
     monkeypatch.setenv("GROQ_API_KEY", "groq-key")
+    monkeypatch.setenv("AI_EXPLANATIONS", "1")
     monkeypatch.setattr(worker, "create_store", lambda: h.store)
     sent: list[httpx.Request] = []
     explained = threading.Event()
@@ -989,7 +991,49 @@ def test_the_worker_does_both_jobs_and_stops_after_the_ones_in_progress(
     assert headers[model]["x-goog-api-key"] == "gemini-key"
     assert len(network) == 3  # the questions; Groq, then Gemini, for the explanation
     logged = [(r.name, r.getMessage()) for r in caplog.records]
-    assert logged == [("npa.explain", "llm provider groq failed: provider_error")]
+    assert logged == [
+        ("npa.explain", "AI explanations are on (AI_EXPLANATIONS)"),
+        ("npa.explain", "llm provider groq failed: provider_error"),
+    ]
+
+
+@pytest.mark.parametrize("value", [None, "", "0", "true"])
+def test_with_explanations_off_the_worker_reads_files_and_leaves_old_jobs_alone(
+    h: Harness,
+    cookie: str,
+    network: list[httpx.Request],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    value: str | None,
+) -> None:
+    monkeypatch.delenv("AI_EXPLANATIONS")
+    if value is not None:
+        monkeypatch.setenv("AI_EXPLANATIONS", value)
+    h.owner_rows("delete from ocr_jobs where state = 'queued'")
+    h.owner_rows("delete from explain_jobs")
+    question = [{"number": 1, "questionType": "short_answer", "prompt": "Name it", "options": []}]
+    _, tid, _ = typed_test(h, f"wk-off-{value}@test.local", question, [{"number": 1, "answers": ["x"]}])
+    call(h, "select app.explain_enqueue(%s)", tid)
+    s = seed(h, cookie, "scan")
+
+    class Reader:
+        def check(self) -> bool:
+            return True
+
+        def read(self, path: Path) -> list[OcrPage]:
+            time.sleep(1)  # long enough for a loop that should not run to take the job
+            os.kill(os.getpid(), signal.SIGTERM)
+            return scanned("invented-text one", "two")
+
+    monkeypatch.setattr(worker, "mineru_provider", Reader)
+    with caplog.at_level(logging.INFO, logger="npa"):
+        worker.main()
+    assert (s.job["state"], s.questions) == ("done", [1, 2])
+    waiting = h.owner_rows("select state, attempts from explain_jobs where test_id = %s", (tid,))
+    assert waiting == [{"state": "queued", "attempts": 0}]
+    assert len(network) == 1 and b"sections" in network[0].content  # only the questions of the file
+    assert [r.getMessage() for r in caplog.records] == ["AI explanations are off (AI_EXPLANATIONS)"]
+    h.owner_rows("delete from explain_jobs")  # the next worker of this file must not find it
 
 
 def test_a_stop_while_the_ai_writes_waits_until_the_explanations_are_saved(
@@ -1097,7 +1141,7 @@ def test_mineru_reads_the_file_and_the_worker_stops_after_it(
     assert first.texts == [(1, "invented-text one"), (2, "two")]
     assert (second.job["state"], second.job["attempts"]) == ("queued", 0)
     assert {r.url.host for r in network} == {"generativelanguage.googleapis.com"}
-    assert caplog.records == []
+    assert [r.getMessage() for r in caplog.records] == ["AI explanations are on (AI_EXPLANATIONS)"]
 
 
 def test_answers_from_a_scanned_key_are_all_flagged(h: Harness, cookie: str, tmp_path: Path) -> None:

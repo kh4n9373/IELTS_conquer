@@ -87,6 +87,14 @@ def test_app_env_cannot_be_changed_by_a_setting() -> None:
     assert env["APP_ENV"] == "production"
 
 
+def test_the_ai_switches_reach_the_api_and_are_empty_unless_set(compose: Any) -> None:
+    names = ("AI_EXPLANATIONS", "AI_CHAT", "AI_REVIEW_CHAT")
+    env = compose["services"]["api"]["environment"]
+    assert [env[n] for n in names] == ["", "", ""]
+    on = json.loads(config({**SETTINGS, **dict.fromkeys(names, "1")}).stdout)
+    assert [on["services"]["api"]["environment"][n] for n in names] == ["1", "1", "1"]
+
+
 def test_the_api_waits_for_the_migrations_and_they_wait_for_the_checked_settings(compose: Any) -> None:
     def waits(name: str) -> dict[str, str]:
         return {k: v["condition"] for k, v in compose["services"][name]["depends_on"].items()}
@@ -116,6 +124,12 @@ def test_the_example_settings_hold_no_secret() -> None:
     example = (DEPLOY / ".env.example").read_text("utf-8")
     for name in (*SECRETS, "GEMINI_API_KEY", "GROQ_API_KEY"):
         assert re.search(rf"^{name}=$", example, re.MULTILINE), name
+
+
+def test_the_example_settings_leave_every_ai_switch_off() -> None:
+    for path in (DEPLOY / ".env.example", DEPLOY.parent / ".env.example"):
+        for name in ("AI_EXPLANATIONS", "AI_CHAT", "AI_REVIEW_CHAT"):
+            assert re.search(rf"^{name}=$", path.read_text("utf-8"), re.MULTILINE), (path, name)
 
 
 def test_git_ignores_every_settings_file_of_a_copy() -> None:

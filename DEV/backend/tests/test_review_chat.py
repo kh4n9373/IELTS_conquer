@@ -219,7 +219,10 @@ def test_the_page_is_told_the_chat_is_open_only_with_the_setting_and_a_provider(
     h: Harness, one: tuple[StudentRef, str], setting: bool, provider: bool, enabled: bool
 ) -> None:
     use(h, Provider() if provider else None, enabled=setting)
-    assert answer(h.call(one[0].cookie, "GET", "/api/chat/config")) == (200, {"reviewEnabled": enabled})
+    assert answer(h.call(one[0].cookie, "GET", "/api/chat/config")) == (
+        200,
+        {"reviewEnabled": enabled, "chatEnabled": False},
+    )
 
 
 def test_every_refusal_in_order(h: Harness, w: World) -> None:

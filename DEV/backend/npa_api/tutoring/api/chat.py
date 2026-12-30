@@ -43,8 +43,11 @@ class ChatBody(Body):
 
 @router.get("/api/chat/config")
 @access(("student",))
-def chat_config(answer: Annotated[AnswerReviewChat, Depends(get_review_use_case)]) -> dict[str, bool]:
-    return {"reviewEnabled": answer.available}
+def chat_config(
+    review: Annotated[AnswerReviewChat, Depends(get_review_use_case)],
+    general: Annotated[AnswerChat, Depends(get_use_case)],
+) -> dict[str, bool]:
+    return {"reviewEnabled": review.available, "chatEnabled": general.available}
 
 
 @router.post("/api/chat")

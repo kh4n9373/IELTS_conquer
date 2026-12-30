@@ -74,6 +74,8 @@ try:
         store=store,
         chat=scripted_chat,
         review_chat=True,
+        explanations=True,
+        general_chat=True,
     )
 
     @app.get("/api/e2e-files/{name}")

@@ -28,8 +28,15 @@ class AnswerChat:
     begin: BeginChat
     now: Clock
     chat: Chat | None  # None when no provider is configured
+    enabled: bool
+
+    @property
+    def available(self) -> bool:
+        return self.enabled and self.chat is not None
 
     def __call__(self, identity: Identity, messages: list[Message]) -> str:
+        if not self.enabled:
+            raise DomainError("chat_unavailable")
         check_conversation(messages)
         with self.begin(identity) as work:
             check_may_chat(work, self.now())

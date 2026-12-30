@@ -127,6 +127,8 @@ def ai_rewrite_command() -> None:
     test_id = _test_id(args[0])
     if not all(a.isascii() and a.isdigit() for a in args[1:]):
         sys.exit("Số câu phải là các số cách nhau bằng dấu cách, ví dụ: 12 30")
+    if os.environ.get("AI_EXPLANATIONS") != "1":
+        sys.exit("Chưa đổi gì: Lời giải thích AI đang tắt, không ai viết lại. Đặt AI_EXPLANATIONS=1 trước.")
     numbers = sorted({int(a) for a in args[1:]})
     with _owner_transaction() as conn:
         test = lock_test(conn, test_id)

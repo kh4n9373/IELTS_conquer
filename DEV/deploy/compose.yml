@@ -137,6 +137,8 @@ services:
       GEMINI_MODEL: ${GEMINI_MODEL:-}
       GROQ_API_KEY: ${GROQ_API_KEY:-}
       GROQ_MODEL: ${GROQ_MODEL:-}
+      AI_EXPLANATIONS: ${AI_EXPLANATIONS:-}
+      AI_CHAT: ${AI_CHAT:-}
       AI_REVIEW_CHAT: ${AI_REVIEW_CHAT:-}
     healthcheck:
       test:

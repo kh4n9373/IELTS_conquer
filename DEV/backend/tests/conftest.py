@@ -99,6 +99,8 @@ def h(db: TestDb) -> Iterator[Harness]:
         rate_limit=False,
         store=harness.store,
         google=FakeGoogle(),
+        explanations=True,
+        general_chat=True,
     )
     with TestClient(app) as client:
         harness.client = client

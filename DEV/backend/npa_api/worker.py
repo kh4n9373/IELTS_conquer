@@ -1,4 +1,4 @@
-"""`npa-worker`: reads uploaded files (OCR) and writes explanations in the background.
+"""`npa-worker`: reads uploaded files (OCR), and writes explanations when `AI_EXPLANATIONS=1`.
 
 Jobs are claimed through definer functions. Everything else runs under the owning teacher's identity.
 """
@@ -168,6 +168,8 @@ def main() -> None:
     if not provider.check():
         sys.exit("MinerU or its models are not installed: see 'Read scans on this machine' in DEV/README.md")
 
+    explains = os.environ.get("AI_EXPLANATIONS") == "1"
+    explain_log.info("AI explanations are %s (AI_EXPLANATIONS)", "on" if explains else "off")
     pool = open_pool(values["DATABASE_URL"], max_size=4)
     clock = lambda: datetime.now(UTC)  # noqa: E731
     try:
@@ -179,8 +181,10 @@ def main() -> None:
             explainer = threading.Thread(
                 target=explain_loop, args=(pool, llm.from_env(client), stop, clock, again), daemon=True
             )
-            explainer.start()
+            if explains:  # off: jobs that already wait stay where they are
+                explainer.start()
             run_loop(pool, store, provider, stop, clock, parser=parser)
-            explainer.join(timeout=30)
+            if explains:
+                explainer.join(timeout=30)
     finally:
         pool.close()
