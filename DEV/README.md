@@ -27,7 +27,7 @@ DEV/
       migrations/           SQL schema changes, applied in order
       app.py                builds the FastAPI app
       bootstrap.py          connects use cases to the database and to each other
-      server.py, cli.py     run the API, migrate, create an admin, write the AI gate page
+      server.py, cli.py     run the API, migrate, create an admin, print a password link, write the AI gate page
       worker.py             runs OCR and explanation jobs in the background
       testing.py            throwaway test databases
       pilot_check.py        readiness count of the pilot test, never an answer
@@ -99,6 +99,16 @@ Open https://localhost:8443. The browser warns about the certificate, because on
 - To use other ports, change `HTTP_PORT` and `HTTPS_PORT`, and the port in `PUBLIC_URL`.
 - `docker compose -f deploy/compose.yml down` keeps the data. With `-v` it deletes the database and every file.
 
+**Someone cannot sign in, while the server sends no email:** print a link that sets a password, and send it to that person yourself. It also works for a teacher you just created and for an admin.
+
+```bash
+docker compose -f deploy/compose.yml exec api npa-password-link hocvien@example.com
+```
+
+- The link follows the rules of "Quên mật khẩu": it works once, for 1 hour, and replaces older links. Setting the password signs that person out everywhere. Whoever has the link can set the password, so send it privately.
+- An account that does not exist, is locked or waits for approval gets no link, and stays as it is.
+- Use `exec`, not `run`: Docker keeps the output of `run` in a log, so the command refuses there.
+
 ### Read scans on this machine
 
 Scanned files are read with [MinerU](https://github.com/opendatalab/MinerU): the file stays on this machine and reading is free. The page text of a test still goes to Gemini, which costs money. The worker does not start without MinerU; the API and the web app do not need it. Why: [ADR 0004](../docs/adr/0004-doc-de-scan-bang-mineru-tren-may.md).
@@ -156,7 +166,7 @@ Nothing of it is stored here. The student must have agreed to AI use and have no
 
 **A server must set `APP_ENV=production`**; left empty, it prints the links.
 
-No mail provider is chosen yet, so in production mail is off. The API starts, logs one warning, and sign-in with a password or Google works. "Forgot password" answers 503 `mail_unavailable` for every email, and a new teacher account is created with `activationSent: false`: that teacher can only sign in with Google.
+No mail provider is chosen yet, so in production mail is off. The API starts, logs one warning, and sign-in with a password or Google works. "Forgot password" answers 503 `mail_unavailable` for every email, and a new teacher account is created with `activationSent: false`: that teacher can sign in with Google, or with a password after [`npa-password-link`](#run-it-like-a-server).
 
 ## Cổng AI
 

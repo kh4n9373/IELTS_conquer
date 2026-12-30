@@ -2,6 +2,8 @@ import os
 import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 from uuid import UUID
 
@@ -9,9 +11,13 @@ import psycopg
 from psycopg import sql
 from psycopg.rows import dict_row
 
+from .identity.application.ports import Accounts, Mail
+from .identity.application.sign_in import RESET_TTL, SendPasswordLink
 from .identity.domain.passwords import hash_password
+from .identity.infrastructure.accounts import PostgresAccounts
 from .shared.domain.text import normalize_email
 from .shared.infrastructure.db import Conn, migrate
+from .shared.infrastructure.logs import type_name
 from .tutoring.domain.ai_gate import gate_data, render
 from .tutoring.domain.explanations import most_requests, not_rewritable, outdated
 from .tutoring.infrastructure.ai_gate import read_test
@@ -47,7 +53,6 @@ def migrate_command() -> None:
 
 def create_admin_command() -> None:
     # The password comes from the environment so it never lands in shell history.
-    url = _required("DATABASE_OWNER_URL")
     password = _required("ADMIN_PASSWORD")
     if not 12 <= len(password) <= 200:
         sys.exit("ADMIN_PASSWORD must be 12 to 200 characters")
@@ -55,12 +60,53 @@ def create_admin_command() -> None:
         email = normalize_email(_required("ADMIN_EMAIL"))
     except ValueError:
         sys.exit("ADMIN_EMAIL is not a valid email")
-    with psycopg.connect(url) as conn:
+    with _transaction("DATABASE_OWNER_URL") as conn:
         conn.execute(
             "insert into users (email, password_hash, display_name, role) values (%s, %s, 'Admin', 'admin')",
             (email, hash_password(password)),
         )
     print(f"Admin created: {email}")
+
+
+@dataclass(frozen=True)
+class _KeptMail:
+    """Holds the mail for the command to print, instead of sending it."""
+
+    mails: list[Mail] = field(default_factory=list)
+
+    def send(self, mail: Mail) -> None:
+        self.mails.append(mail)
+
+
+def password_link_command() -> None:
+    """Prints a link that sets a password, as "forgot password" would mail it."""
+    if len(sys.argv) != 2:
+        sys.exit("Cách dùng: npa-password-link <email>")
+    if os.getpid() == 1:  # Docker logs what the first process of a container prints, not what `exec` prints
+        sys.exit("Chưa tạo link, vì link sẽ nằm lại trong log. Dùng docker compose exec, không dùng run.")
+    try:
+        email = normalize_email(sys.argv[1])
+    except ValueError:
+        sys.exit("Email không đúng dạng.")
+    public_url = _required("PUBLIC_URL")
+
+    @contextmanager
+    def begin() -> Iterator[Accounts]:
+        with _transaction("DATABASE_URL") as conn:
+            yield PostgresAccounts(conn)
+
+    kept = _KeptMail()
+    if not SendPasswordLink(begin, lambda: datetime.now(UTC), kept, public_url)(email, RESET_TTL, ""):
+        with begin() as accounts:
+            account = accounts.find(email)
+        if account is None:
+            sys.exit("Chưa tạo link: không có tài khoản nào dùng email này.")
+        if account.status == "pending":
+            sys.exit("Chưa tạo link: tài khoản này còn chờ duyệt. Duyệt ở trang quản trị trước.")
+        sys.exit("Chưa tạo link: tài khoản này đang bị khóa. Lệnh này không mở khóa.")
+    print("Link dùng một lần, hết hạn sau 1 giờ. Link cũ của tài khoản này không dùng được nữa.")
+    print("Ai có link cũng đặt được mật khẩu: chỉ gửi riêng cho đúng chủ tài khoản.")
+    print(kept.mails[0].text)
 
 
 def _test_id(text: str) -> UUID:
@@ -71,18 +117,20 @@ def _test_id(text: str) -> UUID:
 
 
 @contextmanager
-def _owner_transaction() -> Iterator[Conn]:
-    """Ends the command with a message when the database is away or not migrated."""
-    url = _required("DATABASE_OWNER_URL")
+def _transaction(url_name: str) -> Iterator[Conn]:
+    """Ends the command with a message when the database is away, not migrated or refuses."""
+    url = _required(url_name)
     try:
         conn = psycopg.connect(url, row_factory=dict_row, connect_timeout=10)
     except psycopg.Error:  # its text may hold the address and the password
-        sys.exit("Không kết nối được cơ sở dữ liệu. Kiểm tra Docker đang chạy và DATABASE_OWNER_URL.")
-    with conn:
-        try:
+        sys.exit(f"Không kết nối được cơ sở dữ liệu. Kiểm tra Docker đang chạy và {url_name}.")
+    try:
+        with conn:
             yield conn
-        except (psycopg.errors.UndefinedTable, psycopg.errors.UndefinedColumn):
-            sys.exit("Cơ sở dữ liệu chưa được cập nhật. Chạy npa-migrate rồi chạy lại lệnh này.")
+    except (psycopg.errors.UndefinedTable, psycopg.errors.UndefinedColumn):
+        sys.exit("Cơ sở dữ liệu chưa được cập nhật. Chạy npa-migrate rồi chạy lại lệnh này.")
+    except (psycopg.IntegrityError, psycopg.DataError) as err:  # their text holds the row or a value of it
+        sys.exit(f"Cơ sở dữ liệu từ chối: {type_name(err)}")
 
 
 def ai_gate_command() -> None:
@@ -90,7 +138,7 @@ def ai_gate_command() -> None:
     if len(sys.argv) != 2:
         sys.exit("Cách dùng: npa-ai-gate <mã Đề>")
     test_id = _test_id(sys.argv[1])
-    with _owner_transaction() as conn:
+    with _transaction("DATABASE_OWNER_URL") as conn:
         conn.read_only = True
         conn.isolation_level = psycopg.IsolationLevel.REPEATABLE_READ
         test = read_test(conn, test_id)
@@ -130,7 +178,7 @@ def ai_rewrite_command() -> None:
     if os.environ.get("AI_EXPLANATIONS") != "1":
         sys.exit("Chưa đổi gì: Lời giải thích AI đang tắt, không ai viết lại. Đặt AI_EXPLANATIONS=1 trước.")
     numbers = sorted({int(a) for a in args[1:]})
-    with _owner_transaction() as conn:
+    with _transaction("DATABASE_OWNER_URL") as conn:
         test = lock_test(conn, test_id)
         if test is None:
             sys.exit("Không có Đề nào mang mã này.")

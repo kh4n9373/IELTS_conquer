@@ -19,6 +19,7 @@ dependencies = [
 npa-api = "npa_api.server:main"
 npa-migrate = "npa_api.cli:migrate_command"
 npa-create-admin = "npa_api.cli:create_admin_command"
+npa-password-link = "npa_api.cli:password_link_command"
 npa-ai-gate = "npa_api.cli:ai_gate_command"
 npa-ai-rewrite = "npa_api.cli:ai_rewrite_command"
 npa-worker = "npa_api.worker:main"

@@ -46,7 +46,13 @@ def describe(err: BaseException) -> str:
 def safe_record(*args: Any, **kwargs: Any) -> logging.LogRecord:
     """A log record whose error, if it has one, is already written out by `describe`."""
     record = logging.LogRecord(*args, **kwargs)
-    if record.exc_info and record.exc_info[1]:
+    if record.name == "psycopg.pool" and isinstance(record.args, tuple):
+        # Its lines hold the error itself, which can quote the password of a mistyped address.
+        record.args = tuple(type_name(a) if isinstance(a, BaseException) else a for a in record.args)
+    if record.name == "asyncio" and not record.args:
+        # What follows the first line, or a `<`, is the repr of a task with the text of its error.
+        record.msg = re.split(r"[\n<]", str(record.msg), maxsplit=1)[0]
+    if record.exc_info and record.exc_info[1] is not None:
         err = record.exc_info[1]
         # uvicorn reports what `on_crash` has just logged in full.
         again = record.name == "uvicorn.error" and str(record.msg).startswith("Exception in ASGI application")
