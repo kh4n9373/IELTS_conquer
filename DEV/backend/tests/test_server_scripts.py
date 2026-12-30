@@ -34,6 +34,7 @@ esac""",
     "sshd": "printf 'port 2222\\n'",
     "ufw": "",
     "apt-get": "",
+    "systemctl": "",
     "timedatectl": "",
     "unattended-upgrade": "",
 }

@@ -61,6 +61,8 @@ if ! docker compose version >/dev/null 2>&1; then
   apt install docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
 fi
 
+systemctl enable -q --now docker || die "Docker không chạy được. Xem: journalctl -u docker"
+
 if [ -z "$(setting POSTGRES_PASSWORD)" ] && docker volume inspect panxg_db-data >/dev/null 2>&1; then
   die "đã có dữ liệu nhưng mất file deploy/.env. Mật khẩu mới sẽ không mở được dữ liệu cũ. Tìm lại file đó, đừng xóa gì."
 fi
