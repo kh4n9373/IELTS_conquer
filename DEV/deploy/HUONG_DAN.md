@@ -93,7 +93,7 @@ Lệnh hỏi:
 
 Lệnh tự tạo mọi mật khẩu, bật tường lửa, tự cập nhật bảo mật và đồng bộ giờ. Lần đầu mất vài phút. Chạy xong, dòng cuối là `XONG: https://TEN-MIEN`. Gặp dòng `DỪNG:` thì làm theo dòng đó rồi chạy lại; chạy lại bao nhiêu lần cũng không đổi mật khẩu và không mất dữ liệu.
 
-Mất kết nối giữa chừng, ở lệnh này cũng như `update.sh` và `rollback.sh`: vào lại máy chủ, gõ `cat /opt/panxg/DEV/deploy/last-run.log`. Dòng cuối có `XONG` hoặc `DỪNG:` là lệnh đã chạy hết. Không có thì chờ một phút xem lại. Lệnh dừng trước khi tới phần thay bản thì file này còn là của lần trước hoặc chưa có: chạy lại lệnh.
+Mất kết nối giữa chừng, ở lệnh này cũng như `update.sh` và `rollback.sh`: vào lại máy chủ, gõ `cat /opt/panxg/DEV/deploy/last-run.log`. Dòng đầu ghi lệnh nào, chạy lúc nào. Có `XONG` hoặc `DỪNG:` ở cuối là đã chạy hết; chưa có thì chờ vài phút rồi xem lại. Không có file, hoặc file là của lần trước, thì lệnh đã dừng trước khi thay bản: chạy lại lệnh.
 
 - **Không sửa bốn mật khẩu trong `deploy/.env`.** Sửa là trang không mở được dữ liệu cũ. Cũng không xóa file này.
 - **Để trống** `GEMINI_API_KEY`, `GROQ_API_KEY`, `AI_EXPLANATIONS`, `AI_CHAT`, `AI_REVIEW_CHAT`. Bản đầu không bật AI trên máy chủ.

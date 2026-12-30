@@ -36,7 +36,7 @@ away() {
   trap '' HUP INT TERM
   trap - EXIT
   set -m # a process group of its own, which Ctrl+C and a closed window do not reach
-  ("$@") >last-run.log 2>&1 </dev/null &
+  (echo "== ${0##*/}, $(date '+%H:%M %d/%m/%Y %Z')"; "$@") >last-run.log 2>&1 </dev/null &
   job=$!
   set +m
   trap 'kill $shown; echo "Lệnh vẫn đang chạy tiếp. Xem kết quả: cat deploy/last-run.log"; exit 130' HUP INT TERM

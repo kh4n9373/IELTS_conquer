@@ -283,6 +283,7 @@ def test_a_swap_that_lost_its_terminal_goes_on_and_keeps_its_result(
     while "XONG" not in log.read_text():
         assert time.monotonic() < deadline, log.read_text()
         time.sleep(0.05)
+    assert log.read_text().startswith(f"== {script}, ")
     assert server.version == want
 
 
