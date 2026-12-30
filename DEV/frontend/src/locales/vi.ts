@@ -175,7 +175,7 @@ export const vi = {
     forgotLink: 'Quên mật khẩu?',
     forgotTitle: 'Quên mật khẩu',
     forgotHint: 'Nhập email của tài khoản để nhận link đặt lại mật khẩu.',
-    forgotSent: 'Nếu email có tài khoản, liên kết đặt lại mật khẩu sẽ tới trong vài phút. Nhớ xem cả mục Thư rác.',
+    forgotSent: 'Nếu email có tài khoản, liên kết đặt lại mật khẩu sẽ tới trong vài phút. Mỗi giờ chỉ gửi một liên kết, nên hãy tìm cả thư đã tới trong một giờ qua và mục Thư rác. Không thấy thì nhắn giáo viên hoặc quản trị viên để lấy link.',
     sendLink: 'Gửi liên kết',
     backToLogin: 'Quay lại đăng nhập',
     resetTitle: 'Đặt mật khẩu',
@@ -985,7 +985,7 @@ export const vi = {
     from: (source: string) => `Biết qua: ${source}`,
     newAccount: 'Cấp tài khoản',
     sent: (email: string) => `Đã gửi liên kết kích hoạt tới ${email}.`,
-    notSent: (email: string) => `Đã tạo tài khoản nhưng chưa gửi được email. Hãy thử "Quên mật khẩu" cho ${email}. Trang đó cũng báo chưa gửi được thì tạo link trên máy chủ, theo mục 7 của HUONG_DAN.md.`,
+    notSent: (email: string) => `Đã tạo tài khoản nhưng chưa gửi được email. Hãy thử "Quên mật khẩu" cho ${email}. Sau vài phút vẫn không thấy thư, hoặc trang đó báo chưa gửi được, thì tạo link trên máy chủ, theo mục 7 của HUONG_DAN.md.`,
     create: 'Tạo tài khoản',
   },
   tests: {

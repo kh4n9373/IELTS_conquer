@@ -134,7 +134,12 @@ def test_mail_command() -> None:
     try:
         mailer.send(Mail(to, "PANXG English: thư thử", text))
     except Exception as err:  # its text may hold the addresses
-        if isinstance(err, smtplib.SMTPAuthenticationError):
+        if isinstance(err, smtplib.SMTPAuthenticationError) and err.smtp_code < 500:
+            why = (
+                "máy chủ mail tạm từ chối đăng nhập, thường vì đăng nhập quá nhiều lần."
+                " Chờ một giờ rồi thử lại, chưa cần tạo mật khẩu ứng dụng mới."
+            )
+        elif isinstance(err, smtplib.SMTPAuthenticationError):
             why = "máy chủ mail không nhận địa chỉ hoặc mật khẩu ứng dụng. Tạo mật khẩu ứng dụng mới."
         elif isinstance(err, ssl.SSLError):
             why = "chứng chỉ hoặc kết nối mã hóa của máy chủ mail không tin được."

@@ -295,10 +295,11 @@ def test_a_reset_link_works_once_and_only_the_latest_one(h: Harness) -> None:
     sessions, bystander = [h.login(email), h.login(email)], h.login(other)
     forgot(h, email)
     first = h.last_token()
-    forgot(h, email)
+    with h.later(hours=1):
+        forgot(h, email)
     latest = h.last_token()
     refused = error(400, "invalid_token")
-    assert answer(reset(h, first)) == refused
+    assert answer(reset(h, first)) == refused  # by the clock of `h` its hour is not over
     assert login(h, email).status == 200  # a refused link changes nothing
     res = reset(h, latest)
     assert answer(res) == (204, None)
@@ -307,6 +308,50 @@ def test_a_reset_link_works_once_and_only_the_latest_one(h: Harness) -> None:
     for token in (latest, "never-sent"):
         assert answer(reset(h, token, "yet-another-password")) == refused
     assert (login(h, email).status, login(h, email, NEW_PASSWORD).status) == (401, 200)
+
+
+def test_nobody_can_end_a_link_or_fill_an_inbox_by_asking_again(h: Harness) -> None:
+    h.create_user(email := fresh("again"), "teacher")
+    forgot(h, email)
+    link, sent = h.last_token(), len(h.mail)
+    for minutes in (0, 5, 30, 59):
+        with h.later(minutes=minutes):
+            for asked in (email, email.upper()):
+                assert answer(forgot(h, asked)) == (204, None)
+    assert len(h.mail) == sent
+    with h.later(minutes=59):
+        assert reset(h, link).status == 204
+    with h.later(minutes=60):
+        forgot(h, email)
+        assert reset(h, h.last_token(), "yet-another-password").status == 204
+    assert len(h.mail) == sent + 1
+
+
+def test_an_account_made_after_its_email_was_asked_for_gets_its_link(h: Harness) -> None:
+    email = fresh("soon")
+    forgot(h, email)
+    h.create_user(email, "teacher")
+    sent = len(h.mail)
+    forgot(h, email)
+    assert [mail.to for mail in h.mail[sent:]] == [email]
+
+
+def test_a_mail_that_failed_can_be_asked_for_again_after_five_minutes(
+    h: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    h.create_user(email := fresh("failed"), "teacher")
+    with monkeypatch.context() as broken:
+        tried = failing_mail(h, broken)
+        forgot(h, email)
+        forgot(h, email)
+        assert len(tried) == 1
+    sent = len(h.mail)
+    with h.later(minutes=4):
+        forgot(h, email)
+    assert len(h.mail) == sent
+    with h.later(minutes=5):
+        forgot(h, email)
+        assert reset(h, h.last_token()).status == 204
 
 
 def test_links_and_tickets_end_at_their_exact_time(h: Harness, admin: str) -> None:
@@ -1185,8 +1230,9 @@ def test_transactions_of_signing_in(h: Harness, w: World, ran: Callable[[], Trac
 
     forgot(h, email)
     assert ran() == [["login_lookup"], ["reset_create"], "mail"]
-    forgot(h, locked)
-    assert ran() == [["login_lookup"], ["reset_create"]]
+    for refused in (email, locked, waiting, fresh("nobody")):  # `email` was mailed just now
+        forgot(h, refused)
+        assert ran() == [look]
     for token in (h.last_token(), "wrong"):
         reset(h, token)
         assert ran()[:2] == ["hash", ["reset_consume"]]
@@ -1251,6 +1297,7 @@ def test_an_error_name_from_an_unexpected_place_stays_a_500(h: Harness, admin: s
     """`not_found` is a name the API knows. Raised where no such error is expected, it is a fault."""
     email = fresh("raise")
     uid = h.create_user(email, "teacher")
+    h.create_user(not_mailed_yet := fresh("raise"), "teacher")
     cookie = h.login(email)
     forgot(h, email)
     token = h.last_token()
@@ -1274,7 +1321,7 @@ def test_an_error_name_from_an_unexpected_place_stays_a_500(h: Harness, admin: s
         ],
         "insert on sessions": [lambda: login(h, email), lambda: google(h, email)],
         "update on sessions": [lambda: h.call(cookie, "POST", "/api/auth/logout")],
-        "insert on password_resets": [lambda: forgot(h, email)],
+        "insert on password_resets": [lambda: forgot(h, not_mailed_yet)],
         "insert on signup_tickets": [lambda: google(h, fresh("raise"))],
         "insert on consents": [lambda: h.call(cookie, "POST", "/api/consents", decision)],
         "insert on audit_log": [
@@ -1319,7 +1366,8 @@ def test_the_log_never_holds_a_password_a_token_or_a_mail(
     token = h.last_token()
     reset(h, token)
     tried = failing_mail(h, monkeypatch)
-    forgot(h, email)
+    with h.later(hours=1):
+        forgot(h, email)
     create_teacher(h, admin, fresh("quiet"))
     h.call(cookie, "POST", "/api/auth/logout")
     assert "Could not send password link" in caplog.text

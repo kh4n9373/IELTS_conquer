@@ -11,7 +11,8 @@ from ...shared.domain.errors import DomainError
 from ..domain.account import check_google_sign_in
 from ..domain.passwords import burn_password_check, hash_password, verify_password
 from ..domain.tokens import hash_token, new_token
-from .ports import BeginSystem, GoogleError, GoogleIdentity, GoogleVerifier, Later, Mail, Mailer
+from .mail_limit import MailLimit
+from .ports import Account, BeginSystem, GoogleError, GoogleIdentity, GoogleVerifier, Later, Mail, Mailer
 
 log = logging.getLogger("npa.auth")
 
@@ -149,18 +150,35 @@ class SendPasswordLink:
 @dataclass(frozen=True)
 class ForgotPassword:
     """The answer does not tell whether the email has an account, neither in words nor in time: what
-    differs, the new link and its mail, is left to `later`."""
+    differs, the limit, the new link and its mail, is left to `later`.
+
+    No other mail goes out while the link of the last one works. So nobody can end that link or fill the
+    inbox by asking again."""
 
     begin: BeginSystem
     send_password_link: SendPasswordLink
-    later: Later  # raises `mail_unavailable` when too many wait
+    later: Later  # raises `mail_unavailable` when too many run
+    now: Clock
+    limit: MailLimit
 
     def __call__(self, email: str) -> None:
         if self.send_password_link.mailer is None:
             raise DomainError("mail_unavailable")
         with self.begin() as accounts:
-            accounts.find(email)  # only so that a database that is away is an error, for every email
-        self.later(lambda: self.send_password_link(email, RESET_TTL, "Đặt lại mật khẩu"))
+            account = accounts.find(email)  # here, so a database that is away is an error for every email
+        self.later(lambda: self.mail_link(email, account))
+
+    def mail_link(self, email: str, account: Account | None) -> None:
+        if account is None or account.status != "active":
+            return
+        if not self.limit.take(account.id, self.now(), RESET_TTL):
+            return
+        sent = False
+        try:
+            sent = self.send_password_link(email, RESET_TTL, "Đặt lại mật khẩu")
+        finally:
+            if not sent:
+                self.limit.failed(account.id, self.now())
 
 
 @dataclass(frozen=True)

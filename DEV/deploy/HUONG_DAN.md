@@ -150,10 +150,16 @@ Nên tạo một Gmail riêng cho việc này: người nhận thấy địa ch�
 Khi thư không tới:
 
 - Lệnh thử báo **không nhận địa chỉ hoặc mật khẩu ứng dụng**: mật khẩu đã bị xóa, hoặc bạn vừa đổi mật khẩu Gmail (đổi là mọi mật khẩu ứng dụng mất hiệu lực). Làm lại từ bước 2, gõ lại địa chỉ Gmail khi `setup.sh` hỏi.
+- Lệnh thử báo **tạm từ chối đăng nhập**: chờ một giờ rồi thử lại. Chưa cần tạo mật khẩu ứng dụng mới.
 - Lệnh thử báo **không nối được** hoặc **không trả lời**: nhà cung cấp máy chủ có thể chặn cổng gửi mail. Nhắn họ mở **cổng 587 chiều đi (TCP)**.
 - Lệnh thử báo **từ chối**: thường là hết số thư của ngày. Gmail thường gửi được khoảng **500 thư mỗi ngày**, Google Workspace khoảng 2.000. Quá số đó Gmail ngừng gửi tới 24 giờ rồi tự chạy lại.
 - Lệnh thử báo `Đã gửi` mà không thấy: xem mục Thư rác, và xem hộp thư của Gmail gửi có thư báo trả lại không.
-- "Quên mật khẩu" **luôn trả lời giống nhau**, dù email có tài khoản hay không và thư có gửi được hay không, để người lạ không dò được ai có tài khoản. Muốn biết có lỗi không: `docker compose -f deploy/compose.yml logs --tail 200 api | grep -A1 "Could not send"`.
+- "Quên mật khẩu" **luôn trả lời giống nhau**, dù email có tài khoản hay không và thư có gửi được hay không, để người lạ không dò được ai có tài khoản. Muốn biết có lỗi không: `docker compose -f deploy/compose.yml logs --since 24h api | grep -E -A1 "Could not send|Too many password links|Stopped before|No more password links"`.
+  - `Could not send`: thư gửi lỗi. Chạy lệnh thử ở bước 4 để biết vì sao.
+  - `Too many password links`: quá nhiều yêu cầu cùng lúc, trang tạm báo chưa gửi được email.
+  - `Stopped before`: máy chủ khởi động lại khi thư chưa gửi xong. Người dùng bấm lại là được.
+  - `No more password links`: đã hết số thư của "Quên mật khẩu" cho tới giờ ghi ở dòng đó (giờ UTC, cộng 7 ra giờ Việt Nam).
+- "Quên mật khẩu" gửi cho mỗi tài khoản **một thư mỗi giờ**, và cho tất cả tối đa **40 thư trong 6 giờ**. Nhờ vậy người lạ không làm đầy hộp thư của ai, không làm hỏng link vừa gửi, và không dùng hết số thư của Gmail: tài khoản giáo viên bạn tạo vẫn nhận được thư. Ai cần link ngay thì dùng mục 7.
 - Trong lúc chờ sửa, dùng link ở mục 7.
 
 Muốn tắt gửi email: `sed -i '/^SMTP_/d' deploy/.env` rồi chạy `deploy/setup.sh`, Enter ở cả ba câu hỏi. Rồi xóa mật khẩu ứng dụng ở trang của bước 2.
