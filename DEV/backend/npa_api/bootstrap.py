@@ -64,10 +64,11 @@ from .identity.api.auth import AuthUseCases
 from .identity.api.consent import ConsentUseCases
 from .identity.api.profile import ProfileUseCases
 from .identity.application.consent import ConsentQueries, RecordConsent
-from .identity.application.ports import Accounts, GoogleVerifier, Mailer
+from .identity.application.ports import Accounts, GoogleVerifier, Later, Mailer
 from .identity.application.ports import Work as IdentityWork
 from .identity.application.profile import CompleteSetup, ProfileQueries, SavePhoto, UpdateProfile
 from .identity.application.sign_in import (
+    ForgotPassword,
     ResetPassword,
     SendPasswordLink,
     SignIn,
@@ -129,6 +130,7 @@ def identity_use_cases(
     google: GoogleVerifier | None,
     public_url: str,
     secure_cookies: bool,
+    later: Later,
 ) -> IdentityUseCases:
     @contextmanager
     def begin_system() -> Iterator[Accounts]:
@@ -152,7 +154,7 @@ def identity_use_cases(
             sign_in=SignIn(begin_system, start_session),
             sign_in_with_google=SignInWithGoogle(begin_system, now, google, start_session),
             sign_out=SignOut(begin_system, now),
-            send_password_link=send_password_link,
+            forgot_password=ForgotPassword(begin_system, send_password_link, later),
             reset_password=ResetPassword(begin_system, now),
             secure_cookies=secure_cookies,
         ),

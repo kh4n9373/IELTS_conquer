@@ -31,7 +31,7 @@ from .classroom.api import classes, invites
 from .delivery.api import assignments as delivery_assignments
 from .delivery.api import attempts as delivery_attempts
 from .identity.api import admin, auth, consent, profile
-from .identity.application.ports import GoogleVerifier, Mailer
+from .identity.application.ports import GoogleVerifier, Later, Mailer
 from .review.api import review
 from .shared.api import health
 from .shared.api.http import (
@@ -159,13 +159,14 @@ def build_app(
     review_chat: bool = False,
     explanations: bool = False,
     general_chat: bool = False,
+    later: Later = lambda job: job(),  # at once; `server.py` has a thread for it
 ) -> FastAPI:
     # Docs routes are off: they would be endpoints without an access rule.
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     now = now or (lambda: datetime.now(UTC))
     app.state.database_ready = partial(is_ready, pool)
     app.state.guard = Guard(RateLimiter() if rate_limit else None, session_lookup(pool, now))
-    identity = identity_use_cases(pool, now, mailer, google, public_url, secure_cookies)
+    identity = identity_use_cases(pool, now, mailer, google, public_url, secure_cookies, later)
     app.state.auth = identity.auth
     app.state.profile = identity.profile
     app.state.consent = identity.consent

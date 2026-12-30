@@ -15,10 +15,9 @@ from ...shared.application.fields import (
     TokenField,
 )
 from ..application.sign_in import (
-    RESET_TTL,
     SESSION_TTL,
+    ForgotPassword,
     ResetPassword,
-    SendPasswordLink,
     Session,
     SignIn,
     SignInWithGoogle,
@@ -34,7 +33,7 @@ class AuthUseCases:
     sign_in: SignIn
     sign_in_with_google: SignInWithGoogle
     sign_out: SignOut
-    send_password_link: SendPasswordLink
+    forgot_password: ForgotPassword
     reset_password: ResetPassword
     secure_cookies: bool
 
@@ -120,7 +119,7 @@ def logout(request: Request, use: UseCases, response: Response) -> None:
 @router.post("/api/auth/forgot", status_code=204)
 @access("public", limit=AUTH_LIMIT)
 def forgot(body: ForgotBody, use: UseCases) -> None:
-    use.send_password_link(body.email, RESET_TTL, "Đặt lại mật khẩu")
+    use.forgot_password(body.email)
 
 
 @router.post("/api/auth/reset", status_code=204)

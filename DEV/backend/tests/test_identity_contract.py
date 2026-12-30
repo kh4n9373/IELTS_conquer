@@ -257,6 +257,19 @@ def test_logout_revokes_this_session_and_always_clears_the_cookie(h: Harness) ->
 # ---- Forgotten password ----
 
 
+def link_text(lasts: str, link: str) -> str:
+    return f"""Chào bạn,
+
+Dùng liên kết ở cuối email này để đặt mật khẩu cho tài khoản PANXG English của bạn.
+
+Liên kết dùng được một lần, trong {lasts} kể từ lúc gửi. Nhận nhiều email thì chỉ liên kết mới nhất dùng \
+được. Ai có liên kết cũng đặt được mật khẩu, nên đừng chuyển tiếp email này.
+
+Bạn không yêu cầu? Hãy bỏ qua email này, mật khẩu của bạn không đổi.
+
+{link}"""
+
+
 def test_forgot_always_answers_204_and_mails_only_active_accounts(h: Harness) -> None:
     active, locked, pending = fresh("forgot"), fresh("forgot"), fresh("forgot")
     h.create_user(active, "teacher")
@@ -269,7 +282,7 @@ def test_forgot_always_answers_204_and_mails_only_active_accounts(h: Harness) ->
     token = h.last_token()
     assert re.fullmatch(r"[\w-]{43}", token)
     assert (mail.to, mail.subject) == (active, "Đặt lại mật khẩu")
-    assert mail.text == f"Mở liên kết sau để đặt mật khẩu:\nhttp://app.test/reset-password?token={token}"
+    assert mail.text == link_text("1 giờ", f"http://app.test/reset-password?token={token}")
     [row] = h.owner_rows("select * from password_resets where token_hash = %s", (sha(token),))
     assert row["expires_at"] == h.now + timedelta(hours=1)
     assert token not in str(row)
@@ -943,7 +956,7 @@ def test_a_new_teacher_gets_an_activation_link(h: Harness, admin: str, admin_id:
     [mail] = h.mail[before:]
     assert (mail.to, mail.subject) == (email.lower(), "Kích hoạt tài khoản giáo viên")
     link = f"http://app.test/reset-password?token={h.last_token()}"
-    assert mail.text == f"Mở liên kết sau để đặt mật khẩu:\n{link}"
+    assert mail.text == link_text("72 giờ", link)
     assert audit(h, made["id"]) == [("teacher.create", admin_id, None, {"email": email.lower()})]
     # The same email again: no second account, record or mail.
     entries = "select count(*) as n from audit_log"
@@ -1171,9 +1184,9 @@ def test_transactions_of_signing_in(h: Harness, w: World, ran: Callable[[], Trac
     assert ran() == []
 
     forgot(h, email)
-    assert ran() == [["reset_create"], "mail"]
+    assert ran() == [["login_lookup"], ["reset_create"], "mail"]
     forgot(h, locked)
-    assert ran() == [["reset_create"]]
+    assert ran() == [["login_lookup"], ["reset_create"]]
     for token in (h.last_token(), "wrong"):
         reset(h, token)
         assert ran()[:2] == ["hash", ["reset_consume"]]

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Installs the app on an Ubuntu server. Run it again to change the domain or the Google Client ID, or
-# to start everything: it keeps the passwords and the data. Guide: HUONG_DAN.md
+# Installs the app on an Ubuntu server. Run it again to change the domain, the Google Client ID or
+# the Gmail account, or to start everything: it keeps the passwords and the data. Guide: HUONG_DAN.md
 # On a new server, with the data of a lost one: ./setup.sh --restore <folder of one backup>
 set -euo pipefail
 backup=
@@ -32,6 +32,22 @@ google=${google:-$old_google}
 # The value is not repeated: people paste the client secret here.
 [[ -z $google || $google =~ ^[a-z0-9-]+\.apps\.googleusercontent\.com$ ]] ||
   die "Client ID không đúng: phải kết thúc bằng .apps.googleusercontent.com. Không dán Client secret vào đây."
+# Only at a terminal: a run with its answers on stdin keeps what is set.
+mail=
+if [ -t 0 ]; then
+  old_mail=$(setting SMTP_USER)
+  read -rp "Địa chỉ Gmail để gửi link đặt mật khẩu (Enter để ${old_mail:+giữ }${old_mail:-bỏ qua}): " mail
+  if [ -n "$mail" ]; then
+    mail=$(tr '[:upper:]' '[:lower:]' <<<"$mail" | tr -d '[:space:]')
+    [[ $mail =~ ^[a-z0-9._%+-]+@([a-z0-9-]+\.)+[a-z]{2,}$ ]] || die "Địa chỉ Gmail không đúng. Ví dụ: panxg.thi@gmail.com"
+    IFS= read -rsp "Mật khẩu ứng dụng của Gmail đó, 16 chữ cái (gõ không hiện gì): " mail_password; echo
+    mail_password=${mail_password//$'\xc2\xa0'/} # Google puts such spaces between its groups of four
+    mail_password=${mail_password//[[:space:]]/}
+    # No other character can reach .env, where Compose gives $ and quotes a meaning.
+    [[ $mail_password =~ ^[a-z]{16}$ ]] ||
+      die "đó không phải mật khẩu ứng dụng, nó có đúng 16 chữ cái. Không dùng mật khẩu đăng nhập Gmail. Xem mục 6 của HUONG_DAN.md."
+  fi
+fi
 
 if ! type dig ss ufw curl openssl rsync unattended-upgrade >/dev/null 2>&1; then
   echo "Đang cài các công cụ của Ubuntu..."
@@ -134,6 +150,7 @@ timedatectl set-ntp true || echo "CHÚ Ý: chưa bật được đồng bộ gi�
 
 # Compose takes these before the ones in .env, which keeps the old ones until the restart is sure.
 export SITE_ADDRESS=$domain PUBLIC_URL=https://$domain GOOGLE_CLIENT_ID=$google
+[ -z "$mail" ] || export SMTP_HOST=smtp.gmail.com SMTP_PORT=587 SMTP_USER="$mail" SMTP_PASSWORD="$mail_password"
 for name in POSTGRES_PASSWORD APP_DB_PASSWORD S3_ACCESS_KEY S3_SECRET_KEY; do
   [ -n "$(setting $name)" ] || save $name "$(openssl rand -hex 24)"
 done
@@ -168,6 +185,9 @@ swap() {
   save SITE_ADDRESS "$SITE_ADDRESS"
   save PUBLIC_URL "$PUBLIC_URL"
   save GOOGLE_CLIENT_ID "$GOOGLE_CLIENT_ID"
+  if [ -n "$mail" ]; then
+    for name in SMTP_HOST SMTP_PORT SMTP_USER SMTP_PASSWORD; do save $name "${!name}"; done
+  fi
   [ -z "$backup" ] || ./restore.sh "$backup" || die "chưa khôi phục được, xem lý do ở trên.
 Lần chạy trước đã khôi phục xong rồi mới dừng ở bước khác thì chạy: deploy/setup.sh"
   start || die "chưa chạy được. Xem mục \"Khi trang không mở được\" trong HUONG_DAN.md."

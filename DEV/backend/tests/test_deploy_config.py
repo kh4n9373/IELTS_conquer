@@ -100,6 +100,22 @@ def test_the_ai_switches_reach_the_api_and_are_empty_unless_set(compose: Any) ->
     assert [on["services"]["api"]["environment"][n] for n in names] == ["1", "1", "1"]
 
 
+def test_the_mail_settings_reach_only_the_api_and_are_empty_unless_set(compose: Any) -> None:
+    names = ("SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASSWORD")
+    env = compose["services"]["api"]["environment"]
+    assert [env[n] for n in names] == ["", "", "", ""]
+    on = json.loads(config({**SETTINGS, **{n: f"zorb-{n}" for n in names}}).stdout)["services"]
+    api = on.pop("api")
+    assert [api["environment"][n] for n in names] == [f"zorb-{n}" for n in names]
+    assert "zorb" not in json.dumps([on, {**api, "environment": None}])
+
+
+def test_the_drill_copy_cannot_mail_anyone() -> None:
+    """It holds the addresses of real students, and takes no setting of the terminal it runs in."""
+    [line] = re.findall(r"^unset .*$", (DEPLOY / "restore-drill.sh").read_text("utf-8"), re.MULTILINE)
+    assert {"SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASSWORD"} <= set(line.split())
+
+
 def test_the_api_waits_for_the_migrations_and_they_wait_for_the_checked_settings(compose: Any) -> None:
     def waits(name: str) -> dict[str, str]:
         return {k: v["condition"] for k, v in compose["services"][name]["depends_on"].items()}
@@ -127,7 +143,7 @@ def test_a_missing_setting_stops_the_start_and_is_named(name: str) -> None:
 
 def test_the_example_settings_hold_no_secret() -> None:
     example = (DEPLOY / ".env.example").read_text("utf-8")
-    for name in (*SECRETS, "GEMINI_API_KEY", "GROQ_API_KEY"):
+    for name in (*SECRETS, "GEMINI_API_KEY", "GROQ_API_KEY", "SMTP_USER", "SMTP_PASSWORD"):
         assert re.search(rf"^{name}=$", example, re.MULTILINE), name
 
 
