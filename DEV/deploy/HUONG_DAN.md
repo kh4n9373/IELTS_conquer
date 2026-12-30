@@ -195,7 +195,7 @@ Làm lần lượt, tới khi trang chạy lại:
    ```
 
 4. `setup.sh` báo `DỪNG:` thì làm theo. Nó dừng ở phần nào chưa chạy được thì xem log của phần đó (mục 10): `check-settings` là sai cài đặt, `migrate` là lỗi database, `web` là lỗi chứng chỉ hoặc tên miền.
-   Trang đang hỏng thì lệnh bật lại ngay, kể cả khi có Lượt làm chưa nộp. Trang vẫn khỏe mà có người đang thi thì lệnh hỏi trước: bấm Enter để không khởi động lại gì.
+   Trang đang hỏng thì lệnh bật lại ngay, kể cả khi có Lượt làm chưa nộp. Trang vẫn khỏe mà có người đang thi thì lệnh hỏi trước: bấm Enter để không khởi động lại gì, gõ `tiep tuc` nếu vẫn cần (ví dụ trang mở được mà PDF không hiện).
    `XONG` có kèm `KHÔNG dựng lại được`: trang đã chạy bằng bản dựng sẵn, thường do mất mạng tới Docker Hub. Không cần làm gì thêm.
 5. Trang hỏng ngay sau khi cập nhật thì chạy `deploy/rollback.sh`.
 
