@@ -11,7 +11,8 @@ copies() { find "$1/" -maxdepth 1 -type d 2>/dev/null | sed 's#.*/##' | grep -Ex
 # A backup holds student data and answer keys, and the repository is public. The folder may not exist yet.
 outside_git() {
   local at=$1
-  case $at in /*) ;; *) die "thư mục sao lưu phải là đường dẫn đầy đủ, bắt đầu bằng /: $at" ;; esac
+  # A name through a missing folder and back out would get past the search below.
+  case $at/ in */../*) die "thư mục sao lưu không được có .. trong đường dẫn: $at" ;; /*) ;; *) die "thư mục sao lưu phải là đường dẫn đầy đủ, bắt đầu bằng /: $at" ;; esac
   while [ ! -d "$at" ]; do at=$(dirname "$at"); done
   at=$(cd "$at" && pwd -P)
   while [ "$at" != / ]; do
@@ -46,8 +47,10 @@ $(grep -v ': OK$' <<<"$out")"
 
 # Runs commands of the MinIO client `mc` over a backup folder, as the user of this script. `s` is the file store.
 # The keys stay in the environment: a command line can be read by every user of the machine.
+files_name=${COMPOSE_PROJECT_NAME:-panxg}-files
 files() { # files <folder>[:ro] <commands>
-  compose run --rm --no-deps -T --user "$(id -u):$(id -g)" -v "${1%:ro}:/backup$([ "$1" = "${1%:ro}" ] || echo :ro)" \
+  docker rm -f "$files_name" >/dev/null 2>&1 || true # left by a kill
+  compose run --name "$files_name" --rm --no-deps -T --user "$(id -u):$(id -g)" -v "${1%:ro}:/backup$([ "$1" = "${1%:ro}" ] || echo :ro)" \
     -e MC_CONFIG_DIR=/tmp/mc --entrypoint /bin/sh minio-init -ec "umask 077
       export MC_HOST_s=\"http://\$S3_ACCESS_KEY:\$S3_SECRET_KEY@minio:9000\"
       $2" </dev/null

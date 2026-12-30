@@ -4,12 +4,16 @@ compose() { docker compose -f compose.yml "$@"; }
 die() { echo "DỪNG: $*" >&2; exit 1; }
 
 # One of these scripts at a time, until its last child ends. A script that another one calls has the lock already.
-lock() {
+lock() { # lock [seconds to wait]
   [ -z "${PANXG_LOCKED:-}" ] || return 0
-  local other pid
+  local other pid how=(-n)
+  [ $# = 0 ] || how=(-w "$1")
   exec 9>>.lock
-  if ! flock -n 9; then
+  if ! flock "${how[@]}" 9; then
     read -r other pid <.lock || true
+    [ "$other" != backup.sh ] || die "đang có lệnh khác chạy: deploy/backup.sh, sao lưu. Chờ vài phút rồi chạy lại lệnh này.
+Xem nó tới đâu: journalctl -u panxg-backup -n 20
+Cần làm ngay thì dừng nó: systemctl stop panxg-backup (chạy bằng tay thì: kill $pid)"
     die "đang có lệnh khác chạy, hoặc đang chờ trả lời ở một cửa sổ khác: deploy/$other
 Còn cửa sổ đó thì trả lời nó, hoặc bấm Ctrl+C ở đó. Không còn thì gõ: kill $pid
 Phần thay bản đã bắt đầu thì vẫn tự chạy tới cùng: cat deploy/last-run.log

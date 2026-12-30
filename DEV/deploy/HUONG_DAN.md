@@ -225,7 +225,7 @@ journalctl -u panxg-backup -n 20 -o cat           # có dòng XONG là tốt; D�
 deploy/backup.sh                                  # sao lưu ngay một bản
 ```
 
-Bản lỗi không được tính và không xóa bản tốt nào. Máy chủ tự thử lại mỗi 5 phút, tối đa 6 lần. Máy chủ không báo được cho bạn khi lỗi: **máy Mac là nơi báo**, nên cần làm bước dưới.
+Bản lỗi không được tính và không xóa bản tốt nào. Mỗi lần chạy tối đa 20 phút; lỗi thì máy chủ tự thử lại sau 5 phút, tối đa 6 lần. `setup.sh`, `update.sh`, `rollback.sh` bị từ chối vì đang sao lưu thì chờ, hoặc dừng nó bằng `systemctl stop panxg-backup`. Kho file bị treo thì gõ `docker compose -f deploy/compose.yml restart minio`. Máy chủ không báo được cho bạn khi lỗi: **máy Mac là nơi báo**, nên cần làm bước dưới.
 
 ### Kéo về máy Mac
 
@@ -240,8 +240,13 @@ Lệnh kéo ngay một bản về `~/PANXG-backup`, kiểm từng file, rồi c�
 - Dòng cuối phải là `XONG`. Lần chạy hằng ngày bị lỗi, hoặc bản trên máy chủ cũ hơn 26 giờ, thì Mac hiện một cửa sổ báo. Đọc lý do trong `~/Library/PANXG/pull-backup.log`.
 - Khóa SSH có mật khẩu thì gõ một lần `ssh-add --apple-use-keychain ~/.ssh/id_ed25519`, và thêm vào file `~/.ssh/config` ba dòng `Host *`, `  AddKeysToAgent yes`, `  UseKeychain yes`. Không làm thì lịch hằng ngày không vào được máy chủ.
 - **Bật FileVault** (System Settings > Privacy & Security). Mất máy Mac mà chưa bật là lộ dữ liệu học viên.
+- File đã có ở Mac không bao giờ bị ghi đè. Lệnh báo **có file ở máy chủ khác file ở Mac** thì đừng xóa gì ở Mac, và tìm xem bên nào hỏng: chạy `deploy/restore-drill.sh ~/PANXG-backup/NGAY-GIO`, với `NGAY-GIO` là thư mục được nêu (file nêu nằm trong `files` thì bỏ `~/PANXG-backup/NGAY-GIO`).
+  - `ĐẠT:` là bản ở Mac tốt, bản ở máy chủ hỏng. Ở máy chủ, xóa thư mục hoặc file được nêu trong `/var/backups/panxg`, chạy `deploy/backup.sh`, rồi kéo lại.
+  - `KHÔNG ĐẠT:` và phía trên có dòng `Thiếu hoặc hỏng` nêu đúng file đó: bản ở Mac hỏng. Chuyển file đó ra thư mục khác (đừng xóa) rồi kéo lại.
+  - Kết quả khác thì để nguyên cả hai bên và hỏi người làm code.
+- Sau khi script được sửa (có người báo cho bạn), chạy lại lệnh `--install` để lịch dùng bản mới.
 - Mac không tự xóa bản cũ. Muốn xóa thì xóa thư mục có tên ngày giờ; giữ nguyên thư mục `files`.
-- Muốn dừng lịch: `launchctl bootout gui/$(id -u)/vn.panxg.pull-backup` rồi xóa `~/Library/LaunchAgents/vn.panxg.pull-backup.plist`.
+- Muốn dừng lịch: `launchctl bootout gui/$(id -u)/vn.panxg.pull-backup` rồi xóa `~/Library/LaunchAgents/vn.panxg.pull-backup.plist` và thư mục `~/Library/PANXG`.
 
 ### Diễn tập khôi phục
 

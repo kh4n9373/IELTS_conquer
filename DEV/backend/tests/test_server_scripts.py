@@ -47,14 +47,32 @@ esac""",
     "systemctl": "",
     "timedatectl": "",
     "unattended-upgrade": "",
-    # The Mac and its way to the server, which is the folder $REMOTE.
-    "ssh": '[ -z "${NO_SSH:-}" ] || exit 255; case "$*" in *" ls "*) ls "$REMOTE" ;; esac',
-    "rsync": '[ -z "${CUT:-}" ] || exit 12; for to; do :; done; cp -R "$REMOTE/." "$to"',
+    # The Mac and its way to the server, which is the folder $REMOTE. The rsync is the real one.
+    "ssh": '[ -z "${NO_SSH:-}" ] || exit 255; exec python3 "$HOME/bin/remote.py" "$@"',
+    "sudo": '[ "$1" = -n ] && shift; exec "$@"',
     "fdesetup": 'echo "FileVault is ${FILEVAULT:-On}."',
     "osascript": "",
     "launchctl": "",
     "sleep": '[ "$1" = 60 ] || exec /bin/sleep "$1"',
 }
+# Runs a command as the server would. CUT_AT: the connection breaks after so many bytes of an answer of rsync.
+REMOTE = """
+import os, subprocess, sys
+args = sys.argv[1:]
+while args[0] == "-o":
+    args = args[2:]
+command = " ".join(args[1:]).replace("/var/backups/panxg", os.environ["REMOTE"])
+left = int(os.environ.get("CUT_AT", "0"))
+if not left or "rsync" not in command:
+    os.execvp("sh", ["sh", "-c", command])
+os.set_blocking(1, True)
+server = subprocess.Popen(command, shell=True, stdout=subprocess.PIPE, start_new_session=True)
+while left > 0 and (data := server.stdout.read1(min(left, 65536))):
+    os.write(1, data)
+    left -= len(data)
+os.killpg(server.pid, 9)
+sys.exit(255)
+"""
 # Scripts that need real containers: tests/e2e/test_deploy_flow.py runs them.
 OWN_STAND_INS = {
     "smoke.sh": 'exit "${SMOKE:-0}"',
@@ -72,6 +90,7 @@ class Server:
         for name, body in STAND_INS.items():
             (bin_dir / name).write_text(f'#!/bin/sh\necho "{name} $*" >> "$CALLS"\n{body}\n')
             (bin_dir / name).chmod(0o755)
+        (bin_dir / "remote.py").write_text(REMOTE)
         self.env = {
             "PATH": f"{bin_dir}:{os.environ['PATH']}", "HOME": str(folder), "CALLS": str(self.calls),
             "GIT_CONFIG_NOSYSTEM": "1", "SYSTEMD_DIR": str(folder),
@@ -295,6 +314,14 @@ def test_update_that_stops_leaves_the_old_version(server: Server, world: dict[st
     assert not (server.deploy / ".previous").exists()
 
 
+@pytest.mark.parametrize("force", [(), ("--force",)])
+def test_update_without_a_database_names_a_way_that_works(server: Server, force: tuple[str, ...]) -> None:
+    server.release("second")
+    code, out = server.run("update.sh", *force, OPEN_ATTEMPTS="", BACKUP_FAILS="1")
+    assert code != 0 and "deploy/setup.sh" in out and "--force" not in out
+    assert server.version == server.first and not server.called(" up ")
+
+
 def test_update_goes_on_with_open_attempts_only_when_forced(server: Server) -> None:
     new = server.release("second")
     assert server.run("update.sh", "--fast")[0] != 0 and server.version == server.first
@@ -411,6 +438,110 @@ def test_create_admin_puts_the_password_in_no_command_line(server: Server) -> No
     assert code != 0 and "không giống nhau" in out and not server.called("npa-create-admin")
 
 
+# ---- backup.sh, with a stand-in for the containers ----
+
+DOCKER = """
+case "$*" in
+  *" run "*) touch "$STARTED"; [ -z "${HUNG:-}" ] || exec /bin/sleep 60 ;;
+  *pg_dumpall*) echo "CREATE ROLE npa_app;" ;;
+  *pg_restore*) cat >/dev/null ;;
+  *" -c "*) echo 1048580 ;;
+  *psql*) cat >/dev/null; printf '{"tests" : 0, "test_assets" : 0}\\n\\ndump' ;;
+esac"""
+
+
+@pytest.fixture
+def backups(server: Server, tmp_path: Path) -> Path:
+    """A server on which the real backup.sh runs."""
+    shutil.copy(DEPLOY / "backup.sh", server.deploy)
+    tools = {
+        "docker": DOCKER,
+        "df": "echo; echo a b c 9999999",
+    }
+    if not shutil.which("timeout"):  # macOS; called as: timeout --foreground -k 10 <seconds> <command>
+        tools["timeout"] = """shift 3; perl -e 'alarm shift; exec @ARGV' "$@"; [ $? = 0 ] || exit 124"""
+    for name, body in tools.items():
+        (tmp_path / "bin" / name).write_text(f'#!/bin/sh\necho "{name} $*" >> "$CALLS"\n{body}\n')
+        (tmp_path / "bin" / name).chmod(0o755)
+    server.env |= {"BACKUP_DIR": str(tmp_path / "backups"), "STARTED": str(tmp_path / "started")}
+    return tmp_path / "backups"
+
+
+def test_a_backup_never_deletes_itself_after_a_clock_that_was_wrong(server: Server, backups: Path) -> None:
+    ahead = [f"209901{day:02}T193000Z" for day in range(1, 15)]
+    for name in ("20260101T193000Z", *ahead):
+        (backups / name).mkdir(parents=True)
+    code, out = server.run("backup.sh")
+    [made] = {p.name for p in backups.glob("2*Z")} - {"20260101T193000Z", *ahead}
+    assert code == 0 and f"XONG: {backups / made}" in out and (backups / made / "db.dump").exists()
+    assert "CHÚ Ý" in out and "ở tương lai" in out and ahead[-1] in out
+    assert len(list(backups.glob("2*Z"))) == 16
+
+    for name in ahead:
+        (backups / name).rmdir()
+    code, out = server.run("backup.sh")
+    assert code == 0 and "CHÚ Ý" not in out
+
+
+def test_a_backup_in_a_folder_with_other_files_deletes_none_of_them(server: Server, backups: Path) -> None:
+    mine = [backups / "files" / name for name in ("Makefile", "tests/README", "tests/a/LICENSE")]
+    mine += [backups / "notes.partial", backups / "AZ.partial" / "x"]
+    ours = backups / "files/tests/a/0b80ba78-1db7-48eb-bb87-5590acccf199"
+    stale = backups / "20260101T193000Z.partial" / "db.dump"
+    for path in (*mine, ours, stale):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("mine")
+    link = backups.with_name("link")
+    link.symlink_to(backups)
+    code, out = server.run("backup.sh", BACKUP_DIR=str(link))
+    assert code == 0, out
+    assert all(path.read_text() == "mine" for path in mine)
+    assert not ours.exists() and not stale.parent.exists()
+
+
+def test_a_backup_folder_cannot_be_named_through_dots(server: Server, backups: Path) -> None:
+    folder = f"{backups}/none/../../panxg/DEV/x"
+    code, out = server.run("backup.sh", BACKUP_DIR=folder)
+    assert code != 0 and ".." in out and not (server.repo / "DEV" / "x").exists() and not backups.exists()
+
+
+def test_a_backup_that_hangs_ends_in_time_and_leaves_nothing_running(server: Server, backups: Path) -> None:
+    started = time.monotonic()
+    code, out = server.run("backup.sh", HUNG="1", BACKUP_LIMIT="4")
+    assert time.monotonic() - started < 30
+    assert code != 0 and "SAO LƯU LỖI" in out and "quá" in out and "XONG" not in out
+    assert Path(server.env["STARTED"]).exists() and not list(backups.glob("2*"))
+    calls = server.calls.read_text()
+    assert calls.rindex("docker rm -f panxg-files") > calls.rindex(" run ")
+
+
+def test_a_refused_script_says_that_a_backup_has_the_lock_and_where_its_log_is(server: Server) -> None:
+    (server.deploy / ".lock").write_text("backup.sh 4242\n")
+    code, out = server.run("update.sh", LOCKED="1")
+    assert code != 0 and "đang có lệnh khác" in out and "deploy/backup.sh" in out
+    assert "journalctl -u panxg-backup" in out and "systemctl stop panxg-backup" in out
+    assert "last-run.log" not in out
+
+
+def test_the_six_tries_of_a_night_fit_in_their_window(server: Server) -> None:
+    assert server.run("setup.sh", typed="thi.test.local\n\n")[0] == 0
+    unit = (Path(server.env["SYSTEMD_DIR"]) / "panxg-backup.service").read_text()
+    seconds = {"min": 60, "h": 3600}
+
+    def value(name: str) -> int:
+        found = re.search(rf"^{name}=(\d+)(min|h)?$", unit, re.MULTILINE)
+        assert found
+        return int(found[1]) * seconds.get(found[2], 1)
+
+    script = (DEPLOY / "backup.sh").read_text()
+    wait, limit = (re.search(p, script) for p in (r"lock (\d+)", r"BACKUP_LIMIT:-(\d+)"))
+    assert wait and limit
+    assert int(wait[1]) + int(limit[1]) < value("TimeoutStartSec")
+    tries = value("StartLimitBurst")
+    assert tries * (value("TimeoutStartSec") + value("RestartSec")) < value("StartLimitIntervalSec") < 86400
+    assert tries * (int(limit[1]) + value("RestartSec")) <= 3 * 3600  # a hung file store: free by the morning
+
+
 # ---- pull-backup.sh, on the Mac ----
 
 
@@ -453,7 +584,7 @@ def test_pull_brings_the_backups_to_the_mac(server: Server, remote: Path, tmp_pa
         (27, {}, "CŨ HƠN 26 GIỜ"),
         (-5, {}, "ở tương lai"),
         (6, {"NO_SSH": "1"}, "không vào được"),
-        (6, {"CUT": "1"}, "bị ngắt"),
+        (6, {"CUT_AT": "60"}, "bị ngắt"),
         (None, {}, "chưa có bản sao lưu nào"),
     ],
 )
@@ -469,6 +600,56 @@ def test_pull_says_loudly_that_the_backup_is_not_there(
     assert server.called("osascript") == (mode == "--daily")
 
 
+def test_pull_keeps_the_good_copy_when_the_one_on_the_server_is_damaged(
+    server: Server, remote: Path, tmp_path: Path
+) -> None:
+    old, new = make_backup(remote, 30), make_backup(remote, 6)
+    assert server.run("pull-backup.sh", "root@203.0.113.7")[0] == 0
+    mac = tmp_path / "PANXG-backup"
+    good = {p: p.read_bytes() for p in mac.rglob("*") if p.is_file()}
+
+    pdf = remote / "files" / "zorb.pdf"
+    for damaged in ([old / "db.dump"], [old / "db.dump", new / "db.dump", pdf]):
+        for content in (b"", b"overwritten"):
+            for path in damaged:
+                path.write_bytes(content)
+            for _ in range(2):  # it does not go quiet
+                code, out = server.run("pull-backup.sh", "root@203.0.113.7")
+                assert code != 0 and "XONG" not in out, out
+                assert all(str(path.relative_to(remote)) in out for path in damaged)
+                assert {p: p.read_bytes() for p in mac.rglob("*") if p.is_file()} == good
+
+    # The same size and time, so only the content tells.
+    for path in (old / "db.dump", new / "db.dump", pdf):
+        path.write_bytes(good[mac / path.relative_to(remote)])
+    at = (old / "db.dump").stat()
+    (old / "db.dump").write_text("dumq")
+    os.utime(old / "db.dump", ns=(at.st_atime_ns, at.st_mtime_ns))
+    code, out = server.run("pull-backup.sh", "root@203.0.113.7")
+    assert code != 0 and f"{old.name}/db.dump" in out
+
+
+def test_a_pull_that_was_cut_off_is_finished_by_the_next_one(
+    server: Server, remote: Path, tmp_path: Path
+) -> None:
+    new = make_backup(remote, 6)
+    (new / "db.dump").write_bytes(os.urandom(3_000_000))
+    names = ("db.dump", "roles.sql", "manifest.json", "../files/zorb.pdf")
+    sums = [f"{hashlib.sha256((new / name).read_bytes()).hexdigest()}  {name}\n" for name in names]
+    (new / "SHA256SUMS").write_text("".join(sums))
+    dump = tmp_path / "PANXG-backup" / new.name / "db.dump"
+    code, out = server.run("pull-backup.sh", "root@203.0.113.7", CUT_AT="1000000")
+    assert code != 0 and "bị ngắt" in out and not dump.exists()
+    # Whatever left it there, half a file does not count as arrived.
+    dump.parent.mkdir(parents=True, exist_ok=True)
+    dump.write_bytes((new / "db.dump").read_bytes()[:1_000_000])
+    code, out = server.run("pull-backup.sh", "root@203.0.113.7")
+    assert code != 0 and "db.dump" in out
+    dump.unlink()  # what the message says to do
+    assert server.run("pull-backup.sh", "root@203.0.113.7")[0] == 0
+    assert dump.read_bytes() == (new / "db.dump").read_bytes()
+
+
 def test_pull_checks_what_arrived(server: Server, remote: Path) -> None:
     (make_backup(remote, 6) / "db.dump").write_text("dum")
     code, out = server.run("pull-backup.sh", "root@203.0.113.7")
@@ -481,7 +662,7 @@ def test_pull_refuses_a_folder_inside_a_git_repository(server: Server, remote: P
     for to in (server.repo / "a" / "b", tmp_path / "link" / "a", server.repo / ".git" / "a"):
         code, out = server.run("pull-backup.sh", "root@203.0.113.7", PANXG_BACKUP=str(to))
         assert code != 0 and "nằm trong repo Git" in out
-        assert not to.exists() and not server.called("ssh") and not server.called("rsync")
+        assert not to.exists() and not server.called("ssh")
 
 
 def test_pull_can_install_itself_for_every_day(server: Server, remote: Path, tmp_path: Path) -> None:

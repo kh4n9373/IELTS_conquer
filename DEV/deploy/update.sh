@@ -11,7 +11,8 @@ check_attempts() {
   [ -z "$force" ] || return 0
   local open
   open=$(open_attempts) ||
-    die "Không đếm được Lượt làm đang mở. Trang đang hỏng sẵn thì chạy: deploy/update.sh --force"
+    die "Không đếm được Lượt làm đang mở: database không trả lời, nên cũng không sao lưu được. Chưa cập nhật gì.
+Bật lại trang trước: deploy/setup.sh. Rồi chạy lại: deploy/update.sh"
   [ "$open" = 0 ] || die "đang có $open Lượt làm chưa nộp. Chưa cập nhật gì.
 Chờ nộp xong rồi chạy lại. Trang đang hỏng, hoặc vẫn muốn cập nhật ngay: deploy/update.sh --force"
 }
@@ -43,7 +44,8 @@ echo "Đang dựng bản mới. Trang vẫn chạy bản cũ..."
 compose build || die "bản mới không dựng được. Bản đang chạy giữ nguyên."
 check_attempts # someone may have started during the build
 
-./backup.sh "$old" || die "chưa sao lưu được nên chưa cập nhật gì. Bản đang chạy giữ nguyên."
+./backup.sh "$old" || die "chưa sao lưu được nên chưa cập nhật gì. Bản đang chạy giữ nguyên.
+Database hoặc kho file không trả lời thì bật lại trang trước: deploy/setup.sh. Rồi chạy lại: deploy/update.sh"
 
 swap() {
   # Only a version that passed its checks is worth going back to. After a bad one, .previous stays as it is.

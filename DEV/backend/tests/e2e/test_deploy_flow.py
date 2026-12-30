@@ -368,7 +368,9 @@ def test_the_14_newest_copies_stay_and_files_are_not_copied_again(copy: Copy, da
     assert {p: p.stat().st_ino for p in folder.glob("files/**/*.pdf")} == before
 
 
-def test_a_backup_that_fails_says_so_and_keeps_the_good_ones(copy: Copy, damaged: Path) -> None:
+def test_a_backup_that_fails_says_so_and_keeps_the_good_ones(
+    copy: Copy, damaged: Path, tmp_path: Path
+) -> None:
     folder = damaged.parent
     for day in range(1, 14):
         (folder / f"202601{day:02}T193000Z").mkdir()
@@ -388,6 +390,19 @@ def test_a_backup_that_fails_says_so_and_keeps_the_good_ones(copy: Copy, damaged
             refused(said)
         finally:
             copy.up()
+    # A file store that hangs instead: the backup ends, and so does the container it was waiting for.
+    if not shutil.which("timeout"):  # macOS; called as: timeout --foreground -k 10 <seconds> <command>
+        (tmp_path / "timeout").write_text("#!/bin/sh\nshift 3; exec perl -e 'alarm shift; exec @ARGV' \"$@\"\n")
+        (tmp_path / "timeout").chmod(0o755)
+    copy.run("pause", "minio")
+    try:
+        started = time.monotonic()
+        refused("Dừng vì quá", BACKUP_LIMIT="20", PATH=f"{tmp_path}:{os.environ['PATH']}")
+        assert time.monotonic() - started < 90
+        ps = ["docker", "ps", "-aq", "--filter", f"name=^{PROJECT}-files$"]
+        assert subprocess.check_output(ps, text=True) == ""
+    finally:
+        copy.run("unpause", "minio")
     pdf.write_bytes(good)
     # Damaged here since the last night: the copy that names it must not count as good.
     pdf.write_bytes(b"damaged")

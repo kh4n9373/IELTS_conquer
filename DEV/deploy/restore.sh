@@ -4,7 +4,7 @@
 set -euo pipefail
 umask 077
 export COMPOSE_PROJECT_NAME=panxg
-if [ "${1:-}" = --project ]; then COMPOSE_PROJECT_NAME=${2:?}; shift 2; fi
+if [ "${1:-}" = --project ] && [ -n "${2:-}" ]; then COMPOSE_PROJECT_NAME=$2; shift 2; fi
 { [ $# = 1 ] && backup=$(cd "$1" 2>/dev/null && pwd -P); } ||
   { echo "Cách dùng: deploy/restore.sh [--project <tên>] <thư mục của một bản sao lưu>" >&2; exit 2; }
 cd "$(dirname "$0")"

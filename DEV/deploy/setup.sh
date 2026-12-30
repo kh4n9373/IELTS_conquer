@@ -100,12 +100,12 @@ cat >"$units/panxg-backup.service" <<UNIT
 [Unit]
 Description=Backup of PANXG English
 After=docker.service
-StartLimitIntervalSec=3h
+StartLimitIntervalSec=12h
 StartLimitBurst=6
 [Service]
 Type=oneshot
 ExecStart="$PWD/backup.sh"
-TimeoutStartSec=1h
+TimeoutStartSec=70min
 Restart=on-failure
 RestartSec=5min
 UNIT

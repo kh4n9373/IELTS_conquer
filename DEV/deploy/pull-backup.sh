@@ -2,7 +2,8 @@
 # On the Mac: copies the backups of the server to ~/PANXG-backup and checks the newest one.
 #   deploy/pull-backup.sh root@IP              once, now
 #   deploy/pull-backup.sh --install root@IP    now, then every day at 9:00 and after each login
-# Deletes nothing on either side. Sudo on the server, because only its owner can read the folder there.
+# Deletes nothing on either side, and never overwrites a file on the Mac: that one may be the last good one.
+# Sudo on the server, because only its owner can read the folder there.
 set -euo pipefail
 umask 077
 cd "$(dirname "$0")"
@@ -14,7 +15,9 @@ server=${1:-}
   { echo "Cách dùng: deploy/pull-backup.sh [--install] root@<IP máy chủ>" >&2; exit 2; }
 to=${PANXG_BACKUP:-$HOME/PANXG-backup}
 from=/var/backups/panxg
-on_server() { ssh -o BatchMode=yes -o ConnectTimeout=20 "$server" "$@"; }
+# A connection that died ends after a minute. Otherwise the daily run would wait forever, and say nothing.
+ssh="ssh -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=15 -o ServerAliveCountMax=4"
+on_server() { $ssh "$server" "$@"; }
 
 finish() {
   code=$?
@@ -37,9 +40,17 @@ newest=$(on_server "sudo -n ls $from" | grep -Ex '[0-9]{8}T[0-9]{6}Z' | sort | t
   die "không vào được $server bằng khóa SSH, hoặc máy chủ chưa có bản sao lưu nào."
 mkdir -p "$to"
 chmod 700 "$to"
-rsync -a --exclude='*.partial' --exclude=.lock --rsync-path='sudo -n rsync' -e 'ssh -o BatchMode=yes -o ConnectTimeout=20' \
+# Before the copying, so that all of it has to arrive.
+sums=$(on_server "sudo -n sh -c 'cd $from && find . -type f ! -path \"*.partial/*\" -exec sha256sum {} +'") ||
+  die "không đọc được các bản sao lưu trên máy chủ."
+# A file gets its name when it is complete, so one that has its name here is never half of an interrupted pull.
+rsync -rt --ignore-existing --exclude='*.partial' --rsync-path='sudo -n rsync' -e "$ssh" \
   "$server:$from/" "$to/" || die "chép về bị ngắt. Chạy lại lệnh này để chép tiếp."
-check_copy "$to/$newest" || die "bản $newest ở Mac bị hỏng. Xóa file hỏng nêu trên trong $to rồi chạy lại."
+check_copy "$to/$newest" || die "bản $newest ở Mac bị hỏng. Chuyển file hỏng nêu trên ra khỏi $to (đừng xóa) rồi chạy lại.
+Chạy lại vẫn báo thế thì bản trên máy chủ cũng hỏng: chạy deploy/backup.sh ở máy chủ rồi kéo lại."
+differs=$(cd "$to" && LC_ALL=C sha -c /dev/stdin <<<"$sums" 2>&1) || die "có file ở máy chủ khác file ở Mac, hoặc chưa về Mac:
+$(grep -v ': OK$' <<<"$differs")
+File đã có ở Mac được giữ nguyên, KHÔNG bị ghi đè. Đừng xóa nó. Xem mục 12 trong HUONG_DAN.md."
 
 in_hours() { date -u -v"$1H" +%Y%m%dT%H%M%SZ 2>/dev/null || date -u -d "$1 hours" +%Y%m%dT%H%M%SZ; } # macOS, Linux
 oldest=$(in_hours -26) latest=$(in_hours +1)
