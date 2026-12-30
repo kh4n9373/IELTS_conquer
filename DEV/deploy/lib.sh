@@ -31,7 +31,7 @@ passed() { git rev-parse HEAD >.good; }
 
 # away <function>: runs it to its end, also when this terminal goes away. Its output stays in last-run.log.
 away() {
-  local job shown code=0
+  local job shown="" code=0
   echo "Từ đây lệnh tự chạy tới cùng, kể cả khi mất kết nối. Xem kết quả: cat deploy/last-run.log"
   trap '' HUP INT TERM
   trap - EXIT
@@ -39,9 +39,9 @@ away() {
   ("$@") >last-run.log 2>&1 </dev/null &
   job=$!
   set +m
-  tail -n +1 -f last-run.log 9>&- &
-  shown=$!
   trap 'kill $shown; echo "Lệnh vẫn đang chạy tiếp. Xem kết quả: cat deploy/last-run.log"; exit 130' HUP INT TERM
+  tail -n +1 -f last-run.log 9>&- & # after the trap: a signal ignored here would be ignored by tail too
+  shown=$!
   wait "$job" || code=$?
   sleep 1 # tail shows the last lines
   kill "$shown"
