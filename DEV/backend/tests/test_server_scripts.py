@@ -2,9 +2,12 @@
 DNS and the Internet. Git and the files are real. Each stand-in writes its call to a log."""
 
 import os
+import re
 import shutil
+import signal
 import stat
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -19,7 +22,7 @@ case "$*" in
   tag*:previous*:latest) [ -z "${IMAGES_GONE:-}" ] ;;
   "volume inspect"*) [ -n "${OLD_DATA:-}" ] ;;
   *" build"*) [ -z "${BUILD_FAILS:-}" ] || exit 1 ;;
-  *" up "*) [ -z "${UP_FAILS:-}" ] || exit 1 ;;
+  *" up "*) sleep "${UP_TAKES:-0}"; [ -z "${UP_FAILS:-}" ] || exit 1 ;;
   *psql*)
     if grep -q " build" "$CALLS"; then echo "${OPEN_AFTER_BUILD-0}"; exit; fi
     echo "${OPEN_ATTEMPTS-0}"; [ -n "${OPEN_ATTEMPTS-0}" ] ;;
@@ -30,7 +33,8 @@ case "$*" in
   *api.github.com*) [ -z "${CI-success}" ] || printf '  "conclusion": %s,\\n' "${CI-\\"success\\"}" ;;
 esac""",
     "dig": 'case "$*" in *AAAA*) echo "${AAAA:-}" ;; *) echo "${A-203.0.113.7}" ;; esac',
-    "ss": 'echo "${BUSY:-}"',
+    "ss": 'case "$*" in *sport*) echo "${BUSY:-}" ;; *) echo "${LISTENS:-}" ;; esac',
+    "flock": '[ -z "${LOCKED:-}" ]',
     "id": "echo 0",
     "sshd": "printf 'port 2222\\n'",
     "ufw": "",
@@ -54,13 +58,14 @@ class Server:
             "PATH": f"{bin_dir}:{os.environ['PATH']}", "HOME": str(folder), "CALLS": str(self.calls),
             "GIT_CONFIG_NOSYSTEM": "1",
         }  # fmt: skip
-        private = shutil.ignore_patterns("*.env", ".previous")
+        private = shutil.ignore_patterns("*.env", ".previous", ".good", ".lock", "*.log")
         shutil.copytree(DEPLOY, self.origin / "DEV" / "deploy", ignore=private)
         (self.origin / "DEV" / "deploy" / "smoke.sh").write_text('#!/bin/sh\nexit "${SMOKE:-0}"\n')
         shutil.copy(DEPLOY.parent / ".gitignore", self.origin / "DEV")
         self.git("init", "-qb", "main", at=self.origin)
         self.first = self.release("first")
         self.git("clone", "-q", str(self.origin), str(self.repo), at=folder)
+        (self.deploy / ".good").write_text(self.first)  # as after an installation that passed its checks
 
     def git(self, *args: str, at: Path | None = None) -> str:
         who = ("-c", "user.name=t", "-c", "user.email=t@test.local")
@@ -120,6 +125,7 @@ def test_setup_makes_the_passwords_once_and_never_prints_them(server: Server) ->
     assert stat.S_IMODE((server.deploy / ".env").stat().st_mode) == 0o600
     assert not any(first[name] in out + server.calls.read_text() for name in SECRETS)
     assert server.called("ufw allow 22/tcp") and server.called("ufw allow 2222/tcp")
+    assert (server.deploy / ".good").read_text().strip() == server.version
 
     # The second time: Enter keeps the name, and the Google ID can be added.
     code, out = server.run("setup.sh", typed=f"\n{GOOGLE_ID}\n", OLD_DATA="1")
@@ -136,6 +142,7 @@ def test_setup_makes_the_passwords_once_and_never_prints_them(server: Server) ->
         ("thi.test.local\n\n", {"A": f"{IP}\n198.51.100.9"}, f"phải trỏ về {IP}"),
         ("thi.test.local\n\n", {"AAAA": "2001:db8::1"}, "Xóa bản ghi AAAA"),
         ("thi.test.local\n\n", {"BUSY": 'LISTEN 0 511 *:80 users:(("apache2",pid=7))'}, "apache2"),
+        ("thi.test.local\n\n", {"LOCKED": "1"}, "đang có lệnh khác"),
         ("khong phai ten mien\n\n", {}, "Tên miền không đúng"),
         ("thi.test.local\nGOCSPX-zorb\n", {}, "Client ID không đúng"),
         ("thi.test.local\n\n", {"OLD_DATA": "1"}, "mất file deploy/.env"),
@@ -148,6 +155,25 @@ def test_setup_stops_before_it_starts_anything(
     assert code != 0 and said in out and "GOCSPX" not in out
     assert not server.called(" up ") and not server.called("ufw")
     assert not (server.deploy / ".env").exists()
+
+
+def test_setup_reads_past_a_warning_of_dig_and_opens_the_real_ssh_port(server: Server) -> None:
+    late = ";; communications error to 1.1.1.1#53: timed out"
+    listens = """LISTEN 0 4096 0.0.0.0:2424 0.0.0.0:* users:(("sshd",pid=9,fd=3),("systemd",pid=1,fd=54))
+LISTEN 0 4096 127.0.0.1:6010 0.0.0.0:* users:(("sshd",pid=10,fd=7))"""
+    code, out = server.run(
+        "setup.sh", typed="thi.test.local\n\n", A=f"{late}\n{IP}", AAAA=late, LISTENS=listens
+    )
+    assert code == 0, out
+    assert server.called("ufw allow 2424/tcp") and not server.called("6010")
+
+
+def test_setup_asks_before_it_restarts_the_site_during_an_attempt(server: Server) -> None:
+    typed = "thi.test.local\n\n"
+    code, out = server.run("setup.sh", typed=typed + "\n", OPEN_AFTER_BUILD="2")
+    assert code != 0 and "2 Lượt làm" in out and not server.called(" up ")
+    assert server.run("setup.sh", typed=typed + "tiep tuc\n", OPEN_AFTER_BUILD="2")[0] == 0
+    assert server.called(" up ")
 
 
 # ---- update.sh ----
@@ -176,6 +202,7 @@ def test_update_builds_the_newest_version_before_it_replaces_the_running_one(ser
         ({"OPEN_AFTER_BUILD": "2"}, "2 Lượt làm"),
         ({"OPEN_ATTEMPTS": ""}, "Không đếm được"),
         ({"CI": '"failure"'}, "failure"),
+        ({"LOCKED": "1"}, "đang có lệnh khác"),
         ({"CI": "null"}, "chưa kiểm tra xong"),
         ({"CI": ""}, "chưa kiểm tra xong"),
     ],
@@ -202,6 +229,61 @@ def test_an_unhealthy_new_version_prints_the_way_back(server: Server, world: dic
     code, out = server.run("update.sh", **world)
     assert code != 0 and "deploy/rollback.sh" in out
     assert server.run("rollback.sh")[0] == 0 and server.version == server.first
+
+
+@pytest.mark.parametrize("last", ["bad", "good"])
+@pytest.mark.parametrize("broken", [{"UP_FAILS": "1"}, {"SMOKE": "1"}])
+def test_after_a_bad_version_the_way_back_still_leads_to_a_good_one(
+    server: Server, last: str, broken: dict[str, str]
+) -> None:
+    good = server.release("good")
+    assert server.run("update.sh")[0] == 0
+    server.release("bad")
+    assert server.run("update.sh", **broken)[0] != 0
+    server.release("next")
+    code, _ = server.run("update.sh", "--force", **(broken if last == "bad" else {}))
+    assert (code == 0) == (last == "good")
+    assert not server.called("docker tag panxg-api:running panxg-api:previous")
+    assert server.run("rollback.sh")[0] == 0 and server.version == good
+
+
+def test_no_way_back_is_promised_when_no_version_ever_passed(server: Server) -> None:
+    (server.deploy / ".good").unlink()
+    server.release("bad")
+    code, out = server.run("update.sh", "--force", UP_FAILS="1")
+    assert code != 0 and "rollback.sh" not in out
+    assert "Chưa có bản trước" in server.run("rollback.sh")[1]
+
+
+@pytest.mark.parametrize("script", ["setup.sh", "update.sh", "rollback.sh"])
+@pytest.mark.parametrize("sent", [signal.SIGHUP, signal.SIGINT, signal.SIGKILL])
+def test_a_swap_that_lost_its_terminal_goes_on_and_keeps_its_result(
+    server: Server, script: str, sent: signal.Signals
+) -> None:
+    want = server.release("second")
+    if script != "update.sh":
+        assert server.run("update.sh")[0] == 0
+    if script == "rollback.sh":
+        want = server.first
+    server.calls.write_text("")
+    terminal = subprocess.Popen(
+        [str(server.deploy / script)], env=server.env | {"UP_TAKES": "2"}, start_new_session=True,
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+    )  # fmt: skip
+    assert terminal.stdin
+    terminal.stdin.write("thi.test.local\n\n")
+    terminal.stdin.flush()
+    deadline = time.monotonic() + 30
+    while not server.called(" up "):
+        assert time.monotonic() < deadline
+        time.sleep(0.05)
+    os.killpg(terminal.pid, sent)
+    terminal.wait(10)
+    log = server.deploy / "last-run.log"
+    while "XONG" not in log.read_text():
+        assert time.monotonic() < deadline, log.read_text()
+        time.sleep(0.05)
+    assert server.version == want
 
 
 # ---- rollback.sh ----
@@ -248,3 +330,18 @@ def test_create_admin_puts_the_password_in_no_command_line(server: Server) -> No
     assert "zorb" not in out + server.calls.read_text()
     code, out = server.run("create-admin.sh", typed="ceo@test.local\nzorb password 1\nzorb password 2\n")
     assert code != 0 and "không giống nhau" in out and not server.called("npa-create-admin")
+
+
+# ---- HUONG_DAN.md ----
+
+
+def test_no_command_for_the_mac_has_a_comment() -> None:
+    """zsh, the shell of macOS, takes a typed `#` for one more argument."""
+    guide = (DEPLOY / "HUONG_DAN.md").read_text("utf-8")
+    where, blocks = "", []
+    for part in re.finditer(r"ở (máy Mac|máy chủ)|```bash\n(.*?)```", guide, re.DOTALL | re.IGNORECASE):
+        if part[1]:
+            where = part[1].lower()
+        elif where == "máy mac":
+            blocks.append(part[2])
+    assert len(blocks) >= 3 and not [b for b in blocks if "#" in b]
