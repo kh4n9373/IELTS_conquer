@@ -51,11 +51,12 @@ start() {
 }
 passed() { git rev-parse HEAD >.good; }
 
+# Whole file at once: a full disk must not leave half a unit.
+unit() { local to=${SYSTEMD_DIR:-/etc/systemd/system}/$1; cat >"$to.new" && mv "$to.new" "$to"; } # unit <name>
 # Installs what the server runs by itself, or brings it to this version. A night missed while the server was
 # off is made up at the next start, when the database may need a few minutes: hence the retries.
 schedule() {
-  local units=${SYSTEMD_DIR:-/etc/systemd/system}
-  cat >"$units/panxg-backup.service" <<UNIT || return
+  unit panxg-backup.service <<UNIT || return
 [Unit]
 Description=Backup of PANXG English
 After=docker.service
@@ -68,7 +69,7 @@ TimeoutStartSec=70min
 Restart=on-failure
 RestartSec=5min
 UNIT
-  cat >"$units/panxg-backup.timer" <<'UNIT' || return
+  unit panxg-backup.timer <<'UNIT' || return
 [Unit]
 Description=Backup of PANXG English every night
 [Timer]
@@ -80,7 +81,7 @@ UNIT
   # Off until the owner turns the timer on, and calling this again does not change that: HUONG_DAN.md.
   # KillMode: a stop or the time limit must not reach a swap, only the script, which ends the rest itself.
   # LogLevelMax: without it systemd writes three lines for every run that found nothing.
-  cat >"$units/panxg-auto-update.service" <<UNIT || return
+  unit panxg-auto-update.service <<UNIT || return
 [Unit]
 Description=Update of PANXG English to the newest main
 After=docker.service network-online.target
@@ -97,7 +98,7 @@ KillMode=process
 SyslogLevel=notice
 LogLevelMax=notice
 UNIT
-  cat >"$units/panxg-auto-update.timer" <<'UNIT' || return
+  unit panxg-auto-update.timer <<'UNIT' || return
 [Unit]
 Description=Update of PANXG English to the newest main, every 5 minutes
 [Timer]

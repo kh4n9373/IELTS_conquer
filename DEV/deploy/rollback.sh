@@ -31,6 +31,8 @@ swap() {
   ./smoke.sh || die "bản cũ đã chạy nhưng có mục KHÔNG ĐẠT ở trên."
   passed
   rm .previous
+  [ -f backup.sh ] || echo "CHÚ Ý: bản này KHÔNG sao lưu được, dù lịch hằng đêm vẫn bật. Các bản sao lưu cũ còn nguyên. Lên bản mới càng sớm càng tốt."
+  [ -f auto-update.sh ] || echo "CHÚ Ý: bản này chưa biết tự cập nhật, kể cả khi đã bật. Khi có bản sửa thì gõ: deploy/update.sh"
   echo "XONG, đã về bản trước. Đừng chạy update.sh cho tới khi lỗi được sửa: nó sẽ lấy lại bản vừa bỏ. Tự cập nhật thì chỉ lấy bản mới hơn."
 }
 away swap

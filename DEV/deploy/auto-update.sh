@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Puts the newest main on this server by itself: panxg-auto-update.timer (see setup.sh) runs it every 5 minutes.
 # update.sh and rollback.sh do the work. This decides when, and never tries a bad version twice.
-# ./auto-update.sh --status: what runs, and how the last time went.
+# ./auto-update.sh --status: what runs, how the last time went, and whether the nightly backup works.
 set -euo pipefail
 cd "$(dirname "$0")"
 . ./lib.sh
@@ -27,6 +27,9 @@ case ${1:-} in
     [ -f .good ] || echo "Tự cập nhật ĐANG DỪNG cho tới khi một lệnh deploy/ báo XONG."
     echo "Lần tự cập nhật gần nhất: $(cat .auto/last 2>/dev/null || echo "Chưa có lần nào.")"
     [ ! -f .auto/later ] || echo "Đang có bản mới chờ, hoặc chưa hỏi được: $(cat .auto/later)"
+    if ! systemctl is-active -q panxg-backup.timer; then echo "Sao lưu hằng đêm: đang TẮT. Chạy: deploy/setup.sh"
+    elif systemctl is-failed -q panxg-backup.service; then echo "Sao lưu hằng đêm: LỖI ở lần gần nhất. Xem: journalctl -u panxg-backup -n 20 -o cat"
+    else echo "Sao lưu hằng đêm: đang bật"; fi
     [ ! -f .auto/skip ] || echo "Bản sẽ không tự lấy lại: $(name "$(cat .auto/skip)")"
     flock -n .lock true || echo "Đang có lệnh khác chạy: deploy/$(cut -d' ' -f1 .lock)"
     exit ;;

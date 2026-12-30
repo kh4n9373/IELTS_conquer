@@ -57,6 +57,7 @@ esac""",
     "systemctl": """
 case "$1" in
   is-active) [ -z "${NO_TIMER:-}" ] ;;
+  is-failed) [ -n "${BACKUP_BROKEN:-}" ] ;;
   daemon-reload) [ -z "${NO_SYSTEMD:-}" ] ;;
 esac""",
     "timedatectl": "",
@@ -528,6 +529,15 @@ def test_a_schedule_that_cannot_be_installed_is_said_and_keeps_the_new_version(s
     assert (server.deploy / ".good").read_text().strip() == new
 
 
+def test_a_unit_that_cannot_be_written_whole_keeps_its_old_content(server: Server) -> None:
+    assert server.run("update.sh")[0] == 0
+    timer = Path(server.env["SYSTEMD_DIR"]) / "panxg-backup.timer"
+    old = timer.read_text()
+    timer.with_name("panxg-backup.timer.new").mkdir()  # as a full disk: the new content has no place
+    code, out = server.run("update.sh")
+    assert code == 0 and "CHÚ Ý: chưa cài được lịch" in out and timer.read_text() == old
+
+
 def test_smoke_says_that_there_is_no_nightly_backup_but_does_not_fail_for_it(server: Server) -> None:
     shutil.copy(DEPLOY / "smoke.sh", server.deploy)
     code, out = server.run("smoke.sh", "https://localhost:1")
@@ -560,6 +570,20 @@ def test_rollback_builds_when_the_old_images_are_gone(server: Server) -> None:
     assert code != 0 and "giữ nguyên" in out and not server.called(" up ")
     assert server.version == new
     assert server.run("rollback.sh", IMAGES_GONE="1")[0] == 0 and server.called(" build")
+
+
+@pytest.mark.parametrize(
+    ("script", "said"), [("backup.sh", "KHÔNG sao lưu"), ("auto-update.sh", "tự cập nhật")]
+)
+def test_rollback_says_what_the_older_version_does_not_do(server: Server, script: str, said: str) -> None:
+    (server.origin / "DEV" / "deploy" / script).unlink()
+    older = server.release("without it")
+    newer = server.release(SOUND, f"DEV/deploy/{script}")
+    server.git("fetch", "-q")
+    server.git("checkout", "-q", "--detach", newer)
+    (server.deploy / ".previous").write_text(older)
+    code, out = server.run("rollback.sh")
+    assert code == 0 and server.version == older and re.search(f"CHÚ Ý: .*{said}", out), out
 
 
 def test_rollback_over_a_change_of_the_database_lists_it_and_asks(server: Server) -> None:
@@ -767,6 +791,9 @@ def test_the_status_names_the_version_the_result_and_the_switch(server: Server) 
     server.run("auto-update.sh")
     out = server.run("auto-update.sh", "--status", LOCKED="1")[1]
     assert f"Đã lên bản {new[:7]}" in out and "auto-update.sh" in out
+    assert "Sao lưu hằng đêm: đang bật" in out
+    assert "Sao lưu hằng đêm: LỖI" in server.run("auto-update.sh", "--status", BACKUP_BROKEN="1")[1]
+    assert "Sao lưu hằng đêm: đang TẮT" in server.run("auto-update.sh", "--status", NO_TIMER="1")[1]
     assert server.run("auto-update.sh", "--now")[0] == 1 and server.version == new
 
 

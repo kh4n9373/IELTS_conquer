@@ -158,7 +158,7 @@ Có hai cách: máy chủ tự làm sau mỗi lần merge, hoặc bạn gõ lệ
 ```bash
 systemctl enable --now panxg-auto-update.timer     # bật
 systemctl disable --now panxg-auto-update.timer    # tắt; đang cập nhật dở thì lần đó vẫn chạy nốt
-deploy/auto-update.sh --status                     # đang bật hay tắt, bản nào đang chạy, lần gần nhất ra sao
+deploy/auto-update.sh --status                     # bật hay tắt, bản nào đang chạy, lần gần nhất, sao lưu
 ```
 
 Bật hay tắt rồi thì giữ nguyên, kể cả khi chạy lại `setup.sh` hay khởi động lại máy. Báo `Unit file … does not exist` thì chạy `deploy/setup.sh` một lần rồi bật lại.
@@ -215,6 +215,7 @@ Mỗi tháng một lần, lúc không có ai thi, gõ `reboot` để nhận các
 deploy/rollback.sh
 ```
 
+- Quay về một bản chưa có sao lưu hay tự cập nhật thì phần đó không chạy nữa, dù lịch vẫn bật. Lệnh báo `CHÚ Ý`; lên lại bản mới là chạy tiếp.
 - Chỉ quay lại được **một** bản, là bản chạy tốt gần nhất trước bản đang dùng. Dữ liệu giữ nguyên.
 - Lệnh báo bản mới đã thay đổi database: nếu không chắc thì bấm Enter để dừng, và hỏi người làm code trước.
 - Quay lại rồi thì đừng chạy `update.sh` cho tới khi lỗi được sửa. Tự cập nhật (nếu đang bật) không lấy lại bản vừa bỏ, chỉ lấy bản merge sau đó.
