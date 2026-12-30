@@ -81,7 +81,7 @@ docker compose --env-file .env --profile storage up -d
 
 ### Run it like a server
 
-`deploy/compose.yml` builds and runs the web pages, the API, PostgreSQL and file storage behind one HTTPS address. It has its own containers, volumes and ports, so it does not touch the development database. It needs Docker only, and runs no worker.
+`deploy/compose.yml` builds and runs the web pages, the API, PostgreSQL and file storage behind one HTTPS address. It has its own containers, volumes and ports, so it does not touch the development database. It needs Docker only, and runs no worker. The worker for a server is `deploy/worker.sh`, on a Mac: it reaches the server through SSH ([ADR 0005](../docs/adr/0005-worker-o-may-mac-qua-ssh.md)) and takes nothing from `DEV/.env`. How to set it up: section 13 of the guide below.
 
 **On a real server**, follow [deploy/HUONG_DAN.md](deploy/HUONG_DAN.md) (Vietnamese) instead: `setup.sh` installs, `update.sh` takes the newest `main` (`auto-update.sh` does it after every merge, once its timer is on), `rollback.sh` goes back one version, `backup.sh` runs every night, `restore-drill.sh` proves that a backup can be restored. The lines below are for trying it on this machine.
 
