@@ -11,15 +11,15 @@ check_attempts() {
   [ -z "$force" ] || return 0
   local open
   open=$(open_attempts) ||
-    die "Không đếm được Lượt làm đang mở: database không trả lời, nên cũng không sao lưu được. Chưa cập nhật gì.
+    later "Không đếm được Lượt làm đang mở: database không trả lời, nên cũng không sao lưu được. Chưa cập nhật gì.
 Bật lại trang trước: deploy/setup.sh. Rồi chạy lại: deploy/update.sh"
-  [ "$open" = 0 ] || die "đang có $open Lượt làm chưa nộp. Chưa cập nhật gì.
+  [ "$open" = 0 ] || later "đang có $open Lượt làm chưa nộp. Chưa cập nhật gì.
 Chờ nộp xong rồi chạy lại. Trang đang hỏng, hoặc vẫn muốn cập nhật ngay: deploy/update.sh --force"
 }
 
-[ -z "$(git status --porcelain --untracked-files=no)" ] || die "có file code bị sửa trên máy chủ (xem: git status). Chưa cập nhật gì."
+[ -z "$(git status --porcelain --untracked-files=no)" ] || later "có file code bị sửa trên máy chủ (xem: git status). Chưa cập nhật gì."
 old=$(git rev-parse HEAD)
-git fetch -q origin main
+git fetch -q origin main || later "không lấy được code từ GitHub. Chưa cập nhật gì, chạy lại sau."
 new=$(git rev-parse origin/main)
 if [ "$new" = "$old" ]; then
   echo "Đang là bản mới nhất. Trang không chạy thì chạy: deploy/setup.sh"
@@ -27,12 +27,12 @@ if [ "$new" = "$old" ]; then
 fi
 
 runs=$(curl -fsS --max-time 20 "https://api.github.com/repos/kh4n9373/IELTS_conquer/actions/workflows/ci.yml/runs?head_sha=$new&event=push&per_page=1") ||
-  die "không hỏi được GitHub bản mới có đạt kiểm tra không. Chưa cập nhật gì, chạy lại sau."
+  later "không hỏi được GitHub bản mới có đạt kiểm tra không. Chưa cập nhật gì, chạy lại sau."
 result=$(grep -Eo '"conclusion": *("[a-z_]+"|null)' <<<"$runs" | sed 's/.*: *//; s/"//g; q') || true
 case $result in
   success) ;;
-  "" | null) die "GitHub chưa kiểm tra xong bản mới. Chưa cập nhật gì, chạy lại sau 10 phút." ;;
-  *) die "bản mới không đạt kiểm tra trên GitHub ($result). Chưa cập nhật gì, chờ bản sửa." ;;
+  "" | null) later "GitHub chưa kiểm tra xong bản mới. Chưa cập nhật gì, chạy lại sau 10 phút." ;;
+  *) later "bản mới không đạt kiểm tra trên GitHub ($result). Chưa cập nhật gì, chờ bản sửa." ;;
 esac
 check_attempts
 
@@ -46,6 +46,7 @@ check_attempts # someone may have started during the build
 
 ./backup.sh "$old" || die "chưa sao lưu được nên chưa cập nhật gì. Bản đang chạy giữ nguyên.
 Database hoặc kho file không trả lời thì bật lại trang trước: deploy/setup.sh. Rồi chạy lại: deploy/update.sh"
+check_attempts # or during the backup
 
 swap() {
   # Only a version that passed its checks is worth going back to. After a bad one, .previous stays as it is.

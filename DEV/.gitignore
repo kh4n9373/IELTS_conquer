@@ -32,5 +32,6 @@ __pycache__/
 /deploy/*.env
 /deploy/.previous
 /deploy/.good
+/deploy/.auto/
 /deploy/.lock
 /deploy/last-run.log

@@ -163,6 +163,34 @@ Persistent=true
 [Install]
 WantedBy=timers.target
 UNIT
+# Off until the owner turns the timer on, and running this script again does not change that: HUONG_DAN.md.
+# KillMode: a stop or the time limit must not reach a swap, only the script, which ends the rest itself.
+# LogLevelMax: without it systemd writes three lines for every run that found nothing.
+cat >"$units/panxg-auto-update.service" <<UNIT
+[Unit]
+Description=Update of PANXG English to the newest main
+After=docker.service network-online.target
+Wants=network-online.target
+# After a rollback to a version from before this file.
+ConditionPathExists=$PWD/auto-update.sh
+[Service]
+Type=oneshot
+ExecStart="$PWD/auto-update.sh"
+Environment=HOME=/root
+SuccessExitStatus=75
+TimeoutStartSec=1h
+KillMode=process
+SyslogLevel=notice
+LogLevelMax=notice
+UNIT
+cat >"$units/panxg-auto-update.timer" <<'UNIT'
+[Unit]
+Description=Update of PANXG English to the newest main, every 5 minutes
+[Timer]
+OnCalendar=*:0/5
+[Install]
+WantedBy=timers.target
+UNIT
 systemctl daemon-reload
 systemctl enable -q --now panxg-backup.timer || die "chưa bật được sao lưu hằng đêm."
 

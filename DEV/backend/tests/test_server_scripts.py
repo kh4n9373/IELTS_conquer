@@ -10,6 +10,7 @@ import signal
 import stat
 import subprocess
 import time
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -30,6 +31,7 @@ case "$*" in
     [ -z "${BUILD_TAKES:-}" ] || { sleep "$BUILD_TAKES"; echo "new images are latest" >>"$CALLS"; } ;;
   *" up "*) sleep "${UP_TAKES:-0}"; [ -z "${UP_FAILS:-}" ] || exit 1 ;;
   *psql*)
+    if [ -n "${OPEN_AFTER_BACKUP:-}" ] && grep -q "^backup" "$CALLS"; then echo "$OPEN_AFTER_BACKUP"; exit; fi
     if grep -q " build" "$CALLS"; then echo "${OPEN_AFTER_BUILD-0}"; exit; fi
     echo "${OPEN_ATTEMPTS-0}"; [ -n "${OPEN_ATTEMPTS-0}" ] ;;
 esac""",
@@ -102,7 +104,7 @@ class Server:
             "PATH": f"{bin_dir}:{os.environ['PATH']}", "HOME": str(folder), "CALLS": str(self.calls),
             "GIT_CONFIG_NOSYSTEM": "1", "SYSTEMD_DIR": str(folder),
         }  # fmt: skip
-        private = shutil.ignore_patterns("*.env", ".previous", ".good", ".lock", "*.log")
+        private = shutil.ignore_patterns("*.env", ".previous", ".good", ".lock", ".auto", "*.log")
         shutil.copytree(DEPLOY, self.origin / "DEV" / "deploy", ignore=private)
         for name, body in OWN_STAND_INS.items():
             (self.origin / "DEV" / "deploy" / name).write_text(f"#!/bin/sh\n{body}\n")
@@ -396,6 +398,7 @@ def test_update_builds_the_newest_version_before_it_replaces_the_running_one(ser
         ({"BACKUP_FAILS": "1"}, "chưa sao lưu được"),
         ({"OPEN_ATTEMPTS": "3"}, "3 Lượt làm"),
         ({"OPEN_AFTER_BUILD": "2"}, "2 Lượt làm"),
+        ({"OPEN_AFTER_BACKUP": "2"}, "2 Lượt làm"),
         ({"OPEN_ATTEMPTS": ""}, "Không đếm được"),
         ({"CI": '"failure"'}, "failure"),
         ({"LOCKED": "1"}, "đang có lệnh khác"),
@@ -525,6 +528,209 @@ def test_rollback_over_a_change_of_the_database_lists_it_and_asks(server: Server
         assert code != 0 and "0099_zorb.sql" in out and not server.called("docker")
         assert server.version == new
     assert server.run("rollback.sh", typed="quay lai\n")[0] == 0 and server.version == server.first
+
+
+# ---- auto-update.sh ----
+
+BROKEN, SOUND = "#!/bin/sh\nexit 1\n", "#!/bin/sh\nexit 0\n"
+SMOKE = "DEV/deploy/smoke.sh"
+
+
+def start_auto(server: Server, **settings: str) -> subprocess.Popen[bytes]:
+    """As systemd does: in a group of its own, and without a terminal."""
+    server.calls.write_text("")
+    return subprocess.Popen(
+        [str(server.deploy / "auto-update.sh")], env=server.env | settings, start_new_session=True,
+        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    )  # fmt: skip
+
+
+def wait_for(done: Callable[[], bool]) -> None:
+    deadline = time.monotonic() + 30
+    while not done():
+        assert time.monotonic() < deadline
+        time.sleep(0.05)
+
+
+def test_a_merge_reaches_the_site_and_an_idle_run_does_nothing(server: Server) -> None:
+    new = server.release("second")
+    code, out = server.run("auto-update.sh")
+    assert code == 0 and new[:7] in out and server.version == new
+    assert server.called(" up ") and server.called(f"backup.sh {server.first}")
+
+    code, out = server.run("auto-update.sh")
+    assert (code, out) == (0, "")
+    assert server.calls.read_text() == ""  # not GitHub's API, not Docker, not the lock
+
+
+@pytest.mark.parametrize(
+    ("world", "said"),
+    [
+        ({"CI": "null"}, "chưa kiểm tra xong"),
+        ({"CI": '"failure"'}, "failure"),
+        ({"OPEN_ATTEMPTS": "3"}, "3 Lượt làm"),
+        ({"OPEN_AFTER_BUILD": "2"}, "2 Lượt làm"),
+        ({"OPEN_ATTEMPTS": ""}, "Không đếm được"),
+    ],
+)
+def test_an_update_that_must_wait_says_so_once_and_comes_by_itself(
+    server: Server, world: dict[str, str], said: str
+) -> None:
+    new = server.release("second")
+    code, out = server.run("auto-update.sh", **world)
+    assert code == 0 and said in out and server.version == server.first and not server.called(" up ")
+    assert server.run("auto-update.sh", **world) == (0, "")
+    assert said in server.run("auto-update.sh", "--status")[1]
+    assert server.run("auto-update.sh")[0] == 0 and server.version == new
+    assert said not in server.run("auto-update.sh", "--status")[1]
+
+
+def test_without_github_or_the_lock_the_next_run_tries_again(server: Server) -> None:
+    new = server.release("second")
+    away = server.origin.rename(server.origin.with_name("gone"))
+    code, out = server.run("auto-update.sh")
+    assert code == 0 and "GitHub" in out
+    assert server.run("auto-update.sh") == (0, "")
+    away.rename(server.origin)
+    assert server.run("auto-update.sh", LOCKED="1") == (75, "")  # the unit takes 75 for a success
+    assert server.version == server.first and not server.called("docker")
+    assert server.run("auto-update.sh")[0] == 0 and server.version == new
+
+
+def test_a_bad_version_is_rolled_back_once_and_only_a_newer_one_is_tried(server: Server) -> None:
+    bad = server.release(BROKEN, SMOKE)
+    code, out = server.run("auto-update.sh")
+    assert code == 0 and bad[:7] in out and server.first[:7] in out
+    assert server.version == server.first and (server.deploy / ".good").read_text().strip() == server.first
+    assert server.run("auto-update.sh") == (0, "") and server.calls.read_text() == ""
+    assert "không khỏe" in server.run("auto-update.sh", "--status")[1]
+
+    good = server.release(SOUND, SMOKE)
+    assert server.run("auto-update.sh")[0] == 0 and server.version == good
+
+
+@pytest.mark.parametrize("world", [{"BUILD_FAILS": "1"}, {"BACKUP_FAILS": "1"}])
+def test_a_failure_before_the_swap_rolls_nothing_back_and_rests_for_hours(
+    server: Server, world: dict[str, str]
+) -> None:
+    new = server.release("second")
+    code, out = server.run("auto-update.sh", **world)
+    assert code != 0 and new[:7] in out and server.version == server.first and not server.called(" up ")
+    assert not (server.deploy / ".previous").exists()
+    assert server.run("auto-update.sh", **world) == (0, "") and server.calls.read_text() == ""
+    rest = server.deploy / ".auto" / "wait"
+    os.utime(rest, (time.time() - 4 * 3600,) * 2)
+    assert server.run("auto-update.sh")[0] == 0 and server.version == new
+
+    server.release("third")
+    server.run("auto-update.sh", **world)
+    newest = server.release("fourth")
+    assert server.run("auto-update.sh")[0] == 0 and server.version == newest
+
+
+def test_a_bad_version_that_changed_the_database_waits_for_a_person(server: Server) -> None:
+    server.release("select 1", f"{MIGRATIONS}/0099_zorb.sql")
+    bad = server.release(BROKEN, SMOKE)
+    code, out = server.run("auto-update.sh")
+    assert code != 0 and "KHÔNG" in out and "database" in out and server.version == bad
+    assert server.calls.read_text().count(" up ") == 1
+    fixed = server.release(SOUND, SMOKE)
+    code, out = server.run("auto-update.sh")
+    assert code == 0 and "chưa đạt" in out and server.version == bad and not server.called("docker")
+    assert server.run("auto-update.sh") == (0, "")
+    # The person decided, here for the newer version. From then on it goes by itself again.
+    assert server.run("update.sh")[0] == 0 and server.version == fixed
+    last = server.release("next")
+    assert server.run("auto-update.sh")[0] == 0 and server.version == last
+
+
+def test_when_the_way_back_fails_too_it_says_so_and_stops(server: Server) -> None:
+    server.release("second")
+    code, out = server.run("auto-update.sh", UP_FAILS="1")
+    assert code != 0 and "KHÔNG" in out and server.version == server.first
+    server.release("third")
+    assert "chưa đạt" in server.run("auto-update.sh")[1] and not server.called("docker")
+
+
+def test_a_version_that_a_person_took_back_does_not_return(server: Server) -> None:
+    server.release("second")
+    assert server.run("auto-update.sh")[0] == 0
+    assert server.run("rollback.sh")[0] == 0
+    assert server.run("auto-update.sh") == (0, "") and server.version == server.first
+    newer = server.release("third")
+    assert server.run("auto-update.sh")[0] == 0 and server.version == newer
+
+
+@pytest.mark.parametrize("content", [SOUND + "# new\n", BROKEN])
+@pytest.mark.parametrize("sent", [signal.SIGTERM, signal.SIGKILL])
+def test_a_stop_during_the_swap_leaves_it_whole_and_the_next_run_judges_it(
+    server: Server, content: str, sent: signal.Signals
+) -> None:
+    new = server.release(content, SMOKE)
+    unit = start_auto(server, UP_TAKES="2")
+    wait_for(lambda: server.called(" up "))
+    unit.send_signal(sent)  # to the main process only: KillMode=process
+    unit.wait(10)
+    log = server.deploy / "last-run.log"
+    wait_for(lambda: "XONG" in log.read_text() or "DỪNG" in log.read_text())
+    code, out = server.run("auto-update.sh")
+    assert code == 0 and new[:7] in out
+    assert server.version == (server.first if content == BROKEN else new)
+    assert (server.deploy / ".good").read_text().strip() == server.version
+    assert server.run("auto-update.sh") == (0, "")
+
+
+def test_a_stop_during_the_build_ends_the_build_and_puts_the_old_version_back(server: Server) -> None:
+    server.release("second")
+    unit = start_auto(server, BUILD_TAKES="4")
+    wait_for(lambda: server.called(" build"))
+    unit.terminate()
+    unit.wait(10)
+    wait_for(lambda: server.called("docker tag panxg-web:running panxg-web:latest"))
+    assert server.version == server.first
+    time.sleep(4)
+    assert "new images" not in server.calls.read_text()
+    code, out = server.run("auto-update.sh")
+    assert code != 0 and "giữa chừng" in out and not server.called(" build")
+
+
+def test_after_a_power_cut_during_the_build_the_old_version_is_put_back(server: Server) -> None:
+    server.release("second")
+    unit = start_auto(server, BUILD_TAKES="4")
+    wait_for(lambda: server.called(" build"))
+    os.killpg(unit.pid, signal.SIGKILL)
+    unit.wait(10)
+    assert server.version != server.first
+    code, out = server.run("auto-update.sh")
+    assert code != 0 and "giữa chừng" in out and server.version == server.first
+    assert server.called("docker tag panxg-api:running panxg-api:latest") and not server.called(" up ")
+
+
+def test_setup_installs_the_timer_of_the_updates_but_never_turns_it_on(server: Server) -> None:
+    assert server.run("setup.sh", typed="thi.test.local\n\n")[0] == 0
+    units = Path(server.env["SYSTEMD_DIR"])
+    service = (units / "panxg-auto-update.service").read_text()
+    assert f'ExecStart="{server.deploy.resolve()}/auto-update.sh"' in service
+    assert "KillMode=process" in service and "SuccessExitStatus=75" in service
+    assert "OnCalendar=" in (units / "panxg-auto-update.timer").read_text()
+    assert not re.search(r"systemctl.*auto-update", server.calls.read_text())
+
+
+def test_the_status_names_the_version_the_result_and_the_switch(server: Server) -> None:
+    code, out = server.run("auto-update.sh", "--status")
+    assert code == 0 and server.first[:7] in out and "đang BẬT" in out and "Chưa có lần nào" in out
+    new = server.release("second")
+    server.run("auto-update.sh")
+    out = server.run("auto-update.sh", "--status", LOCKED="1")[1]
+    assert f"Đã lên bản {new[:7]}" in out and "auto-update.sh" in out
+    assert server.run("auto-update.sh", "--now")[0] == 1 and server.version == new
+
+
+def test_a_refused_script_says_that_the_server_is_updating_itself(server: Server) -> None:
+    (server.deploy / ".lock").write_text("auto-update.sh 4242\n")
+    code, out = server.run("setup.sh", typed="thi.test.local\n\n", LOCKED="1")
+    assert code != 0 and "đang có lệnh khác" in out and "systemctl stop panxg-auto-update" in out
+    assert "kill" not in out
 
 
 # ---- create-admin.sh ----

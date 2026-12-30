@@ -1,7 +1,8 @@
 # shellcheck shell=bash
-# What setup.sh, update.sh and rollback.sh share. They stand in deploy/ and set -euo pipefail first.
+# What setup.sh, update.sh, auto-update.sh and rollback.sh share. They stand in deploy/ and set -euo pipefail first.
 compose() { docker compose -f compose.yml "$@"; }
 die() { echo "DỪNG: $*" >&2; exit 1; }
+later() { echo "DỪNG: $*" >&2; exit 75; } # nothing is wrong, only not now: auto-update.sh tries again
 
 # One of these scripts at a time, until its last child ends. A script that another one calls has the lock already.
 lock() { # lock [seconds to wait]
@@ -11,19 +12,22 @@ lock() { # lock [seconds to wait]
   exec 9>>.lock
   if ! flock "${how[@]}" 9; then
     read -r other group <.lock || true
-    [ "$other" != backup.sh ] || die "đang có lệnh khác chạy: deploy/backup.sh, sao lưu. Chờ vài phút rồi chạy lại lệnh này.
+    [ "$other" != backup.sh ] || later "đang có lệnh khác chạy: deploy/backup.sh, sao lưu. Chờ vài phút rồi chạy lại lệnh này.
 Xem nó tới đâu: journalctl -u panxg-backup -n 20
 Cần làm ngay thì dừng nó: systemctl stop panxg-backup (chạy bằng tay thì bấm Ctrl+C ở cửa sổ đó)"
+    [ "$other" != auto-update.sh ] || later "đang có lệnh khác chạy: deploy/auto-update.sh, máy chủ đang tự cập nhật. Chờ vài phút rồi chạy lại lệnh này.
+Xem nó tới đâu: tail deploy/.auto/log
+Cần làm ngay thì dừng nó: systemctl stop panxg-auto-update (đã tới phần thay bản thì nó vẫn tự chạy tới cùng)"
     # Its whole process group, like Ctrl+C: a build left behind would replace the images that its script put back.
     # The swap has a group of its own. When only that is left there is nothing to stop. 0 and 1 are not a script.
     if [[ $group =~ ^[1-9][0-9]+$ ]] && kill -0 -- "-$group" 2>/dev/null; then
-      die "đang có lệnh khác chạy, hoặc đang chờ trả lời ở một cửa sổ khác: deploy/$other
+      later "đang có lệnh khác chạy, hoặc đang chờ trả lời ở một cửa sổ khác: deploy/$other
 Còn cửa sổ đó thì trả lời nó, hoặc bấm Ctrl+C ở đó. Không còn thì gõ đúng dòng này:
 kill -HUP -- -$group
 Phần thay bản đã bắt đầu thì vẫn tự chạy tới cùng: cat deploy/last-run.log
 Rồi chạy lại lệnh này."
     fi
-    die "đang có lệnh khác chạy: deploy/$other. Nó tự chạy tới cùng. Chờ vài phút rồi chạy lại lệnh này.
+    later "đang có lệnh khác chạy: deploy/$other. Nó tự chạy tới cùng. Chờ vài phút rồi chạy lại lệnh này.
 Xem nó tới đâu: cat deploy/last-run.log"
   fi
   echo "${0##*/} $(ps -o pgid= -p $$ | tr -d ' ')" >.lock
