@@ -3,17 +3,14 @@
 # --force: also while students have an attempt open.
 set -euo pipefail
 cd "$(dirname "$0")"
-compose() { docker compose -f compose.yml "$@"; }
-die() { echo "DỪNG: $*" >&2; exit 1; }
-# The old images stay on the server under another name, so going back needs no build and no Internet.
-rename() { local s; for s in migrate api web; do docker tag "panxg-$s:$1" "panxg-$s:$2" || return 1; done; }
+. ./lib.sh
 case ${1:-} in "" | --force) force=${1:-} ;; *) die "cách dùng: deploy/update.sh [--force]" ;; esac
+lock
 
 check_attempts() {
   [ -z "$force" ] || return 0
   local open
-  open=$(compose exec -T db psql -qtAU npa_owner -d npa \
-    -c "select count(*) from attempts where status = 'in_progress'" </dev/null) ||
+  open=$(open_attempts) ||
     die "Không đếm được Lượt làm đang mở. Trang đang hỏng sẵn thì chạy: deploy/update.sh --force"
   [ "$open" = 0 ] || die "đang có $open Lượt làm chưa nộp. Chưa cập nhật gì.
 Chờ nộp xong rồi chạy lại. Vẫn muốn cập nhật ngay: deploy/update.sh --force"
@@ -48,11 +45,19 @@ check_attempts # someone may have started during the build
 
 ./backup.sh "$old" || die "chưa sao lưu được nên chưa cập nhật gì. Bản đang chạy giữ nguyên."
 
-rename running previous
-echo "$old" >.previous
-trap - EXIT
-back="Quay lại bản cũ: deploy/rollback.sh"
-compose up -d --wait --wait-timeout 300 || die "bản mới không khỏe. $back"
-./smoke.sh || die "bản mới có mục KHÔNG ĐẠT ở trên. $back"
-docker image prune -f --filter label=com.docker.compose.project=panxg >/dev/null # images of older versions
-echo "XONG. Nếu thấy bản mới có lỗi: deploy/rollback.sh"
+swap() {
+  # Only a version that passed its checks is worth going back to. After a bad one, .previous stays as it is.
+  if [ "$(cat .good 2>/dev/null)" = "$old" ]; then
+    rm -f .previous
+    rename running previous
+    echo "$old" >.previous
+  fi
+  back="Quay lại bản chạy tốt gần nhất: deploy/rollback.sh"
+  [ -f .previous ] || back="Chưa có bản nào từng chạy tốt để quay lại. Xem mục \"Khi trang không mở được\" trong HUONG_DAN.md."
+  start || die "bản mới không khỏe. $back"
+  ./smoke.sh || die "bản mới có mục KHÔNG ĐẠT ở trên. $back"
+  passed
+  docker image prune -f --filter label=com.docker.compose.project=panxg >/dev/null # images of older versions
+  echo "XONG. Nếu thấy bản mới có lỗi: deploy/rollback.sh"
+}
+away swap

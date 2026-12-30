@@ -13,13 +13,16 @@ tables="users classes class_members tests test_assets questions assignments atte
   attempt_comments keys.answer_key_versions keys.grading_runs schema_migrations"
 
 outside_git "$dir"
-commit=${1:-$(git rev-parse HEAD)}
 mkdir -p "$dir/files"
 chmod 700 "$dir"
-if type flock >/dev/null 2>&1; then # not on a Mac, where only tests run this
-  exec 9>"$dir/.lock"
-  flock -w 1800 9 || die "một lần sao lưu khác chạy quá 30 phút chưa xong."
+# The lock of setup.sh, update.sh and rollback.sh, but this waits for it: a night without a backup is worse
+# than a late one. update.sh has it already. A Mac has no flock, and only tests run this there.
+if [ -z "${PANXG_LOCKED:-}" ] && type flock >/dev/null 2>&1; then
+  exec 9>.lock
+  flock -w 1800 9 || die "một lệnh khác chạy quá 30 phút chưa xong. Xem: cat deploy/last-run.log"
+  export PANXG_LOCKED=1
 fi
+commit=${1:-$(git rev-parse HEAD)} # only now: an update may just have ended
 find "$dir" -maxdepth 1 -name '*Z.partial' -exec rm -rf {} + # left by a power cut
 find "$dir/files" -type f ! -name '*.*' -delete                      # the same: a file mc had not finished
 

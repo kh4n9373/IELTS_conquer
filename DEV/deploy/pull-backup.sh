@@ -53,7 +53,7 @@ if [ "$mode" = --install ]; then
   home=$HOME/Library/PANXG job=vn.panxg.pull-backup
   plist=$HOME/Library/LaunchAgents/$job.plist
   mkdir -p "$home" "$HOME/Library/LaunchAgents"
-  cp pull-backup.sh backup-lib.sh "$home/"
+  cp pull-backup.sh backup-lib.sh lib.sh "$home/"
   cat >"$plist" <<XML
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

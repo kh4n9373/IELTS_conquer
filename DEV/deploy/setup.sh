@@ -9,8 +9,7 @@ if [ $# != 0 ]; then
     { echo "Cách dùng: deploy/setup.sh [--restore <thư mục của một bản sao lưu>]" >&2; exit 2; }
 fi
 cd "$(dirname "$0")"
-compose() { docker compose -f compose.yml "$@"; }
-die() { echo "DỪNG: $*" >&2; exit 1; }
+. ./lib.sh
 apt() { DEBIAN_FRONTEND=noninteractive apt-get -qq -o DPkg::Lock::Timeout=600 "$@" >/dev/null; }
 
 setting() { [ ! -f .env ] || sed -n "s/^$1=//p" .env; }
@@ -21,6 +20,7 @@ save() (
 )
 
 [ "$(id -u)" = 0 ] || die "cần quyền root. Gõ: sudo -i, vào lại thư mục này rồi chạy lại."
+lock
 
 old_domain=$(setting SITE_ADDRESS)
 read -rp "Tên miền, ví dụ thi.example.com${old_domain:+ (Enter để giữ $old_domain)}: " domain
@@ -40,7 +40,8 @@ if ! type dig ss ufw curl openssl rsync unattended-upgrade >/dev/null 2>&1; then
 fi
 
 ip=$(curl -4fsS --max-time 20 https://1.1.1.1/cdn-cgi/trace | sed -n 's/^ip=//p') || die "máy chủ không ra được Internet."
-lookup() { dig +short +time=5 "$1" "$domain" @1.1.1.1; } # asks outside: /etc/hosts of a server may name itself
+# Asks outside: /etc/hosts of a server may name itself. A line with ; is a warning, not an answer.
+lookup() { dig +short +time=5 "$1" "$domain" @1.1.1.1 | { grep -v '^;' || true; }; }
 a=$(lookup A) && aaaa=$(lookup AAAA) || die "không hỏi được DNS. Chạy lại sau một phút."
 a=$(grep -E '^[0-9.]+$' <<<"$a" || true)
 [ "$a" = "$ip" ] || die "$domain phải trỏ về $ip, hiện là: ${a:-chưa có bản ghi A}.
@@ -80,7 +81,10 @@ for name in POSTGRES_PASSWORD APP_DB_PASSWORD S3_ACCESS_KEY S3_SECRET_KEY; do
 done
 
 # Docker opens its own ports past ufw. The database is closed because compose.yml binds it to 127.0.0.1.
-ssh_ports=$(sshd -T 2>/dev/null | awk '$1 == "port" { print $2 }') || true
+ssh_ports=$(
+  sshd -T 2>/dev/null | awk '$1 == "port" { print $2 }'
+  ss -Hltnp | awk '/"sshd"/ && $4 !~ /^(127|\[::1)/ { sub(/.*:/, "", $4); print $4 }' # set in ssh.socket
+) || true
 if [ -n "$ssh_ports" ]; then
   for port in 22 80 443 $ssh_ports; do ufw allow "$port/tcp" >/dev/null; done
   ufw --force enable >/dev/null
@@ -117,12 +121,25 @@ UNIT
 systemctl daemon-reload
 systemctl enable -q --now panxg-backup.timer || die "chưa bật được sao lưu hằng đêm."
 
-if [ -n "$backup" ]; then ./restore.sh "$backup" || die "chưa khôi phục được, xem lý do ở trên."; fi
 echo "Đang dựng và chạy. Lần đầu mất vài phút..."
-compose up -d --build --wait --wait-timeout 300 || die "chưa chạy được. Xem mục \"Khi trang không mở được\" trong HUONG_DAN.md."
-echo "Đang chờ chứng chỉ HTTPS, tối đa 3 phút..."
-curl -fsS -o /dev/null --max-time 20 --retry 30 --retry-delay 5 --retry-max-time 180 --retry-all-errors \
-  "https://$domain/api/health" 2>/dev/null ||
-  die "chưa có chứng chỉ HTTPS. Mở cổng 80 và 443 ở trang của nhà cung cấp máy chủ, rồi chạy lại."
-./smoke.sh || die "trang đã chạy nhưng có mục KHÔNG ĐẠT ở trên."
-echo "XONG: https://$domain"
+compose build || die "không dựng được. Xem lỗi ở trên, rồi chạy lại."
+open=$(open_attempts 2>/dev/null) || open=0 # a first installation, or the site is down
+if [ "$open" != 0 ]; then
+  echo "Đang có $open Lượt làm chưa nộp, và trang có thể ngắt vài giây. Bài đã lưu không mất."
+  read -rp "Gõ \"tiep tuc\" để làm ngay, Enter để dừng: " answer || true
+  [ "$answer" = "tiep tuc" ] || die "chưa khởi động lại gì. Chạy lại khi không có ai thi."
+fi
+
+swap() {
+  [ -z "$backup" ] || ./restore.sh "$backup" || die "chưa khôi phục được, xem lý do ở trên.
+Lần chạy trước đã khôi phục xong rồi mới dừng ở bước khác thì chạy: deploy/setup.sh"
+  start || die "chưa chạy được. Xem mục \"Khi trang không mở được\" trong HUONG_DAN.md."
+  echo "Đang chờ chứng chỉ HTTPS, tối đa 3 phút..."
+  curl -fsS -o /dev/null --max-time 20 --retry 30 --retry-delay 5 --retry-max-time 180 --retry-all-errors \
+    "https://$domain/api/health" 2>/dev/null ||
+    die "chưa có chứng chỉ HTTPS. Mở cổng 80 và 443 ở trang của nhà cung cấp máy chủ, rồi chạy lại."
+  ./smoke.sh || die "trang đã chạy nhưng có mục KHÔNG ĐẠT ở trên."
+  passed
+  echo "XONG: https://$domain"
+}
+away swap

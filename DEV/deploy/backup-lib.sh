@@ -1,7 +1,7 @@
 # Shared by the scripts that back up and restore: `. ./backup-lib.sh`
 # shellcheck shell=bash
-compose() { docker compose --progress quiet -f compose.yml "$@"; }
-die() { echo "DỪNG: $*" >&2; exit 1; }
+. ./lib.sh
+export COMPOSE_PROGRESS=quiet
 sql() { compose exec -T db psql -qtAX -v ON_ERROR_STOP=1 -U npa_owner -d npa "$@"; }
 sha() { if type sha256sum >/dev/null 2>&1; then sha256sum "$@"; else shasum -a 256 "$@"; fi; }
 

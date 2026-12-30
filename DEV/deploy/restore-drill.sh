@@ -22,7 +22,7 @@ unset GOOGLE_CLIENT_ID GEMINI_API_KEY GROQ_API_KEY AI_EXPLANATIONS AI_CHAT AI_RE
 for name in POSTGRES_PASSWORD APP_DB_PASSWORD S3_ACCESS_KEY S3_SECRET_KEY; do export "$name=$(openssl rand -hex 24)"; done
 
 # The only command here that deletes. The name is written out: it can never be the running copy.
-clean() { docker compose --progress quiet -p panxg-drill -f compose.yml down -v --rmi local --remove-orphans; }
+clean() { docker compose -p panxg-drill -f compose.yml down -v --rmi local --remove-orphans; }
 left() { docker ps -aq --filter label=com.docker.compose.project=panxg-drill; docker volume ls -q --filter label=com.docker.compose.project=panxg-drill; }
 remove() { # more than once: Docker may still finish what a stopped command asked for
   for _ in 1 2 3; do

@@ -28,15 +28,33 @@ Chờ khoảng 10 phút.
 
 ## 3. Đăng nhập bằng khóa SSH
 
-Khóa SSH thay cho mật khẩu của máy chủ. **Ở máy Mac:**
+Khóa SSH thay cho mật khẩu của máy chủ. Gõ từng lệnh **ở máy Mac**.
+
+Nhà cung cấp cho tên khác `root` (ví dụ `ubuntu`) thì thay tên đó vào mọi chỗ có `root@IP`, và mỗi lần vào máy chủ, gõ `sudo -i` trước mọi lệnh khác.
+
+Vào máy chủ một lần bằng mật khẩu. Nó bắt đổi mật khẩu thì đổi. Rồi gõ `exit` để về Mac:
 
 ```bash
-ls ~/.ssh/id_ed25519.pub || ssh-keygen -t ed25519     # đã có khóa thì không tạo lại
-ssh-copy-id -i ~/.ssh/id_ed25519.pub root@IP          # hỏi mật khẩu root lần cuối
-ssh -o PasswordAuthentication=no root@IP              # phải vào được mà không hỏi mật khẩu của root
+ssh root@IP
 ```
 
-Khi tạo khóa, nên đặt một mật khẩu cho khóa. Nhà cung cấp cho tên khác `root` (ví dụ `ubuntu`) thì thay tên đó vào ba chỗ trên, và sau khi vào máy chủ, gõ `sudo -i` trước mọi lệnh khác.
+Tạo khóa. Đã có khóa thì lệnh không tạo lại. Nên đặt một mật khẩu cho khóa:
+
+```bash
+ls ~/.ssh/id_ed25519.pub || ssh-keygen -t ed25519
+```
+
+Chép khóa lên máy chủ, gõ mật khẩu của `root` lần cuối:
+
+```bash
+ssh-copy-id -i ~/.ssh/id_ed25519.pub root@IP
+```
+
+Vào lại. Lần này phải vào được mà không hỏi mật khẩu của `root`:
+
+```bash
+ssh -o PasswordAuthentication=no root@IP
+```
 
 Đã vào được bằng khóa thì tắt đăng nhập bằng mật khẩu, theo đúng thứ tự:
 
@@ -48,7 +66,7 @@ Khi tạo khóa, nên đặt một mật khẩu cho khóa. Nhà cung cấp cho t
    sshd -t && systemctl restart ssh
    ```
 
-3. Mở **cửa sổ Terminal thứ hai** trên Mac, gõ `ssh root@IP`. Vào được thì xong. **Không vào được** thì quay lại cửa sổ thứ nhất, gõ lệnh dưới, rồi làm lại mục này:
+3. Mở **cửa sổ Terminal thứ hai** trên Mac, gõ `ssh root@IP`. Vào được thì gõ `exit`, rồi thử `ssh -o PubkeyAuthentication=no root@IP`: phải báo `Permission denied` mà không hỏi mật khẩu. **Không vào được bằng khóa** thì quay lại cửa sổ thứ nhất, gõ lệnh dưới **ở máy chủ**, rồi làm lại mục này:
 
    ```bash
    rm /etc/ssh/sshd_config.d/00-panxg.conf && systemctl restart ssh
@@ -74,6 +92,8 @@ Lệnh hỏi:
 - Có cài Docker không: bấm Enter.
 
 Lệnh tự tạo mọi mật khẩu, bật tường lửa, tự cập nhật bảo mật và đồng bộ giờ. Lần đầu mất vài phút. Chạy xong, dòng cuối là `XONG: https://TEN-MIEN`. Gặp dòng `DỪNG:` thì làm theo dòng đó rồi chạy lại; chạy lại bao nhiêu lần cũng không đổi mật khẩu và không mất dữ liệu.
+
+Mất kết nối giữa chừng, ở lệnh này cũng như `update.sh` và `rollback.sh`: vào lại máy chủ, gõ `cat /opt/panxg/DEV/deploy/last-run.log`. Dòng đầu ghi lệnh nào, chạy lúc nào. Có `XONG` hoặc `DỪNG:` ở cuối là đã chạy hết; chưa có thì chờ vài phút rồi xem lại. Không có file, hoặc file là của lần trước, thì lệnh đã dừng trước khi thay bản: chạy lại lệnh.
 
 - **Không sửa bốn mật khẩu trong `deploy/.env`.** Sửa là trang không mở được dữ liệu cũ. Cũng không xóa file này.
 - **Để trống** `GEMINI_API_KEY`, `GROQ_API_KEY`, `AI_EXPLANATIONS`, `AI_CHAT`, `AI_REVIEW_CHAT`. Bản đầu không bật AI trên máy chủ.
@@ -108,7 +128,7 @@ Làm ở [Google Cloud Console](https://console.cloud.google.com/), bằng tài 
 3. Ở phần **Audience**, bấm **Publish app** để trạng thái là **In production**. Còn "Testing" thì chỉ người trong danh sách thử mới vào được.
 4. Vào **Clients**, tạo client loại **Web application**. Ở **Authorized JavaScript origins**, thêm đúng `https://TEN-MIEN`, không có dấu `/` ở cuối.
 5. Chép **Client ID** (kết thúc bằng `.apps.googleusercontent.com`). Không cần Client secret.
-6. **Ở máy chủ**, chạy lại `deploy/setup.sh`: Enter để giữ tên miền, rồi dán Client ID.
+6. **Ở máy chủ**, lúc không có ai thi (trang ngắt vài giây), chạy lại `deploy/setup.sh`: Enter để giữ tên miền, rồi dán Client ID.
 
 Google có thể cần vài phút tới vài giờ mới nhận. Thử bằng một tài khoản Google khác với tài khoản đã tạo project.
 
@@ -150,7 +170,7 @@ Mỗi tháng một lần, lúc không có ai thi, gõ `reboot` để nhận các
 deploy/rollback.sh
 ```
 
-- Chỉ quay lại được **một** bản, là bản chạy ngay trước lần cập nhật gần nhất. Dữ liệu giữ nguyên.
+- Chỉ quay lại được **một** bản, là bản chạy tốt gần nhất trước bản đang dùng. Dữ liệu giữ nguyên.
 - Lệnh báo bản mới đã thay đổi database: nếu không chắc thì bấm Enter để dừng, và hỏi người làm code trước.
 - Quay lại rồi thì đừng chạy `update.sh` cho tới khi lỗi được sửa.
 
@@ -182,7 +202,7 @@ Làm lần lượt, tới khi trang chạy lại:
 4. `setup.sh` báo `DỪNG:` thì làm theo. Nó dừng ở phần nào chưa chạy được thì xem log của phần đó (mục 10): `check-settings` là sai cài đặt, `migrate` là lỗi database, `web` là lỗi chứng chỉ hoặc tên miền.
 5. Trang hỏng ngay sau khi cập nhật thì chạy `deploy/rollback.sh`.
 
-Ổ đĩa đầy: `docker builder prune -af` xóa phần dựng tạm, không đụng dữ liệu.
+Ổ đĩa đầy: `docker builder prune -af` xóa phần dựng tạm, không đụng dữ liệu. Lần chạy `setup.sh` sau đó làm trang ngắt vài giây.
 
 **Không bao giờ gõ** `docker compose … down -v`, `docker volume rm` hay `docker volume prune`: các lệnh đó xóa toàn bộ bài làm và file đề. Bản sao lưu gần nhất có thể cũ tới một ngày, nên bài làm sau đó sẽ mất hẳn.
 
@@ -256,5 +276,5 @@ Bài làm sau lần sao lưu cuối không lấy lại được. Mọi thứ tr�
    deploy/setup.sh --restore /var/backups/panxg/NGAY-GIO
    ```
 
-   Lệnh hỏi như mục 4; dán lại Google Client ID. Mọi tài khoản và mật khẩu của học viên như cũ. **Không** chạy `deploy/setup.sh` trơn trước lệnh này: máy đã có dữ liệu thì lệnh khôi phục từ chối.
+   Lệnh hỏi như mục 4; dán lại Google Client ID. Mọi tài khoản và mật khẩu của học viên như cũ. **Không** chạy `deploy/setup.sh` trơn trước lệnh này: máy đã có dữ liệu thì lệnh khôi phục từ chối. Khôi phục xong mà lệnh dừng ở bước sau (ví dụ chứng chỉ) thì sửa theo dòng `DỪNG:` rồi chạy `deploy/setup.sh`, không kèm `--restore`.
 4. Vào trang, xem một bài đã chấm. Rồi ở Mac chạy lại `deploy/pull-backup.sh --install root@IP-MOI`.
