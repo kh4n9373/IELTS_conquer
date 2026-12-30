@@ -1,6 +1,7 @@
 """Migrations and the per-transaction identity: the branches no feature test reaches."""
 
 import shutil
+import traceback
 import uuid
 from pathlib import Path
 from typing import Any
@@ -30,6 +31,44 @@ def test_migrating_twice_applies_each_file_once(db: TestDb) -> None:
     assert [r["name"] for r in before][0] == "0001_foundation.sql"
     database.migrate(db.url)
     assert applied() == before
+
+
+ROW = "insert into marked values ('zorb-secret');"
+DO = "do $$ begin raise exception using errcode = '23514', message = (select word from marked); end $$;"
+
+
+@pytest.mark.parametrize(
+    ("statement", "said"),
+    [
+        (
+            "alter table marked add n int not null;",
+            '23502, NotNullViolation, column "n" of relation "marked" contains null values',
+        ),
+        (
+            "alter table marked add unique (word); insert into marked select word from marked;",
+            '23505, UniqueViolation, duplicate key value violates unique constraint "marked_word_key"',
+        ),
+        ("select no_such_column;", '42703, UndefinedColumn, line 3, column "no_such_column" does not exist'),
+        # Their first line holds the value itself.
+        ("select word::int from marked;", "22P02, InvalidTextRepresentation"),
+        ("select word::regclass from marked;", "42P01, UndefinedTable"),
+        (DO, "23514, CheckViolation"),
+        ("do $$ begin raise exception 'zorb-secret'; end $$;", "P0001, RaiseException"),
+    ],
+)
+def test_a_failed_migration_says_why_without_the_row(
+    db: TestDb, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, statement: str, said: str
+) -> None:
+    files = tmp_path / "migrations"
+    shutil.copytree(database.MIGRATIONS_DIR, files)
+    (files / "9998_marked.sql").write_text(f"create table marked (word text);\n{ROW}\n{statement}")
+    monkeypatch.setattr(database, "MIGRATIONS_DIR", files)
+    with pytest.raises(RuntimeError) as failed:
+        database.migrate(db.url)
+    assert str(failed.value) == f"Migration 9998_marked.sql failed: {said}"
+    assert "zorb" not in "".join(traceback.format_exception(failed.value))
+    with db.owner_pool.connection() as conn:
+        assert conn.execute("select to_regclass('marked') as t").fetchone() == {"t": None}
 
 
 def test_failed_migration_names_its_file_and_leaves_nothing(
