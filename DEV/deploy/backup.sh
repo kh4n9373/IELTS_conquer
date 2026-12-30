@@ -21,6 +21,7 @@ if type flock >/dev/null 2>&1; then # not on a Mac, where only tests run this
   flock -w 1800 9 || die "một lần sao lưu khác chạy quá 30 phút chưa xong."
 fi
 find "$dir" -maxdepth 1 -name '*Z.partial' -exec rm -rf {} + # left by a power cut
+find "$dir/files" -type f ! -name '*.*' -delete                      # the same: a file mc had not finished
 
 new=$dir/$(date -u +%Y%m%dT%H%M%SZ).partial
 done=

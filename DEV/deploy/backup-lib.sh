@@ -26,8 +26,8 @@ count_rows() { # count_rows <table>...
   for table; do parts="$parts${parts:+, }'$table', (select count(*) from $table)"; done
   echo "select json_build_object($parts);"
 }
-# The value of one line of a manifest.
-manifest() { sed -n "s/^ *\"$2\": \(.*[^,]\),\{0,1\}\$/\1/p" "$1/manifest.json"; }
+# The value of one line of a manifest, without the quotes of a text.
+manifest() { sed -nE "s/^ *\"$2\": \"?(.*[^\",])\"?,?\$/\1/p" "$1/manifest.json"; }
 
 # Whether a copy is whole: every part and every exam file it names is there, with the right content.
 check_copy() (

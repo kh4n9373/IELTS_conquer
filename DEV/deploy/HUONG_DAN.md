@@ -80,6 +80,8 @@ Lệnh tự tạo mọi mật khẩu, bật tường lửa, tự cập nhật b�
 
 Từ mục này trở đi, mỗi lần vào lại máy chủ, gõ `cd /opt/panxg/DEV` trước.
 
+Từ lúc này máy chủ tự sao lưu mỗi đêm. Làm ngay **mục 12** để có bản sao lưu ngoài máy chủ và thử khôi phục: **chưa có dòng `ĐẠT` của lần diễn tập thì chưa mở cho học viên.**
+
 Kiểm thêm một lần từ ngoài. Trên một máy Mac có sẵn code, **trong thư mục `DEV`:** `deploy/smoke.sh https://TEN-MIEN`. Mọi dòng phải là `ĐẠT`; dòng cuối `BỎ QUA` là bình thường.
 
 ## 5. Tạo tài khoản admin
@@ -132,8 +134,11 @@ deploy/update.sh
 ```
 
 - Lệnh lấy bản mới nhất đã đạt kiểm tra tự động trên GitHub, dựng xong rồi mới thay. Trong lúc dựng, trang vẫn chạy; lúc thay, trang ngắt trong chốc lát.
+- Trước khi thay, lệnh sao lưu một bản. Sao lưu lỗi thì lệnh dừng và không cập nhật.
 - Đang có học viên làm bài thì lệnh dừng và nêu số Lượt làm. Chờ họ nộp. Chỉ khi thật gấp mới dùng `deploy/update.sh --force`.
 - Dòng cuối là `XONG` thì mở trang xem lại. `DỪNG:` thì dòng đó nói trang đang chạy bản nào và làm gì tiếp.
+
+Lệnh báo `ổ đĩa sắp đầy` thì xem cuối mục 11.
 
 Mỗi tháng một lần, lúc không có ai thi, gõ `reboot` để nhận các bản vá của Ubuntu. Trang tự lên lại sau một hai phút.
 
@@ -179,4 +184,75 @@ Làm lần lượt, tới khi trang chạy lại:
 
 Ổ đĩa đầy: `docker builder prune -af` xóa phần dựng tạm, không đụng dữ liệu.
 
-**Không bao giờ gõ** `docker compose … down -v`, `docker volume rm` hay `docker volume prune`: các lệnh đó xóa toàn bộ bài làm và file đề. Ở bản này chưa có sao lưu tự động (#275).
+**Không bao giờ gõ** `docker compose … down -v`, `docker volume rm` hay `docker volume prune`: các lệnh đó xóa toàn bộ bài làm và file đề. Bản sao lưu gần nhất có thể cũ tới một ngày, nên bài làm sau đó sẽ mất hẳn.
+
+## 12. Sao lưu và khôi phục
+
+Mỗi đêm lúc **2 giờ 30** (giờ Việt Nam), máy chủ chép database, quyền truy cập và mọi file đề, file đáp án vào `/var/backups/panxg`. Học viên vẫn làm bài bình thường lúc đó. Máy chủ tắt đúng giờ đó thì chép bù khi bật lại. Máy chủ giữ 14 bản mới nhất (tính cả bản mà `update.sh` tạo).
+
+> **Bản sao lưu có tên, email, bài làm của học viên và đáp án.** Không gửi cho ai, không để vào Google Drive, iCloud hay thư mục code. Mật khẩu của máy chủ (`deploy/.env`) không nằm trong đó.
+
+### Sao lưu có đang chạy không?
+
+**Ở máy chủ:**
+
+```bash
+systemctl list-timers panxg-backup.timer          # cột NEXT là lần chạy tới
+ls /var/backups/panxg                             # tên là ngày giờ UTC, chậm hơn Việt Nam 7 tiếng
+journalctl -u panxg-backup -n 20 -o cat           # có dòng XONG là tốt; DỪNG thì dòng đó nói lý do
+deploy/backup.sh                                  # sao lưu ngay một bản
+```
+
+Bản lỗi không được tính và không xóa bản tốt nào. Máy chủ tự thử lại mỗi 5 phút, tối đa 6 lần. Máy chủ không báo được cho bạn khi lỗi: **máy Mac là nơi báo**, nên cần làm bước dưới.
+
+### Kéo về máy Mac
+
+Máy chủ hỏng thì bản sao lưu nằm trên đó cũng mất, nên cần một bản ở Mac. **Ở máy Mac, trong thư mục `DEV` của code** (đăng nhập bằng khóa SSH như mục 3):
+
+```bash
+deploy/pull-backup.sh --install root@IP
+```
+
+Lệnh kéo ngay một bản về `~/PANXG-backup`, kiểm từng file, rồi cài lịch tự chạy mỗi ngày lúc 9 giờ sáng và mỗi lần bạn đăng nhập vào Mac. Kéo thêm lúc khác: `deploy/pull-backup.sh root@IP`.
+
+- Dòng cuối phải là `XONG`. Lần chạy hằng ngày bị lỗi, hoặc bản trên máy chủ cũ hơn 26 giờ, thì Mac hiện một cửa sổ báo. Đọc lý do trong `~/Library/PANXG/pull-backup.log`.
+- Khóa SSH có mật khẩu thì gõ một lần `ssh-add --apple-use-keychain ~/.ssh/id_ed25519`, và thêm vào file `~/.ssh/config` ba dòng `Host *`, `  AddKeysToAgent yes`, `  UseKeychain yes`. Không làm thì lịch hằng ngày không vào được máy chủ.
+- **Bật FileVault** (System Settings > Privacy & Security). Mất máy Mac mà chưa bật là lộ dữ liệu học viên.
+- Mac không tự xóa bản cũ. Muốn xóa thì xóa thư mục có tên ngày giờ; giữ nguyên thư mục `files`.
+- Muốn dừng lịch: `launchctl bootout gui/$(id -u)/vn.panxg.pull-backup` rồi xóa `~/Library/LaunchAgents/vn.panxg.pull-backup.plist`.
+
+### Diễn tập khôi phục
+
+Lệnh này dựng một bản thứ hai từ bản sao lưu, kiểm rồi xóa bản đó. Trang thật không bị đụng tới. Chạy trước ngày mở cho học viên, rồi mỗi tháng một lần. **Ở máy Mac, trong thư mục `DEV`, khi Docker Desktop đang mở** (lấy code mới trước bằng `git pull`):
+
+```bash
+deploy/restore-drill.sh
+```
+
+Lần đầu mất vài phút. Chỉ có **một** kết quả tốt: dòng cuối bắt đầu bằng `ĐẠT:`, kèm ngày giờ của bản sao lưu; hãy xem ngày đó có mới không. `KHÔNG ĐẠT:` nghĩa là bản đó không dùng được. Đọc lý do ở phía trên, chạy `deploy/backup.sh` ở máy chủ, kéo về và thử lại. Vẫn không đạt thì hỏi người làm code, và chưa mở cho học viên.
+
+Muốn tự xem dữ liệu: thêm `--keep`, mở `https://localhost:18443`, đăng nhập bằng email và mật khẩu như trên trang thật (không dùng được Google) và mở một bài đã chấm. Xem xong **phải** gõ `deploy/restore-drill.sh --clean`.
+
+### Khi mất máy chủ
+
+Bài làm sau lần sao lưu cuối không lấy lại được. Mọi thứ trước đó thì làm như sau:
+
+1. Thuê máy chủ mới, trỏ tên miền về IP mới, đăng nhập bằng khóa SSH: mục 1, 2, 3.
+2. **Ở máy Mac**, tạm dừng lịch kéo (lệnh ở trên), rồi chép bản sao lưu lên máy chủ mới:
+
+   ```bash
+   ssh root@IP-MOI 'apt update && apt install -y git rsync && install -d -m 700 /var/backups/panxg'
+   rsync -a ~/PANXG-backup/ root@IP-MOI:/var/backups/panxg/
+   ls ~/PANXG-backup          # chọn thư mục có tên lớn nhất, là bản mới nhất
+   ```
+
+3. **Ở máy chủ mới**, thay `NGAY-GIO` bằng tên thư mục đó:
+
+   ```bash
+   git clone https://github.com/kh4n9373/IELTS_conquer.git /opt/panxg
+   cd /opt/panxg/DEV
+   deploy/setup.sh --restore /var/backups/panxg/NGAY-GIO
+   ```
+
+   Lệnh hỏi như mục 4; dán lại Google Client ID. Mọi tài khoản và mật khẩu của học viên như cũ. **Không** chạy `deploy/setup.sh` trơn trước lệnh này: máy đã có dữ liệu thì lệnh khôi phục từ chối.
+4. Vào trang, xem một bài đã chấm. Rồi ở Mac chạy lại `deploy/pull-backup.sh --install root@IP-MOI`.
