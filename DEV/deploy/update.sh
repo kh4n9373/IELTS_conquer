@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# Puts the newest main on this server. Builds first, then replaces the running copy: ./update.sh [--force]
+# --force: also while students have an attempt open.
+set -euo pipefail
+cd "$(dirname "$0")"
+. ./lib.sh
+case ${1:-} in "" | --force) force=${1:-} ;; *) die "cách dùng: deploy/update.sh [--force]" ;; esac
+lock
+
+check_attempts() {
+  [ -z "$force" ] || return 0
+  local open
+  open=$(open_attempts) ||
+    die "Không đếm được Lượt làm đang mở. Trang đang hỏng sẵn thì chạy: deploy/update.sh --force"
+  [ "$open" = 0 ] || die "đang có $open Lượt làm chưa nộp. Chưa cập nhật gì.
+Chờ nộp xong rồi chạy lại. Trang đang hỏng, hoặc vẫn muốn cập nhật ngay: deploy/update.sh --force"
+}
+
+[ -z "$(git status --porcelain --untracked-files=no)" ] || die "có file code bị sửa trên máy chủ (xem: git status). Chưa cập nhật gì."
+old=$(git rev-parse HEAD)
+git fetch -q origin main
+new=$(git rev-parse origin/main)
+if [ "$new" = "$old" ]; then
+  echo "Đang là bản mới nhất. Trang không chạy thì chạy: deploy/setup.sh"
+  exit
+fi
+
+runs=$(curl -fsS --max-time 20 "https://api.github.com/repos/kh4n9373/IELTS_conquer/actions/workflows/ci.yml/runs?head_sha=$new&event=push&per_page=1") ||
+  die "không hỏi được GitHub bản mới có đạt kiểm tra không. Chưa cập nhật gì, chạy lại sau."
+result=$(grep -Eo '"conclusion": *("[a-z_]+"|null)' <<<"$runs" | sed 's/.*: *//; s/"//g; q') || true
+case $result in
+  success) ;;
+  "" | null) die "GitHub chưa kiểm tra xong bản mới. Chưa cập nhật gì, chạy lại sau 10 phút." ;;
+  *) die "bản mới không đạt kiểm tra trên GitHub ($result). Chưa cập nhật gì, chờ bản sửa." ;;
+esac
+check_attempts
+
+rename latest running || die "chưa có bản nào trên máy chủ này. Chạy trước: deploy/setup.sh"
+# Until the swap, any way out (an error, Ctrl+C, a lost connection) puts back the old code and the old images.
+trap 'git checkout -q --detach "$old"; rename running latest' EXIT
+git checkout -q --detach "$new"
+echo "Đang dựng bản mới. Trang vẫn chạy bản cũ..."
+compose build || die "bản mới không dựng được. Bản đang chạy giữ nguyên."
+check_attempts # someone may have started during the build
+
+# #275: the backup goes here, and one that fails stops the update.
+
+swap() {
+  # Only a version that passed its checks is worth going back to. After a bad one, .previous stays as it is.
+  if [ "$(cat .good 2>/dev/null)" = "$old" ]; then
+    rm -f .previous
+    rename running previous
+    echo "$old" >.previous
+  fi
+  back="Quay lại bản chạy tốt gần nhất: deploy/rollback.sh"
+  [ -f .previous ] || back="Chưa có bản nào từng chạy tốt để quay lại. Xem mục \"Khi trang không mở được\" trong HUONG_DAN.md."
+  start || die "bản mới không khỏe. $back"
+  ./smoke.sh || die "bản mới có mục KHÔNG ĐẠT ở trên. $back"
+  passed
+  docker image prune -f --filter label=com.docker.compose.project=panxg >/dev/null # images of older versions
+  echo "XONG. Nếu thấy bản mới có lỗi: deploy/rollback.sh"
+}
+away swap
