@@ -443,7 +443,7 @@ def test_the_result_shows_the_error_when_its_first_load_fails(c: Class) -> None:
 @pytest.mark.e2e
 def test_the_chatbot_keeps_its_box_when_a_reload_fails_but_not_when_the_first_load_does(c: Class) -> None:
     page, url = c.student, "**/api/consents"
-    page.goto(f"{WEB_URL}/chatbot/writing-task-2")
+    page.goto(f"{WEB_URL}/chatbot")
     draft = page.get_by_role("textbox")
     draft.fill("đang gõ dở")
     page.route(url, lambda r: r.fulfill(status=500, json={"error": "internal_error"}))

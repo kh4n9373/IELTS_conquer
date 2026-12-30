@@ -242,7 +242,7 @@ function MyAssignments() {
   );
 }
 
-/** The student's assignments with start / continue / result actions; also the Exam page's "Được giao" tab. */
+/** The student's assignments with start / continue / result actions; also on the Exam page. */
 export function MyAssignmentList({ at = 3 }: { at?: number }) {
   const { t } = useI18n();
   const dateTime = useDateTime();

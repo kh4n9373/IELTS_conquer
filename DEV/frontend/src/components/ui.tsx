@@ -26,7 +26,6 @@ const ICONS = {
   chat: <path d="M4 5h16v11H10l-4 4v-4H4V5Z" />,
   pen: <path d="M4 20h5L20 9l-5-5L4 15v5Zm9-14 5 5" />,
   exam: <><path d="M6 3h9l4 4v14H6V3Z" /><path d="m9.5 13 2 2 3.5-4" /></>,
-  chart: <path d="M4 20V4m0 16h16M8 16v-4m5 4V8m5 8v-6" />,
 } as const;
 
 export type IconName = keyof typeof ICONS;

@@ -5,59 +5,23 @@ import { useI18n } from '../lib/i18n';
 import { useFreshItems } from '../lib/motion';
 import type { Copy } from '../locales/vi';
 import { useChatConfig, useMe } from '../app/session';
-import { MOCK_LATEST_ASSIGNMENT, MOCK_TODAY } from '../mocks/student-home';
 import { Empty, ErrorAlert, Icon, Loading, order, PageHead, type IconName } from '../components/ui';
 
-/** The four student areas. Each route shows SoonPage until its real page replaces it in main.tsx. */
-export const AREAS: [keyof Copy['student']['areas'], string, IconName][] = [
+const AREAS: [keyof Copy['student']['areas'], string, IconName][] = [
   ['chatbot', '/chatbot', 'chat'],
-  ['practice', '/practice', 'pen'],
   ['exam', '/exams', 'exam'],
-  ['analysis', '/analysis', 'chart'],
 ];
-
-function SampleTag() {
-  const { t } = useI18n();
-  return <span className="tag">{t.student.sample}</span>;
-}
 
 export function StudentHomePage() {
   const me = useMe();
-  const { t, lang } = useI18n();
+  const { t } = useI18n();
   const chatOpen = !!useChatConfig().data?.chatEnabled;
   const classes = useQuery({ queryKey: ['classes'], queryFn: () => api.get<ClassSummary[]>('/api/classes') });
   const listRef = useFreshItems<HTMLUListElement>(classes.data?.map((c) => c.id).join() ?? '');
-  const due = new Date(MOCK_LATEST_ASSIGNMENT.due).toLocaleDateString(lang === 'vi' ? 'vi-VN' : 'en-GB');
   return (
     <>
       <PageHead eyebrow={me.data ? t.student.hello(me.data.displayName) : undefined} title={t.student.title} lede={t.student.lede} />
-      <section className="in" style={order(3)} aria-labelledby="today-title">
-        <div className="section-head">
-          <h2 id="today-title">{t.student.today}</h2>
-          <SampleTag />
-        </div>
-        <ul className="soon-list">
-          {MOCK_TODAY.map((task) => (
-            <li key={task.title}>
-              <span className="muted">{t.student.taskKind[task.kind]}</span>
-              <strong>{task.title}</strong>
-              <span className="muted">{t.student.minutes(task.minutes)}</span>
-            </li>
-          ))}
-          <li>
-            <span className="muted">{t.student.latest}</span>
-            <strong>{MOCK_LATEST_ASSIGNMENT.title}</strong>
-            <span className="muted">{MOCK_LATEST_ASSIGNMENT.className} · {t.student.due(due)}</span>
-            <Link to="/assignments" viewTransition>{t.nav.myWork}</Link>
-          </li>
-          <li>
-            <span className="muted">{t.student.streak}</span>
-            <strong>—</strong>
-            <span className="tag">{t.common.soon}</span>
-          </li>
-        </ul>
-      </section>
-      <section className="soon in" style={order(4)} aria-labelledby="areas-title">
+      <section className="soon in" style={order(3)} aria-labelledby="areas-title">
         <div className="section-head"><h2 id="areas-title">{t.student.areasTitle}</h2></div>
         <ul className="soon-list">
           {AREAS.filter(([key]) => key !== 'chatbot' || chatOpen).map(([key, to, icon]) => (
@@ -69,7 +33,7 @@ export function StudentHomePage() {
           ))}
         </ul>
       </section>
-      <section className="covers-wrap in" style={order(5)}>
+      <section className="covers-wrap in" style={order(4)}>
         <div className="section-head"><h2>{t.student.yourClasses}</h2></div>
         <ErrorAlert error={classes.error} />
         {classes.isPending && <Loading />}
@@ -85,16 +49,6 @@ export function StudentHomePage() {
         </ul>
       </section>
     </>
-  );
-}
-
-/** Placeholder for an area without a screen yet: shows where it is and what it is for, no fake flow. */
-export function SoonPage({ area }: { area: keyof Copy['student']['areas'] }) {
-  const { t } = useI18n();
-  return (
-    <PageHead eyebrow={t.common.soon} title={t.student.areas[area].title} lede={t.student.areas[area].body}>
-      <Link className="button-link secondary" to="/home" viewTransition>{t.nav.home}</Link>
-    </PageHead>
   );
 }
 
