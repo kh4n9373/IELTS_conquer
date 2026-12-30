@@ -36,7 +36,7 @@ const WIDE: Layout = {
   leadIn: 'M -1490 1142 L -89 842', leadOut: 'M 1539 118 L 3240 -362',
   fracs: [0.125, 0.292, 0.452, 0.668, 0.875],
   points: [[221, 754], [298, 460], [638, 396], [1128, 515], [1227, 201]],
-  cards: [[436, 730, 340], [486, 548, 250], [640, 84, 280], [884, 664, 300], [1204, 306, 204]],
+  cards: [[436, 718, 340], [486, 500, 250], [640, 84, 280], [884, 664, 300], [1204, 306, 204]],
   connector: 'M 250 762 L 424 790',
 };
 
@@ -49,11 +49,14 @@ const NARROW: Layout = {
   cards: [[112, 214, 258], [24, 520, 226], [126, 822, 244], [24, 1060, 226], [124, 1364, 248]],
 };
 
+/** The day students get the app: the exam room and the review open together. */
+const LAUNCH = '2026-12-31';
+
 /** Release dates, and the page a finished stop opens. A stop is finished once it has an href. */
 const STOPS: readonly { date: string; href?: string }[] = [
   { date: '2026-11-22', href: '/classes' },
-  { date: '2026-12-18' },
-  { date: '2027-01-22' },
+  { date: LAUNCH, href: '/assignments' },
+  { date: LAUNCH, href: '/assignments' },
   { date: '2027-02-26' },
   { date: '2027-04-16' },
 ];
@@ -87,7 +90,7 @@ function Road({ layout, onOpen }: { layout: Layout; onOpen: (href: string) => vo
           {GLOW.map((extra) => (
             <g key={extra} strokeWidth={road + lift + extra * (layout.kind === 'wide' ? 1 : 0.55)} stroke="#e30b1c" strokeOpacity={0.045}>
               <path d={layout.leadIn} />
-              <path d={d} pathLength={100} strokeLinecap="round" strokeDasharray={`${doneTo} 100`} />
+              <path className="rm-glow-done" d={d} pathLength={100} strokeLinecap="round" style={{ '--done': doneTo } as CSSProperties} />
             </g>
           ))}
         </g>

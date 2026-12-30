@@ -16,11 +16,9 @@ import { SetupPage } from './pages/setup/setup';
 import { ExamRoomPage } from './pages/exam/room';
 import { ResultPage } from './pages/exam/result';
 import { ReviewPage } from './pages/exam/review';
-import { AnalysisPage } from './pages/analysis';
 import { ExamsPage } from './pages/exams';
-import { PracticeDoPage, PracticeSkillsPage, PracticeTypesPage } from './pages/practice';
 import { SettingsPage, StudentHomePage } from './pages/student';
-import { ChatbotProjectPage, ChatbotProjectsPage } from './pages/chatbot';
+import { ChatbotPage } from './pages/chatbot';
 import { DetailsPage, EditorLayout, NewTestPage } from './pages/tests/editor';
 import { KeyPage } from './pages/tests/key';
 import { TestListPage } from './pages/tests/list';
@@ -95,18 +93,12 @@ const router = createBrowserRouter(
         </Route>
         <Route element={<RoleGate roles={['student']} />}>
           <Route path="/home" element={<StudentHomePage />} />
-          {/* Each area swaps its SoonPage for the real page when it ships. /exams, not /exam: /exam/* is the full-screen room. */}
+          {/* /exams, not /exam: /exam/* is the full-screen room. */}
           <Route path="/chatbot" element={<ChatGate />}>
-            <Route index element={<ChatbotProjectsPage />} />
-            <Route path=":projectId" element={<ChatbotProjectPage />} />
-          </Route>
-          <Route path="/practice">
-            <Route index element={<PracticeSkillsPage />} />
-            <Route path=":skill" element={<PracticeTypesPage />} />
-            <Route path=":skill/:type" element={<PracticeDoPage />} />
+            <Route index element={<ChatbotPage />} />
+            <Route path="*" element={<Navigate to="/chatbot" replace />} />
           </Route>
           <Route path="/exams" element={<ExamsPage />} />
-          <Route path="/analysis" element={<AnalysisPage />} />
           <Route path="/exam/:attemptId" element={<ExamRoomPage />} />
           <Route path="/results/:attemptId" element={<ResultPage />} />
           <Route path="/results/:attemptId/review" element={<ReviewPage />} />

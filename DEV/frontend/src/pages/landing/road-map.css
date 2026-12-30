@@ -5,6 +5,8 @@
 .rm-road.is-wide { display: none; }
 .rm-trail { stroke-dasharray: 100 100; stroke-dashoffset: calc(100 - var(--p) * 100); }
 .rm-glow { opacity: var(--s1); }
+/* The glow follows the walker and stops at the last finished stop. */
+.rm-glow-done { stroke-dasharray: calc(min(var(--p) * 100, var(--done)) * 1px) 100px; }
 .rm-connector { fill: none; stroke: #0c0c0d; stroke-width: 2.5; stroke-dasharray: 3 6; stroke-linecap: round; opacity: var(--s1); }
 
 .rm-pin { transform-box: fill-box; transform-origin: center; transform: scale(calc(0.84 + 0.16 * var(--s))); }

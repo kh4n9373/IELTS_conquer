@@ -14,7 +14,7 @@ Mốc lấy từ `BA/MVP_PLAN.md` mục 3. Cập nhật mỗi lần đóng Sprin
 
 "Trước quy trình": làm trước Sprint 0, commit thẳng `main`, chưa qua Reviewer.
 
-Màn học viên Analysis, Practice, tab Tự luyện và Revision của Exam, và một phần Trang chủ đã có giao diện nhưng còn dùng dữ liệu mẫu (PR #29, #33, #35, #37).
+Màn học viên Analysis, Practice, tab Tự luyện và Revision của Exam, Project của Chatbot và một phần Trang chủ dùng dữ liệu mẫu (PR #29, #33, #35, #37) đã gỡ ở #277; Git còn giữ ở `0c885c0`.
 
 Sprint 4 còn sửa lỗi có sẵn của M3: chấm sai câu chọn từ danh sách (PR #214, #218), mất câu trả lời (PR #224), nút Nộp bài bị che (PR #228).
 
