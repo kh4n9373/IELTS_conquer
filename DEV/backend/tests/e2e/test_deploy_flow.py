@@ -2,12 +2,16 @@
 
 Every name, password and page is invented. The tests share one copy and run in this order."""
 
+import hashlib
 import http.client
 import json
 import os
 import re
 import secrets
+import shutil
+import signal
 import ssl
+import stat
 import subprocess
 import threading
 import time
@@ -34,6 +38,16 @@ PROJECT = f"panxg-try-{secrets.token_hex(3)}"
 MB30 = 30 * 1024 * 1024
 ADMIN, TEACHER, STUDENT = "admin@test.local", "lan@test.local", "minh@test.local"
 STUDENT_PASSWORD = "student-password-1"
+TIMEOUT = """#!/usr/bin/perl
+splice @ARGV, 0, 3;
+my $seconds = shift;
+my $command = fork // die;
+exec @ARGV unless $command;
+$SIG{ALRM} = sub { kill 15, $command; $SIG{ALRM} = sub { kill 9, $command }; alarm 10 };
+alarm $seconds;
+1 while waitpid($command, 0) != $command;
+exit($? ? 1 : 0);
+"""
 
 
 class Copy:
@@ -158,6 +172,45 @@ def test_settings_that_are_examples_or_do_not_fit_stop_the_start(copy: Copy) -> 
     assert f"PUBLIC_URL must be {copy.url}" in refused(PUBLIC_URL="http://localhost:5173")
 
 
+# ---- backup.sh, restore.sh, restore-drill.sh ----
+
+
+def script(copy: Copy, name: str, *args: str, **env: str) -> tuple[int, str]:
+    done = subprocess.run(
+        [str(DEPLOY / name), *args],
+        env=copy.env | env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=900,
+    )  # fmt: skip
+    return done.returncode, done.stdout
+
+
+def back_up(copy: Copy, folder: Path) -> Path:
+    code, out = script(copy, "backup.sh", BACKUP_DIR=str(folder))
+    assert code == 0, out
+    return max(folder.glob("2*Z"))
+
+
+def drill(copy: Copy, *args: str) -> tuple[int, str]:
+    code, out = script(copy, "restore-drill.sh", *args)
+    print(out)
+    # Only the last line is the answer, and it never says one thing while the exit code says another.
+    assert re.search(r"^ĐẠT: ", out, re.MULTILINE) if code == 0 else "\nĐẠT: " not in out
+    assert "--keep" in args or not left_of_the_drill()
+    return code, out
+
+
+def left_of_the_drill() -> str:
+    mine = ["--filter", "label=com.docker.compose.project=panxg-drill"]
+    return "".join(
+        subprocess.run(["docker", *what, *mine], capture_output=True, text=True, check=True).stdout
+        for what in (["ps", "-aq"], ["volume", "ls", "-q"], ["network", "ls", "-q"])
+    )
+
+
+def test_a_backup_of_the_first_day_without_any_file_can_be_restored(copy: Copy, tmp_path: Path) -> None:
+    code, out = drill(copy, str(back_up(copy, tmp_path / "panxg")))
+    assert code == 0 and "0 file đúng" in out
+
+
 def test_a_whole_round_over_https(copy: Copy, browser: Browser) -> None:
     admin = signed_in(browser, ADMIN)
     [cookie] = [c for c in admin.context.cookies() if c["name"] == "npa_session"]
@@ -256,6 +309,255 @@ def test_a_student_sees_the_pdf_in_the_exam_room(copy: Copy, browser: Browser) -
     enter_room(student)
     expect(field(student, 1)).to_be_visible()
     student.wait_for_function(f"({DARK_PIXELS})() > 100", timeout=15_000)
+
+
+# ---- damaged backups and restores ----
+
+
+@pytest.fixture(scope="module")
+def backup(copy: Copy, tmp_path_factory: pytest.TempPathFactory) -> Path:
+    # The third file: the answers of a test.
+    sha256, size = copy.python(
+        "import hashlib, pathlib\n"
+        "from npa_api.shared.infrastructure.storage import create_store\n"
+        "path = pathlib.Path('/tmp/key.pdf'); path.write_bytes(b'%PDF invented key')\n"
+        "create_store().put('tests/zorb/key.pdf', path)\n"
+        "print(hashlib.sha256(path.read_bytes()).hexdigest(), path.stat().st_size)"
+    ).split()
+    copy.sql("insert into test_assets (test_id, teacher_id, kind, storage_key, sha256, byte_size)"
+             f" select id, teacher_id, 'key_source', 'tests/zorb/key.pdf', '{sha256}', {size}"
+             " from tests limit 1")  # fmt: skip
+    return back_up(copy, tmp_path_factory.mktemp("backup") / "panxg")
+
+
+@pytest.fixture
+def damaged(backup: Path, tmp_path: Path) -> Path:
+    """The same backup, for one test to damage."""
+    shutil.copytree(backup.parent, tmp_path / "panxg")
+    return tmp_path / "panxg" / backup.name
+
+
+def hash_again(backup: Path) -> None:
+    """Makes the list of hashes agree with the damage, so that a later check has to find it."""
+    lines = [line.split("  ")[1] for line in (backup / "SHA256SUMS").read_text().splitlines()]
+    sums = [f"{hashlib.sha256((backup / name).read_bytes()).hexdigest()}  {name}\n" for name in lines]
+    (backup / "SHA256SUMS").write_text("".join(sums))
+
+
+def test_a_backup_has_everything_and_no_secret(copy: Copy, backup: Path) -> None:
+    assert sorted(p.name for p in backup.iterdir()) == [
+        "SHA256SUMS", "db.dump", "manifest.json", "roles.sql"]  # fmt: skip
+    facts = json.loads((backup / "manifest.json").read_text())
+    head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=DEPLOY, capture_output=True, text=True).stdout
+    assert facts["commit"] == head.strip()
+    assert len(facts["counts"]) == 13
+    assert facts["counts"]["attempts"] == 2 and facts["counts"]["users"] == 3
+    assert facts["counts"]["test_assets"] == len(list(backup.parent.glob("files/**/*.pdf"))) == 3
+    assert stat.S_IMODE(backup.parent.stat().st_mode) == 0o700
+
+    roles = (backup / "roles.sql").read_text()
+    assert "CREATE ROLE npa_app" in roles and "password" not in roles.lower()
+    with (backup / "db.dump").open("rb") as dump:
+        text = subprocess.run(
+            ["docker", "exec", "-i", f"{PROJECT}-db-1", "pg_restore", "-f", "-"],
+            stdin=dump, capture_output=True, text=True, check=True,
+        ).stdout  # fmt: skip
+    assert STUDENT in text
+    for secret in copy.secrets.values():
+        assert secret not in text + roles + (backup / "manifest.json").read_text()
+
+
+def test_the_14_newest_copies_stay_and_files_are_not_copied_again(copy: Copy, damaged: Path) -> None:
+    folder = damaged.parent
+    for day in range(1, 17):
+        (folder / f"202601{day:02}T193000Z").mkdir()
+    before = {p: p.stat().st_ino for p in folder.glob("files/**/*.pdf")}
+    newest = back_up(copy, folder)
+    assert sorted(p.name for p in folder.glob("2*")) == [
+        *(f"202601{day:02}T193000Z" for day in range(5, 17)), damaged.name, newest.name]  # fmt: skip
+    assert {p: p.stat().st_ino for p in folder.glob("files/**/*.pdf")} == before
+
+
+def test_a_backup_that_fails_says_so_and_keeps_the_good_ones(
+    copy: Copy, damaged: Path, tmp_path: Path
+) -> None:
+    folder = damaged.parent
+    for day in range(1, 14):
+        (folder / f"202601{day:02}T193000Z").mkdir()
+    before = sorted(folder.iterdir())
+
+    def refused(said: str, **env: str) -> None:
+        code, out = script(copy, "backup.sh", BACKUP_DIR=str(folder), **env)
+        assert code != 0 and said in out and "SAO LƯU LỖI" in out and "XONG" not in out, out
+        assert sorted(p for p in folder.iterdir() if p.name != ".lock") == before
+
+    pdf = next(folder.glob("files/**/*.pdf"))
+    good = pdf.read_bytes()
+    pdf.unlink()  # one file to fetch: with every file here already, the file store is not needed
+    for service, said in (("db", "database không trả lời"), ("minio", "không chép được file đề")):
+        copy.run("stop", service)
+        try:
+            refused(said)
+        finally:
+            copy.up()
+    # A file store that hangs instead: the backup ends, and so does the container it was waiting for.
+    if not shutil.which("timeout"):  # macOS; called as: timeout --foreground -k 10 <seconds> <command>
+        (tmp_path / "timeout").write_text(TIMEOUT)
+        (tmp_path / "timeout").chmod(0o755)
+    copy.run("pause", "minio")
+    try:
+        started = time.monotonic()
+        refused("Dừng vì quá", BACKUP_LIMIT="20", PATH=f"{tmp_path}:{os.environ['PATH']}")
+        assert time.monotonic() - started < 90
+        ps = ["docker", "ps", "-aq", "--filter", f"name=^{PROJECT}-files$"]
+        assert subprocess.check_output(ps, text=True) == ""
+    finally:
+        copy.run("unpause", "minio")
+    pdf.write_bytes(good)
+    # Damaged here since the last night: the copy that names it must not count as good.
+    pdf.write_bytes(b"damaged")
+    refused(pdf.name)
+    pdf.unlink()  # what the message says to do
+    back_up(copy, folder)
+
+
+def test_a_backup_inside_a_git_repository_is_refused(copy: Copy, tmp_path: Path) -> None:
+    (tmp_path / "repo" / ".git").mkdir(parents=True)
+    (tmp_path / "link").symlink_to(tmp_path / "repo")
+    for folder in (tmp_path / "repo" / "a" / "b", tmp_path / "link" / "a", DEPLOY / "sao-luu"):
+        code, out = script(copy, "backup.sh", BACKUP_DIR=str(folder))
+        assert code != 0 and "nằm trong repo Git" in out
+        assert not folder.exists()
+
+
+def test_the_drill_passes_and_leaves_the_running_copy_alone(copy: Copy, backup: Path) -> None:
+    def running() -> str:
+        return copy.run("ps", "-aq", "--no-trunc").stdout + copy.sql("select count(*) from audit_log").stdout
+
+    before = running()
+    code, out = drill(copy, str(backup))
+    assert code == 0, out
+    assert "3 file đúng" in out and "KHÔNG ĐẠT" not in out and STUDENT not in out
+    assert running() == before and copy.health()[0] == 200
+
+
+def test_the_drill_fails_on_a_backup_with_a_missing_or_changed_part(copy: Copy, damaged: Path) -> None:
+    pdf, dump, sums = next(damaged.parent.glob("files/**/*.pdf")), damaged / "db.dump", damaged / "SHA256SUMS"
+
+    def damage(path: Path, content: bytes | None, said: str) -> None:
+        good = path.read_bytes()
+        path.unlink()
+        if content is not None:
+            path.write_bytes(content)
+        code, out = drill(copy, str(damaged))
+        assert code != 0 and said in out and out.splitlines()[-1].startswith("KHÔNG ĐẠT"), out
+        path.write_bytes(good)
+
+    damage(pdf, None, pdf.name)
+    damage(pdf, pdf.read_bytes()[:-1] + b"x", pdf.name)
+    damage(dump, dump.read_bytes()[:-1000], "db.dump: FAILED")
+    damage(dump, None, "db.dump")
+    damage(damaged / "roles.sql", b"", "roles.sql: FAILED")
+    damage(sums, b"".join(sums.read_bytes().splitlines(keepends=True)[:-1]), "danh sách có 2 file đề")
+    damage(sums, None, "SHA256SUMS")
+    partial = damaged.rename(damaged.with_name(damaged.name + ".partial"))
+    code, out = drill(copy, str(partial))
+    assert code != 0 and "không phải một bản sao lưu đã xong" in out
+
+
+@pytest.mark.parametrize("cut", [0.5, 0.98])
+def test_the_drill_fails_on_a_cut_dump_even_when_the_hashes_agree(
+    copy: Copy, damaged: Path, cut: float
+) -> None:
+    dump = (damaged / "db.dump").read_bytes()
+    (damaged / "db.dump").write_bytes(dump[: int(len(dump) * cut)])
+    hash_again(damaged)
+    code, out = drill(copy, str(damaged))
+    assert code != 0 and "không khôi phục được database" in out
+
+
+def test_the_drill_compares_the_rows_with_the_time_of_the_backup(copy: Copy, damaged: Path) -> None:
+    manifest = damaged / "manifest.json"
+    manifest.write_text(manifest.read_text().replace('"attempts" : 2', '"attempts" : 3'))
+    hash_again(damaged)
+    code, out = drill(copy, str(damaged))
+    assert code != 0 and "số dòng không khớp" in out
+
+
+def test_the_drill_compares_the_files_with_the_restored_database(copy: Copy, damaged: Path) -> None:
+    longer, changed, _ = damaged.parent.glob("files/**/*.pdf")
+    longer.write_bytes(longer.read_bytes() + b"x")
+    changed.write_bytes(changed.read_bytes()[:-1] + b"x")
+    hash_again(damaged)
+    code, out = drill(copy, str(damaged))
+    assert code != 0 and "1 file đúng" in out and "có file đề thiếu hoặc sai" in out
+    assert f"{longer.name}: sai kích thước" in out and f"{changed.name}: sai mã băm" in out
+
+
+def test_the_drill_fails_when_rows_can_be_read_without_an_identity(copy: Copy, tmp_path: Path) -> None:
+    copy.sql("create policy zorb on users for select to npa_app using (true)")
+    copy.sql("grant select on users to npa_app")
+    try:
+        code, out = drill(copy, str(back_up(copy, tmp_path / "open")))
+    finally:
+        copy.sql("drop policy zorb on users; revoke select on users from npa_app")
+    assert code != 0 and "npa_app public.users" in out
+
+
+def test_the_drill_fails_when_the_restored_api_is_not_healthy(copy: Copy, tmp_path: Path) -> None:
+    copy.sql("delete from schema_migrations where name like '0001%'")  # the restored copy runs it again
+    try:
+        code, out = drill(copy, str(back_up(copy, tmp_path / "sick")))
+    finally:
+        copy.sql("insert into schema_migrations (name) values ('0001_foundation.sql')")
+    assert code != 0 and "chưa chạy được" in out
+
+
+def test_a_drill_that_is_stopped_removes_only_its_own_copy(copy: Copy, backup: Path) -> None:
+    for sign in (signal.SIGINT, signal.SIGTERM):
+        running = subprocess.Popen(
+            [str(DEPLOY / "restore-drill.sh"), str(backup)],
+            env=copy.env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True,
+        )  # fmt: skip
+        while not left_of_the_drill():
+            time.sleep(0.2)
+        os.killpg(running.pid, sign)
+        out = running.communicate(timeout=120)[0]
+        assert running.returncode != 0 and out.splitlines()[-1].startswith("KHÔNG ĐẠT"), out
+        assert not left_of_the_drill()
+    assert copy.health()[0] == 200
+
+
+def test_a_kept_drill_shows_a_graded_attempt_and_goes_away_on_request(
+    copy: Copy, browser: Browser, backup: Path
+) -> None:
+    try:
+        code, out = drill(copy, "--keep", str(backup))
+        assert code == 0 and "https://localhost:18443" in out
+        ports = subprocess.run(
+            ["docker", "port", "panxg-drill-web-1"], capture_output=True, text=True, check=True
+        ).stdout
+        assert all("-> 127.0.0.1:" in line for line in ports.splitlines()) and ports
+        page = new_page(browser)
+        page.goto("https://localhost:18443/login")
+        page.get_by_label("Email").fill(STUDENT)
+        page.get_by_label("Mật khẩu").first.fill(STUDENT_PASSWORD)
+        page.get_by_role("button", name="Đăng nhập").first.click()
+        expect(page).not_to_have_url(re.compile("/login"))
+        done = copy.sql("select id from attempts where status <> 'in_progress' limit 1").stdout.strip()
+        page.goto(f"https://localhost:18443/results/{done}")
+        expect(page.get_by_text(re.compile(r"\b1\s*/\s*1\b")).first).to_be_visible()
+    finally:
+        assert script(copy, "restore-drill.sh", "--clean")[0] == 0
+    assert not left_of_the_drill()
+
+
+def test_restore_refuses_a_copy_that_has_data(copy: Copy, backup: Path) -> None:
+    before = copy.run("ps", "-aq", "--no-trunc").stdout
+    code, out = script(copy, "restore.sh", "--project", PROJECT, str(backup))
+    assert code != 0 and "đã có dữ liệu" in out
+    assert copy.run("ps", "-aq", "--no-trunc").stdout == before
+    assert copy.sql("select count(*) from users").stdout.strip() == "3"
 
 
 def sized_pdf(size: int) -> bytes:

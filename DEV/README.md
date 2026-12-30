@@ -83,7 +83,7 @@ docker compose --env-file .env --profile storage up -d
 
 `deploy/compose.yml` builds and runs the web pages, the API, PostgreSQL and file storage behind one HTTPS address. It has its own containers, volumes and ports, so it does not touch the development database. It needs Docker only, and runs no worker.
 
-**On a real server**, follow [deploy/HUONG_DAN.md](deploy/HUONG_DAN.md) (Vietnamese) instead: `setup.sh` installs, `update.sh` takes the newest `main`, `rollback.sh` goes back one version. The lines below are for trying it on this machine.
+**On a real server**, follow [deploy/HUONG_DAN.md](deploy/HUONG_DAN.md) (Vietnamese) instead: `setup.sh` installs, `update.sh` takes the newest `main`, `rollback.sh` goes back one version, `backup.sh` runs every night, `restore-drill.sh` proves that a backup can be restored. The lines below are for trying it on this machine.
 
 ```bash
 cp deploy/.env.example deploy/.env        # then fill the four secrets: openssl rand -hex 24
@@ -251,7 +251,7 @@ uv run pytest -o addopts='' -m e2e tests/e2e    # browser flow, uses installed G
 uv run ruff check . && uv run mypy              # lint and types
 ```
 
-One test file builds the containers of `deploy/`, takes a whole round in Chrome over HTTPS, then breaks the copy on purpose: settings, migration, database, services, slow requests. It takes about 5 minutes, uses its own ports and removes everything it made. Run it after changing `deploy/` (the scripts of the server are tested in `tests/test_server_scripts.py`, with stand-ins for Docker and the Internet):
+One test file builds the containers of `deploy/`, takes a whole round in Chrome over HTTPS, then breaks the copy and its backups on purpose: settings, migration, database, services, slow requests, damaged backups. It takes about 10 minutes, uses its own ports and removes everything it made. Run it after changing `deploy/` (the scripts of the server are tested in `tests/test_server_scripts.py`, with stand-ins for Docker and the Internet):
 
 ```bash
 uv run pytest -o addopts='' -m deploy tests/e2e/test_deploy_flow.py

@@ -70,6 +70,11 @@ def test_only_the_proxy_is_open_to_other_machines(compose: Any) -> None:
     }
 
 
+def test_a_copy_can_be_closed_to_other_machines() -> None:
+    web = json.loads(config({**SETTINGS, "BIND_ADDRESS": "127.0.0.1"}).stdout)["services"]["web"]
+    assert [p["host_ip"] for p in web["ports"]] == ["127.0.0.1", "127.0.0.1"]
+
+
 def test_the_api_runs_in_production_as_npa_app_and_never_sees_the_owner(compose: Any) -> None:
     env = compose["services"]["api"]["environment"]
     assert env["APP_ENV"] == "production"

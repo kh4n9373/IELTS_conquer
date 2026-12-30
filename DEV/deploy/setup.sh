@@ -1,7 +1,13 @@
 #!/usr/bin/env bash
 # Installs the app on an Ubuntu server. Run it again to change the domain or the Google Client ID, or
 # to start everything: it keeps the passwords and the data. Guide: HUONG_DAN.md
+# On a new server, with the data of a lost one: ./setup.sh --restore <folder of one backup>
 set -euo pipefail
+backup=
+if [ $# != 0 ]; then
+  { [ $# = 2 ] && [ "$1" = --restore ] && backup=$(cd "$2" 2>/dev/null && pwd -P); } ||
+    { echo "Cách dùng: deploy/setup.sh [--restore <thư mục của một bản sao lưu>]" >&2; exit 2; }
+fi
 cd "$(dirname "$0")"
 . ./lib.sh
 apt() { DEBIAN_FRONTEND=noninteractive apt-get -qq -o DPkg::Lock::Timeout=600 "$@" >/dev/null; }
@@ -27,10 +33,10 @@ google=${google:-$old_google}
 [[ -z $google || $google =~ ^[a-z0-9-]+\.apps\.googleusercontent\.com$ ]] ||
   die "Client ID không đúng: phải kết thúc bằng .apps.googleusercontent.com. Không dán Client secret vào đây."
 
-if ! type dig ss ufw curl openssl unattended-upgrade >/dev/null 2>&1; then
+if ! type dig ss ufw curl openssl rsync unattended-upgrade >/dev/null 2>&1; then
   echo "Đang cài các công cụ của Ubuntu..."
   apt update
-  apt install ca-certificates curl bind9-dnsutils iproute2 openssl ufw unattended-upgrades
+  apt install ca-certificates curl bind9-dnsutils iproute2 openssl rsync ufw unattended-upgrades
 fi
 
 ip=$(curl -4fsS --max-time 20 https://1.1.1.1/cdn-cgi/trace | sed -n 's/^ip=//p') || die "máy chủ không ra được Internet."
@@ -132,6 +138,9 @@ for name in POSTGRES_PASSWORD APP_DB_PASSWORD S3_ACCESS_KEY S3_SECRET_KEY; do
   [ -n "$(setting $name)" ] || save $name "$(openssl rand -hex 24)"
 done
 
+# Before the start, so a site that runs is a site that is backed up.
+schedule || die "chưa bật được sao lưu hằng đêm."
+
 echo "Đang dựng và chạy. Lần đầu mất vài phút..."
 not_built=
 if ! compose build; then
@@ -159,6 +168,8 @@ swap() {
   save SITE_ADDRESS "$SITE_ADDRESS"
   save PUBLIC_URL "$PUBLIC_URL"
   save GOOGLE_CLIENT_ID "$GOOGLE_CLIENT_ID"
+  [ -z "$backup" ] || ./restore.sh "$backup" || die "chưa khôi phục được, xem lý do ở trên.
+Lần chạy trước đã khôi phục xong rồi mới dừng ở bước khác thì chạy: deploy/setup.sh"
   start || die "chưa chạy được. Xem mục \"Khi trang không mở được\" trong HUONG_DAN.md."
   echo "Đang chờ chứng chỉ HTTPS, tối đa 3 phút..."
   curl -fsS -o /dev/null --max-time 20 --retry 30 --retry-delay 5 --retry-max-time 180 --retry-all-errors \

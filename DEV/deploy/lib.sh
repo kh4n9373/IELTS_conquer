@@ -4,12 +4,16 @@ compose() { docker compose -f compose.yml "$@"; }
 die() { echo "DỪNG: $*" >&2; exit 1; }
 
 # One of these scripts at a time, until its last child ends. A script that another one calls has the lock already.
-lock() {
+lock() { # lock [seconds to wait]
   [ -z "${PANXG_LOCKED:-}" ] || return 0
-  local other group
+  local other group how=(-n)
+  [ $# = 0 ] || how=(-w "$1")
   exec 9>>.lock
-  if ! flock -n 9; then
+  if ! flock "${how[@]}" 9; then
     read -r other group <.lock || true
+    [ "$other" != backup.sh ] || die "đang có lệnh khác chạy: deploy/backup.sh, sao lưu. Chờ vài phút rồi chạy lại lệnh này.
+Xem nó tới đâu: journalctl -u panxg-backup -n 20
+Cần làm ngay thì dừng nó: systemctl stop panxg-backup (chạy bằng tay thì bấm Ctrl+C ở cửa sổ đó)"
     # Its whole process group, like Ctrl+C: a build left behind would replace the images that its script put back.
     # The swap has a group of its own. When only that is left there is nothing to stop. 0 and 1 are not a script.
     if [[ $group =~ ^[1-9][0-9]+$ ]] && kill -0 -- "-$group" 2>/dev/null; then
@@ -42,6 +46,35 @@ start() {
   compose up -d --wait --wait-timeout 300
 }
 passed() { git rev-parse HEAD >.good; }
+
+# Installs what the server runs by itself, or brings it to this version. A night missed while the server was
+# off is made up at the next start, when the database may need a few minutes: hence the retries.
+schedule() {
+  local units=${SYSTEMD_DIR:-/etc/systemd/system}
+  cat >"$units/panxg-backup.service" <<UNIT || return
+[Unit]
+Description=Backup of PANXG English
+After=docker.service
+StartLimitIntervalSec=12h
+StartLimitBurst=6
+[Service]
+Type=oneshot
+ExecStart="$PWD/backup.sh"
+TimeoutStartSec=70min
+Restart=on-failure
+RestartSec=5min
+UNIT
+  cat >"$units/panxg-backup.timer" <<'UNIT' || return
+[Unit]
+Description=Backup of PANXG English every night
+[Timer]
+OnCalendar=*-*-* 02:30:00 Asia/Ho_Chi_Minh
+Persistent=true
+[Install]
+WantedBy=timers.target
+UNIT
+  systemctl daemon-reload && systemctl enable -q --now panxg-backup.timer
+}
 
 # away <function>: runs it to its end, also when this terminal goes away. Its output stays in last-run.log.
 away() {
