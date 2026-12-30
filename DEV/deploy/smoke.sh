@@ -46,6 +46,10 @@ if [ "${ask[1]}" = -s ]; then
 fi
 
 if [ -n "$(compose ps -q api 2>/dev/null)" ]; then
+  # Not a failed check: that would take back a good version, and the old one has no backup either.
+  if type systemctl >/dev/null 2>&1 && ! systemctl is-active -q panxg-backup.timer; then
+    echo "CHÚ Ý      Máy chủ chưa tự sao lưu hằng đêm. Chạy một lần: deploy/setup.sh"
+  fi
   check "API nối bằng npa_app, không đọc được dòng nào khi chưa có danh tính" "ok" "$(compose exec -T api python - <<'PY' 2>&1 | tail -1
 import os
 import sys

@@ -161,6 +161,8 @@ deploy/update.sh
 - Đang có học viên làm bài thì lệnh dừng và nêu số Lượt làm. Chờ họ nộp. Chỉ khi thật gấp mới dùng `deploy/update.sh --force`.
 - Dòng cuối là `XONG` thì mở trang xem lại. `DỪNG:` thì dòng đó nói trang đang chạy bản nào và làm gì tiếp.
 
+> **Máy chủ cài từ trước khi có sao lưu** (gõ `systemctl list-timers panxg-backup.timer` thấy `0 timers listed`): sau lần `deploy/update.sh` đầu tiên, chạy `deploy/setup.sh` **một lần** (Enter hai lần), rồi `deploy/backup.sh`, rồi làm mục 12. Lần cập nhật đó chạy bằng lệnh cũ, nên báo `XONG` mà **chưa có sao lưu nào**. Từ đó về sau `update.sh` tự cài và cập nhật lịch.
+
 Lệnh báo `ổ đĩa sắp đầy` thì xem cuối mục 11.
 
 Mỗi tháng một lần, lúc không có ai thi, gõ `reboot` để nhận các bản vá của Ubuntu. Trang tự lên lại sau một hai phút.

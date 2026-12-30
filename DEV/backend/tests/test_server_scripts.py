@@ -28,6 +28,7 @@ case "$*" in
   *" build"*)
     [ -z "${BUILD_FAILS:-}" ] || exit 1
     [ -z "${BUILD_TAKES:-}" ] || { sleep "$BUILD_TAKES"; echo "new images are latest" >>"$CALLS"; } ;;
+  *" ps -q api") echo c1 ;;
   *" up "*) sleep "${UP_TAKES:-0}"; [ -z "${UP_FAILS:-}" ] || exit 1 ;;
   *psql*)
     if grep -q " build" "$CALLS"; then echo "${OPEN_AFTER_BUILD-0}"; exit; fi
@@ -51,7 +52,11 @@ case "$*" in
   "show added") printf 'Added user rules:\\n%b' "${RULES:-(None)\\n}" ;;
 esac""",
     "apt-get": "",
-    "systemctl": "",
+    "systemctl": """
+case "$1" in
+  is-active) [ -z "${NO_TIMER:-}" ] ;;
+  daemon-reload) [ -z "${NO_SYSTEMD:-}" ] ;;
+esac""",
     "timedatectl": "",
     "unattended-upgrade": "",
     # The Mac and its way to the server, which is the folder $REMOTE. The rsync is the real one.
@@ -491,6 +496,43 @@ def test_a_swap_that_lost_its_terminal_goes_on_and_keeps_its_result(
         time.sleep(0.05)
     assert log.read_text().startswith(f"== {script}, ")
     assert server.version == want
+
+
+def test_update_installs_the_schedule_of_the_version_it_put_on(server: Server) -> None:
+    timer = Path(server.env["SYSTEMD_DIR"]) / "panxg-backup.timer"
+    lib = (DEPLOY / "lib.sh").read_text()
+    server.release(lib.replace("02:30:00", "03:45:00"), "DEV/deploy/lib.sh")
+    assert server.run("update.sh", SMOKE="1")[0] != 0 and not timer.exists()  # only of a version that passed
+    assert server.run("rollback.sh")[0] == 0
+    code, out = server.run("update.sh")
+    assert code == 0 and "CHÚ Ý" not in out, out
+    assert "03:45:00" in timer.read_text()
+    assert server.called("systemctl enable -q --now panxg-backup.timer")
+
+
+def test_update_installs_a_missing_schedule_when_there_is_no_newer_version(server: Server) -> None:
+    code, out = server.run("update.sh")
+    assert code == 0 and "bản mới nhất" in out and not server.called(" up ")
+    assert (Path(server.env["SYSTEMD_DIR"]) / "panxg-backup.timer").exists()
+    assert server.called("systemctl enable -q --now panxg-backup.timer")
+
+
+def test_a_schedule_that_cannot_be_installed_is_said_and_keeps_the_new_version(server: Server) -> None:
+    new = server.release("second")
+    for _ in range(2):  # the second time it is the newest one
+        code, out = server.run("update.sh", NO_SYSTEMD="1")
+        assert code == 0 and "CHÚ Ý: chưa cài được lịch sao lưu" in out and "deploy/setup.sh" in out
+    assert (server.deploy / ".good").read_text().strip() == new
+
+
+def test_smoke_says_that_there_is_no_nightly_backup_but_does_not_fail_for_it(server: Server) -> None:
+    shutil.copy(DEPLOY / "smoke.sh", server.deploy)
+    code, out = server.run("smoke.sh", "https://localhost:1")
+    without, said = server.run("smoke.sh", "https://localhost:1", NO_TIMER="1")
+    assert "CHÚ Ý" not in out
+    [line] = [line for line in said.splitlines() if line.startswith("CHÚ Ý")]
+    assert "sao lưu" in line and "deploy/setup.sh" in line
+    assert (without, said.count("KHÔNG ĐẠT")) == (code, out.count("KHÔNG ĐẠT"))
 
 
 # ---- rollback.sh ----

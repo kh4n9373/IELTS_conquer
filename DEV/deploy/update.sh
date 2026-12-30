@@ -17,11 +17,13 @@ Bật lại trang trước: deploy/setup.sh. Rồi chạy lại: deploy/update.s
 Chờ nộp xong rồi chạy lại. Trang đang hỏng, hoặc vẫn muốn cập nhật ngay: deploy/update.sh --force"
 }
 
+unscheduled="CHÚ Ý: chưa cài được lịch sao lưu hằng đêm. Chạy: deploy/setup.sh"
 [ -z "$(git status --porcelain --untracked-files=no)" ] || die "có file code bị sửa trên máy chủ (xem: git status). Chưa cập nhật gì."
 old=$(git rev-parse HEAD)
 git fetch -q origin main
 new=$(git rev-parse origin/main)
 if [ "$new" = "$old" ]; then
+  schedule || echo "$unscheduled"
   echo "Đang là bản mới nhất. Trang không chạy thì chạy: deploy/setup.sh"
   exit
 fi
@@ -45,7 +47,8 @@ compose build || die "bản mới không dựng được. Bản đang chạy gi�
 check_attempts # someone may have started during the build
 
 ./backup.sh "$old" || die "chưa sao lưu được nên chưa cập nhật gì. Bản đang chạy giữ nguyên.
-Database hoặc kho file không trả lời thì bật lại trang trước: deploy/setup.sh. Rồi chạy lại: deploy/update.sh"
+Database hoặc kho file không trả lời thì bật lại trang trước: deploy/setup.sh. Rồi chạy lại: deploy/update.sh
+Kho file bị treo thì gõ trước: docker compose -f deploy/compose.yml restart minio"
 
 swap() {
   # Only a version that passed its checks is worth going back to. After a bad one, .previous stays as it is.
@@ -59,6 +62,7 @@ swap() {
   start || die "bản mới không khỏe. $back"
   ./smoke.sh || die "bản mới có mục KHÔNG ĐẠT ở trên. $back"
   passed
+  (. ./lib.sh && schedule) || echo "$unscheduled" # from the disk: the lib.sh read above is of the old version
   docker image prune -f --filter label=com.docker.compose.project=panxg >/dev/null # images of older versions
   echo "XONG. Nếu thấy bản mới có lỗi: deploy/rollback.sh"
 }

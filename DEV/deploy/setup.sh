@@ -138,33 +138,8 @@ for name in POSTGRES_PASSWORD APP_DB_PASSWORD S3_ACCESS_KEY S3_SECRET_KEY; do
   [ -n "$(setting $name)" ] || save $name "$(openssl rand -hex 24)"
 done
 
-# Before the start, so a site that runs is a site that is backed up. A night missed while the server was
-# off is made up at the next start, when the database may need a few minutes: hence the retries.
-units=${SYSTEMD_DIR:-/etc/systemd/system}
-cat >"$units/panxg-backup.service" <<UNIT
-[Unit]
-Description=Backup of PANXG English
-After=docker.service
-StartLimitIntervalSec=12h
-StartLimitBurst=6
-[Service]
-Type=oneshot
-ExecStart="$PWD/backup.sh"
-TimeoutStartSec=70min
-Restart=on-failure
-RestartSec=5min
-UNIT
-cat >"$units/panxg-backup.timer" <<'UNIT'
-[Unit]
-Description=Backup of PANXG English every night
-[Timer]
-OnCalendar=*-*-* 02:30:00 Asia/Ho_Chi_Minh
-Persistent=true
-[Install]
-WantedBy=timers.target
-UNIT
-systemctl daemon-reload
-systemctl enable -q --now panxg-backup.timer || die "chưa bật được sao lưu hằng đêm."
+# Before the start, so a site that runs is a site that is backed up.
+schedule || die "chưa bật được sao lưu hằng đêm."
 
 echo "Đang dựng và chạy. Lần đầu mất vài phút..."
 not_built=

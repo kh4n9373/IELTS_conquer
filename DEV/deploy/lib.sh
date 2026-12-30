@@ -47,6 +47,35 @@ start() {
 }
 passed() { git rev-parse HEAD >.good; }
 
+# Installs what the server runs by itself, or brings it to this version. A night missed while the server was
+# off is made up at the next start, when the database may need a few minutes: hence the retries.
+schedule() {
+  local units=${SYSTEMD_DIR:-/etc/systemd/system}
+  cat >"$units/panxg-backup.service" <<UNIT || return
+[Unit]
+Description=Backup of PANXG English
+After=docker.service
+StartLimitIntervalSec=12h
+StartLimitBurst=6
+[Service]
+Type=oneshot
+ExecStart="$PWD/backup.sh"
+TimeoutStartSec=70min
+Restart=on-failure
+RestartSec=5min
+UNIT
+  cat >"$units/panxg-backup.timer" <<'UNIT' || return
+[Unit]
+Description=Backup of PANXG English every night
+[Timer]
+OnCalendar=*-*-* 02:30:00 Asia/Ho_Chi_Minh
+Persistent=true
+[Install]
+WantedBy=timers.target
+UNIT
+  systemctl daemon-reload && systemctl enable -q --now panxg-backup.timer
+}
+
 # away <function>: runs it to its end, also when this terminal goes away. Its output stays in last-run.log.
 away() {
   local job code=0
