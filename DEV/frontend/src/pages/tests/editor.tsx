@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
-import { Link, NavLink, Outlet, useLocation, useNavigate, useOutletContext, useParams } from 'react-router';
+import { Link, NavLink, Outlet, useLocation, useNavigate, useOutletContext, useParams, useSearchParams } from 'react-router';
 import { ErrorAlert, Field, Icon, Loading, Notice, order, PageHead } from '../../components/ui';
 import { useI18n } from '../../lib/i18n';
 import { testsApi, type Authoring, type CreateTest, type SourceType, type TestDetail, type TestType } from '../../lib/tests-api';
@@ -100,7 +100,9 @@ function DetailsForm({ test }: { test?: TestDetail }) {
   const navigate = useNavigate();
   const locked = test !== undefined && test.status !== 'draft';
   const type: TestType = test?.testType ?? 'course';
-  const [authoring, setAuthoring] = useState<Authoring>(test?.authoring ?? 'pdf');
+  // `/tests/new?authoring=manual` opens the form on the self-written kind.
+  const asked: Authoring = useSearchParams()[0].get('authoring') === 'manual' ? 'manual' : 'pdf';
+  const [authoring, setAuthoring] = useState<Authoring>(test?.authoring ?? asked);
   const [minutes, setMinutes] = useState(String(test?.durationMinutes ?? DEFAULT_MINUTES.course));
   // A test made by a failed submit is reused by the retry, so a retry never makes a second test.
   const [createdId, setCreatedId] = useState<string | null>(null);
