@@ -87,6 +87,8 @@ class FakeSmtp:
 
     def __exit__(self, *_: object) -> None:
         self.closing.set()
+        with contextlib.suppress(OSError):  # Linux: an accept that already waits outlives a close
+            self.listener.shutdown(socket.SHUT_RDWR)
         self.listener.close()
 
     def _accept(self) -> None:
