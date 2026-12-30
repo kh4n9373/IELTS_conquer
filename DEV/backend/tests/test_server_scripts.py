@@ -16,6 +16,7 @@ MIGRATIONS = "DEV/backend/npa_api/migrations"
 STAND_INS = {
     "docker": """
 case "$*" in
+  tag*:previous*:latest) [ -z "${IMAGES_GONE:-}" ] ;;
   "volume inspect"*) [ -n "${OLD_DATA:-}" ] ;;
   *" build"*) [ -z "${BUILD_FAILS:-}" ] || exit 1 ;;
   *" up "*) [ -z "${UP_FAILS:-}" ] || exit 1 ;;
@@ -184,6 +185,8 @@ def test_update_that_stops_leaves_the_old_version(server: Server, world: dict[st
     code, out = server.run("update.sh", **world)
     assert code != 0 and said in out
     assert server.version == server.first and not server.called(" up ")
+    calls = server.calls.read_text()
+    assert (" build" in calls) == ("docker tag panxg-api:running panxg-api:latest" in calls)
     assert not (server.deploy / ".previous").exists()
 
 
@@ -210,17 +213,19 @@ def test_rollback_goes_back_once(server: Server) -> None:
     server.run("update.sh")
     code, out = server.run("rollback.sh")
     assert code == 0, out
-    assert server.version == server.first and server.called(" up ")
+    assert server.version == server.first and server.called(" up ") and not server.called(" build")
+    assert server.called("docker tag panxg-api:previous panxg-api:latest")
     code, out = server.run("rollback.sh")
     assert code != 0 and "Chưa có bản trước" in out
 
 
-def test_rollback_that_cannot_build_keeps_the_version_that_runs(server: Server) -> None:
+def test_rollback_builds_when_the_old_images_are_gone(server: Server) -> None:
     new = server.release("second")
     server.run("update.sh")
-    code, out = server.run("rollback.sh", BUILD_FAILS="1")
+    code, out = server.run("rollback.sh", IMAGES_GONE="1", BUILD_FAILS="1")
     assert code != 0 and "giữ nguyên" in out and not server.called(" up ")
-    assert server.version == new and server.run("rollback.sh")[0] == 0
+    assert server.version == new
+    assert server.run("rollback.sh", IMAGES_GONE="1")[0] == 0 and server.called(" build")
 
 
 def test_rollback_over_a_change_of_the_database_lists_it_and_asks(server: Server) -> None:

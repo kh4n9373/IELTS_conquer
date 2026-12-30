@@ -5,6 +5,8 @@ set -euo pipefail
 cd "$(dirname "$0")"
 compose() { docker compose -f compose.yml "$@"; }
 die() { echo "DỪNG: $*" >&2; exit 1; }
+# The old images stay on the server under another name, so going back needs no build and no Internet.
+rename() { local s; for s in migrate api web; do docker tag "panxg-$s:$1" "panxg-$s:$2" || return 1; done; }
 case ${1:-} in "" | --force) force=${1:-} ;; *) die "cách dùng: deploy/update.sh [--force]" ;; esac
 
 check_attempts() {
@@ -36,9 +38,9 @@ case $result in
 esac
 check_attempts
 
-# Until the swap, any way out (an error, Ctrl+C, a lost connection) puts the old code back, and the
-# names of the images. Both are what the next command on this server uses.
-trap 'git checkout -q --detach "$old"; compose build -q >/dev/null 2>&1 || true' EXIT
+rename latest running || die "chưa có bản nào trên máy chủ này. Chạy trước: deploy/setup.sh"
+# Until the swap, any way out (an error, Ctrl+C, a lost connection) puts back the old code and the old images.
+trap 'git checkout -q --detach "$old"; rename running latest' EXIT
 git checkout -q --detach "$new"
 echo "Đang dựng bản mới. Trang vẫn chạy bản cũ..."
 compose build || die "bản mới không dựng được. Bản đang chạy giữ nguyên."
@@ -46,6 +48,7 @@ check_attempts # someone may have started during the build
 
 # #275: the backup goes here, and one that fails stops the update.
 
+rename running previous
 echo "$old" >.previous
 trap - EXIT
 back="Quay lại bản cũ: deploy/rollback.sh"
