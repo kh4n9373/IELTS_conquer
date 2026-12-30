@@ -30,15 +30,17 @@ function loadGsi(): Promise<Gsi> {
   return loading;
 }
 
+/** The server's sign-in settings: `googleClientId` is null while Google sign-in is off. */
+export const useAuthConfig = () => useQuery({
+  queryKey: ['auth-config'],
+  queryFn: () => api.get<{ googleClientId: string | null }>('/api/auth/config'),
+  staleTime: Infinity,
+});
+
 /** Renders Google's own button. Shows nothing when the server has no Google client ID. */
 export function GoogleButton({ onCredential }: { onCredential: (credential: string) => void }) {
   const { lang, t } = useI18n();
-  const config = useQuery({
-    queryKey: ['auth-config'],
-    queryFn: () => api.get<{ googleClientId: string | null }>('/api/auth/config'),
-    staleTime: Infinity,
-  });
-  const clientId = config.data?.googleClientId;
+  const clientId = useAuthConfig().data?.googleClientId;
   const slot = useRef<HTMLDivElement>(null);
   const callback = useRef(onCredential);
   callback.current = onCredential;
