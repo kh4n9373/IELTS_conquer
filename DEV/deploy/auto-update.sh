@@ -24,6 +24,7 @@ case ${1:-} in
     if systemctl is-active -q panxg-auto-update.timer; then echo "Tự cập nhật: đang BẬT"; else echo "Tự cập nhật: đang TẮT"; fi
     if [ -f .good ]; then checked="đã đạt kiểm tra"; else checked="CHƯA đạt kiểm tra"; fi
     echo "Bản đang chạy: $(git log -1 --format='%h, %s' "$(cat .good 2>/dev/null || echo HEAD)") ($checked)"
+    [ -f .good ] || echo "Tự cập nhật ĐANG DỪNG cho tới khi một lệnh deploy/ báo XONG."
     echo "Lần tự cập nhật gần nhất: $(cat .auto/last 2>/dev/null || echo "Chưa có lần nào.")"
     [ ! -f .auto/later ] || echo "Đang có bản mới chờ, hoặc chưa hỏi được: $(cat .auto/later)"
     [ ! -f .auto/skip ] || echo "Bản sẽ không tự lấy lại: $(name "$(cat .auto/skip)")"
@@ -60,8 +61,8 @@ judge() { # judge [exit code of update.sh]
     if wait $!; then
       say last "Bản $(name "$head") không khỏe nên đã tự quay lại bản $(name HEAD). Chỉ thử bản mới hơn."
     else
-      say last "Bản $(name "$head") không khỏe và KHÔNG tự quay lại được. Trang đang ở bản $(name HEAD), có thể không dùng được. Tự cập nhật đã dừng.
-Lý do ở cuối file deploy/.auto/log (thường gặp: bản đó đã thay đổi database). Làm theo mục \"Tự cập nhật bị dừng\" trong HUONG_DAN.md."
+      say last "Bản $(name "$head") không khỏe và KHÔNG tự quay lại được. Lúc đó trang ở bản $(name HEAD), có thể không dùng được.
+Lý do ở cuối file deploy/.auto/log, thường gặp: bản đó đã thay đổi database. Làm theo mục \"Tự cập nhật bị dừng\" trong HUONG_DAN.md."
       exit 1
     fi
   fi

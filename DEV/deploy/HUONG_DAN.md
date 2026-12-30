@@ -149,6 +149,46 @@ docker compose -f deploy/compose.yml exec api npa-password-link hocvien@example.
 
 ## 8. Cập nhật bản mới
 
+Có hai cách: máy chủ tự làm sau mỗi lần merge, hoặc bạn gõ lệnh. Lúc mới cài, tự cập nhật đang **tắt**.
+
+### Tự cập nhật sau khi merge
+
+**Ở máy chủ:**
+
+```bash
+systemctl enable --now panxg-auto-update.timer     # bật
+systemctl disable --now panxg-auto-update.timer    # tắt; đang cập nhật dở thì lần đó vẫn chạy nốt
+deploy/auto-update.sh --status                     # đang bật hay tắt, bản nào đang chạy, lần gần nhất ra sao
+```
+
+Bật hay tắt rồi thì giữ nguyên, kể cả khi chạy lại `setup.sh` hay khởi động lại máy. Báo `Unit file … does not exist` thì chạy `deploy/setup.sh` một lần rồi bật lại.
+
+Bật rồi thì sau khi bạn merge vào `main`:
+
+1. Cứ 5 phút máy chủ hỏi GitHub một lần xem có bản mới không. Không có thì không làm gì.
+2. Có bản mới thì chờ GitHub kiểm tra xong. Không đạt thì không lấy.
+3. Đang có người thi thì chờ tới khi họ nộp hết. Tự cập nhật không bao giờ chen ngang.
+4. Dựng bản mới, sao lưu, rồi mới thay. Lúc thay, trang ngắt trong chốc lát. Thường xong trong khoảng 10 phút sau khi GitHub kiểm tra xong.
+5. Bản mới hỏng thì máy chủ tự quay lại bản trước và không thử lại bản hỏng đó. Bạn sửa rồi merge tiếp thì nó lấy bản mới hơn.
+
+Cần biết:
+
+- **Máy chủ không nhắn cho bạn khi có lỗi.** Sau mỗi lần merge, xem `deploy/auto-update.sh --status`. Chi tiết của lần gần nhất: `cat deploy/.auto/log`. Các lần trước: `journalctl -u panxg-auto-update -o cat`.
+- Dựng hoặc sao lưu lỗi thì trang không bị đụng tới, và máy chủ thử lại sau 3 giờ. Không muốn chờ, hoặc muốn thử lại một bản đã bị bỏ, thì gõ `deploy/update.sh`.
+- Bạn tự chạy `deploy/rollback.sh` thì bản vừa bỏ không quay lại, nhưng **bản merge sau đó thì có**. Muốn đứng yên ở bản cũ thì tắt tự cập nhật trước.
+- Bạn gõ lệnh khác đúng lúc máy chủ đang tự cập nhật thì lệnh báo `đang có lệnh khác chạy`. Chờ vài phút rồi gõ lại.
+
+### Tự cập nhật bị dừng
+
+`--status` có dòng **Tự cập nhật ĐANG DỪNG**: máy chủ chờ bạn, và không tự làm gì nữa. (Cũng có dòng **Đang có lệnh khác chạy** thì chờ vài phút rồi xem lại.) Thử mở trang, rồi xem lý do ở cuối `deploy/.auto/log`:
+
+- **Bản hỏng đã thay đổi database.** Quay lại có thể làm bản cũ hỏng, nên phải có người quyết định. Hỏi người làm code, rồi chọn một: `deploy/rollback.sh` (mục 9), hoặc merge bản sửa rồi gõ `deploy/update.sh` (bản hỏng đang chạy thì máy chủ không tự lấy bản sửa).
+- **Lý do khác:** chạy `deploy/setup.sh`, rồi theo mục 11.
+
+Lệnh bạn gõ báo `XONG` là tự cập nhật chạy tiếp, không cần bật lại.
+
+### Tự gõ lệnh
+
 Làm khi không có ai thi. **Ở máy chủ:**
 
 ```bash
@@ -161,7 +201,7 @@ deploy/update.sh
 - Đang có học viên làm bài thì lệnh dừng và nêu số Lượt làm. Chờ họ nộp. Chỉ khi thật gấp mới dùng `deploy/update.sh --force`.
 - Dòng cuối là `XONG` thì mở trang xem lại. `DỪNG:` thì dòng đó nói trang đang chạy bản nào và làm gì tiếp.
 
-> **Máy chủ cài từ trước khi có sao lưu** (gõ `systemctl list-timers panxg-backup.timer` thấy `0 timers listed`): sau lần `deploy/update.sh` đầu tiên, chạy `deploy/setup.sh` **một lần** (Enter hai lần), rồi `deploy/backup.sh`, rồi làm mục 12. Lần cập nhật đó chạy bằng lệnh cũ, nên báo `XONG` mà **chưa có sao lưu nào**. Từ đó về sau `update.sh` tự cài và cập nhật lịch.
+> **Máy chủ cài từ trước khi có sao lưu** (gõ `systemctl list-timers panxg-backup.timer` thấy `0 timers listed`): sau lần `deploy/update.sh` đầu tiên, chạy `deploy/setup.sh` **một lần** (Enter hai lần), rồi `deploy/backup.sh`, rồi làm mục 12. Lần cập nhật đó chạy bằng lệnh cũ, nên báo `XONG` mà **chưa có sao lưu nào**. Từ đó về sau `update.sh` tự cài và cập nhật lịch, cả lịch của tự cập nhật.
 
 Lệnh báo `ổ đĩa sắp đầy` thì xem cuối mục 11.
 
@@ -177,7 +217,7 @@ deploy/rollback.sh
 
 - Chỉ quay lại được **một** bản, là bản chạy tốt gần nhất trước bản đang dùng. Dữ liệu giữ nguyên.
 - Lệnh báo bản mới đã thay đổi database: nếu không chắc thì bấm Enter để dừng, và hỏi người làm code trước.
-- Quay lại rồi thì đừng chạy `update.sh` cho tới khi lỗi được sửa.
+- Quay lại rồi thì đừng chạy `update.sh` cho tới khi lỗi được sửa. Tự cập nhật (nếu đang bật) không lấy lại bản vừa bỏ, chỉ lấy bản merge sau đó.
 
 ## 10. Xem log
 

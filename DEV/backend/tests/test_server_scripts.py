@@ -676,12 +676,14 @@ def test_a_bad_version_that_changed_the_database_waits_for_a_person(server: Serv
     code, out = server.run("auto-update.sh")
     assert code != 0 and "KHÔNG" in out and "database" in out and server.version == bad
     assert server.calls.read_text().count(" up ") == 1
+    assert "ĐANG DỪNG" in server.run("auto-update.sh", "--status")[1]
     fixed = server.release(SOUND, SMOKE)
     code, out = server.run("auto-update.sh")
     assert code == 0 and "chưa đạt" in out and server.version == bad and not server.called("docker")
     assert server.run("auto-update.sh") == (0, "")
     # The person decided, here for the newer version. From then on it goes by itself again.
     assert server.run("update.sh")[0] == 0 and server.version == fixed
+    assert "ĐANG DỪNG" not in server.run("auto-update.sh", "--status")[1]
     last = server.release("next")
     assert server.run("auto-update.sh")[0] == 0 and server.version == last
 
