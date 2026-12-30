@@ -20,7 +20,7 @@ Chờ nộp xong rồi chạy lại. Trang đang hỏng, hoặc vẫn muốn c�
 unscheduled="CHÚ Ý: chưa cài được lịch sao lưu hằng đêm. Chạy: deploy/setup.sh"
 [ -z "$(git status --porcelain --untracked-files=no)" ] || later "có file code bị sửa trên máy chủ (xem: git status). Chưa cập nhật gì."
 old=$(git rev-parse HEAD)
-git fetch -q origin main || later "không lấy được code từ GitHub. Chưa cập nhật gì, chạy lại sau."
+limited 120 git fetch -q origin main || later "không lấy được code từ GitHub. Chưa cập nhật gì, chạy lại sau."
 new=$(git rev-parse origin/main)
 if [ "$new" = "$old" ]; then
   schedule || echo "$unscheduled"
@@ -64,7 +64,8 @@ swap() {
   ./smoke.sh || die "bản mới có mục KHÔNG ĐẠT ở trên. $back"
   passed
   (. ./lib.sh && schedule) || echo "$unscheduled" # from the disk: the lib.sh read above is of the old version
-  docker image prune -f --filter label=com.docker.compose.project=panxg >/dev/null # images of older versions
+  limited 120 docker image prune -f --filter label=com.docker.compose.project=panxg >/dev/null || # of older versions
+    echo "CHÚ Ý: chưa xóa được các bản dựng cũ. Trang không bị ảnh hưởng, lần cập nhật sau sẽ xóa tiếp."
   echo "XONG. Nếu thấy bản mới có lỗi: deploy/rollback.sh"
 }
 away swap

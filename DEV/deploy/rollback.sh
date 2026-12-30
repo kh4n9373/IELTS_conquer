@@ -22,7 +22,8 @@ fi
 
 swap() {
   mkdir -p -m 700 .auto
-  echo "$bad" >.auto/skip # auto-update.sh does not bring it back
+  # auto-update.sh does not bring it back. After a try that failed, HEAD is the old version: skip has the bad one.
+  [ "$bad" = "$old" ] || echo "$bad" >.auto/skip
   git checkout -q --detach "$old"
   if ! rename previous latest; then # someone deleted them
     compose build || { git checkout -q --detach "$bad"; die "bản cũ không dựng được. Bản đang chạy giữ nguyên."; }

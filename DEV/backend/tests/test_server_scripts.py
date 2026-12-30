@@ -732,6 +732,83 @@ def test_a_version_that_a_person_took_back_does_not_return(server: Server) -> No
     assert server.run("auto-update.sh")[0] == 0 and server.version == newer
 
 
+@pytest.mark.parametrize("broken", [{"UP_FAILS": "1"}, {"SMOKE": "1"}])
+@pytest.mark.parametrize("by", ["a person", "itself"])
+def test_a_rejected_version_stays_rejected_when_the_way_back_takes_several_tries(
+    server: Server, by: str, broken: dict[str, str]
+) -> None:
+    bad = server.release("second")
+    if by == "a person":
+        assert server.run("auto-update.sh")[0] == 0
+        assert server.run("rollback.sh", **broken)[0] != 0
+    else:  # it finds the version bad, and its own rollback fails as well
+        assert server.run("auto-update.sh", **broken)[0] != 0
+    skip = server.deploy / ".auto" / "skip"
+    assert server.version == server.first and skip.read_text().strip() == bad
+    assert server.run("rollback.sh", **broken)[0] != 0
+    assert server.run("rollback.sh")[0] == 0
+    assert skip.read_text().strip() == bad
+    assert server.run("auto-update.sh") == (0, "") and server.version == server.first
+    newer = server.release("third")
+    assert server.run("auto-update.sh")[0] == 0 and server.version == newer
+
+
+def test_an_update_that_a_person_already_took_back_is_not_judged_again(server: Server) -> None:
+    """The script died in the swap, and the person's rollback failed before the next run came."""
+    bad = server.release("second")
+    unit = start_auto(server, UP_TAKES="2", UP_FAILS="1")
+    wait_for(lambda: server.called(" up "))
+    unit.kill()
+    unit.wait(10)
+    wait_for(lambda: "DỪNG" in (server.deploy / "last-run.log").read_text())
+    assert server.run("rollback.sh", UP_FAILS="1")[0] != 0 and server.version == server.first
+    code, out = server.run("auto-update.sh")
+    assert code == 0 and server.first[:7] in out and not server.called("docker")
+    assert "ĐANG DỪNG" in server.run("auto-update.sh", "--status")[1]
+    assert server.run("rollback.sh")[0] == 0
+    assert (server.deploy / ".auto" / "skip").read_text().strip() == bad
+    assert server.run("auto-update.sh") == (0, "") and server.version == server.first
+
+
+@pytest.fixture
+def hung(server: Server, tmp_path: Path) -> Server:
+    """HANGS names a command that never answers. The time limit is real but short."""
+    real, docker = shutil.which("git"), STAND_INS["docker"]
+    hang = '[ -z "${HANGS:-}" ] || case "$*" in *"$HANGS"*) exec /bin/sleep 60 ;; esac'
+    tools = {
+        "git": f'{hang}\nexec {real} "$@"',
+        "docker": f'echo "docker $*" >>"$CALLS"\n{hang}\n{docker}',
+        "timeout": """echo "timeout $*" >>"$CALLS"; shift 3
+perl -e 'alarm 2; exec @ARGV' "$@"; code=$?; [ $code != 142 ] || code=124; exit $code""",
+    }
+    for name, body in tools.items():
+        (tmp_path / "bin" / name).write_text(f"#!/bin/sh\n{body}\n")
+        (tmp_path / "bin" / name).chmod(0o755)
+    return server
+
+
+@pytest.mark.parametrize("command", ["ls-remote", "fetch"])
+def test_a_github_that_never_answers_is_given_up_and_said(hung: Server, command: str) -> None:
+    new = hung.release("second")
+    started = time.monotonic()
+    code, out = hung.run("auto-update.sh", HANGS=command)
+    assert time.monotonic() - started < 30
+    assert code == 0 and "GitHub" in out and hung.version == hung.first
+    assert re.search(rf"^timeout -k 10 \d+ git {command} ", hung.calls.read_text(), re.MULTILINE)
+    assert "GitHub" in hung.run("auto-update.sh", "--status")[1]
+    assert hung.run("auto-update.sh")[0] == 0 and hung.version == new
+    assert "GitHub" not in hung.run("auto-update.sh", "--status")[1]
+
+
+def test_a_cleaning_that_hangs_does_not_undo_a_good_update(hung: Server) -> None:
+    new = hung.release("second")
+    started = time.monotonic()
+    code, out = hung.run("update.sh", HANGS="image prune")
+    assert time.monotonic() - started < 30
+    assert code == 0 and "CHÚ Ý" in out and "XONG" in out and hung.version == new
+    assert re.search(r"^timeout -k 10 \d+ docker image prune ", hung.calls.read_text(), re.MULTILINE)
+
+
 @pytest.mark.parametrize("content", [SOUND + "# new\n", BROKEN])
 @pytest.mark.parametrize("sent", [signal.SIGTERM, signal.SIGKILL])
 def test_a_stop_during_the_swap_leaves_it_whole_and_the_next_run_judges_it(
