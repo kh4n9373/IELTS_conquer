@@ -30,7 +30,7 @@ case ${1:-} in
     if ! systemctl is-active -q panxg-backup.timer; then echo "Sao lưu hằng đêm: đang TẮT. Chạy: deploy/setup.sh"
     elif systemctl is-failed -q panxg-backup.service; then echo "Sao lưu hằng đêm: LỖI ở lần gần nhất. Xem: journalctl -u panxg-backup -n 20 -o cat"
     else echo "Sao lưu hằng đêm: đang bật"; fi
-    [ ! -f .auto/skip ] || echo "Bản sẽ không tự lấy lại: $(name "$(cat .auto/skip)")"
+    [ ! -f .auto/skip ] || is .auto/skip "$(git rev-parse HEAD)" || echo "Bản sẽ không tự lấy lại: $(name "$(cat .auto/skip)")"
     flock -n .lock true || echo "Đang có lệnh khác chạy: deploy/$(cut -d' ' -f1 .lock)"
     exit ;;
   *) die "cách dùng: deploy/auto-update.sh [--status]" ;;

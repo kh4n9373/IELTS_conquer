@@ -725,6 +725,9 @@ def test_a_version_that_a_person_took_back_does_not_return(server: Server) -> No
     assert server.run("auto-update.sh")[0] == 0
     assert server.run("rollback.sh")[0] == 0
     assert server.run("auto-update.sh") == (0, "") and server.version == server.first
+    assert "không tự lấy lại" in server.run("auto-update.sh", "--status")[1]
+    assert server.run("update.sh")[0] == 0  # by hand it still goes
+    assert "không tự lấy lại" not in server.run("auto-update.sh", "--status")[1]
     newer = server.release("third")
     assert server.run("auto-update.sh")[0] == 0 and server.version == newer
 
