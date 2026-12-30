@@ -1,10 +1,13 @@
+import asyncio
 import logging
 import re
+from contextlib import suppress
 from datetime import UTC, datetime
 from functools import partial
 from typing import Any
 
 from fastapi import FastAPI, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
@@ -31,7 +34,15 @@ from .identity.api import admin, auth, consent, profile
 from .identity.application.ports import GoogleVerifier, Mailer
 from .review.api import review
 from .shared.api import health
-from .shared.api.http import DOMAIN_ERRORS, Access, Guard, GuardedRoute, HttpError, RateLimiter
+from .shared.api.http import (
+    DOMAIN_ERRORS,
+    Access,
+    Guard,
+    GuardedRoute,
+    HttpError,
+    RateLimiter,
+    session_identity,
+)
 from .shared.application.files import FileStore
 from .shared.domain.clock import Clock
 from .shared.domain.errors import DomainError
@@ -40,8 +51,13 @@ from .tutoring.api import chat as tutoring_chat
 from .tutoring.application.ports import Chat
 
 log = logging.getLogger("npa.api")
+# What anyone may send. More needs a session, on the paths below.
 BODY_LIMIT = 64 * 1024
-# Only these exact paths take a large raw file; the handler enforces its own limit.
+# How much of a refused body is still read, and for how long.
+DISCARD_LIMIT = 30 * 1024 * 1024
+DISCARD_SECONDS = 30
+# Only these exact paths take a large raw file; the handler enforces its own limit. Their guard refuses
+# a caller without a session before any of the body is read.
 UPLOAD_PATH = re.compile(
     r"/api/(me/photo|tests/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/(pdf|key-source))"
 )
@@ -66,6 +82,15 @@ def body_limit(path: str) -> int:
     return IMPORT_LIMIT if IMPORT_PATH.fullmatch(path) else BODY_LIMIT
 
 
+async def discard(receive: Receive) -> None:
+    """Reads the rest of a body and keeps none of it. A caller that asked to close the connection, as the
+    Vite dev proxy does, loses the answer when the server closes with part of the body unread."""
+    with suppress(TimeoutError):
+        async with asyncio.timeout(DISCARD_SECONDS):
+            while (await receive()).get("more_body"):
+                pass
+
+
 class BodyLimit:
     """Rejects oversized requests before any handler buffers them."""
 
@@ -79,21 +104,35 @@ class BodyLimit:
         if scope["method"] == "PUT" and UPLOAD_PATH.fullmatch(scope["path"]):
             await self.app(scope, receive, send)
             return
-        limit = body_limit(scope["path"])
-        messages: list[Message] = []
-        size = 0
+        request = Request(scope)
+        length = request.headers.get("content-length", "")
+        declared = int(length) if length.isdecimal() else 0
+        most, allowed = body_limit(scope["path"]), BODY_LIMIT
+        body = bytearray()
+        message: Message = {"type": "http.request", "more_body": True}
         while True:
-            message = await receive()
-            messages.append(message)
-            if message["type"] != "http.request":
-                break
-            size += len(message.get("body", b""))
-            if size > limit:
-                response = JSONResponse({"error": "too_large"}, status_code=413)
-                await response(scope, receive, send)
+            size = max(declared, len(body))
+            if allowed < size <= most:
+                # A cookie alone proves nothing, so the session is looked up.
+                if (await run_in_threadpool(session_identity, request)) is not None:
+                    allowed = most
+            if size > allowed:
+                if allowed < declared <= DISCARD_LIMIT:
+                    await discard(receive)
+                refusal = _error(413, "too_large") if size > most else _error(401, "unauthenticated")
+                await refusal(scope, receive, send)
                 return
             if not message.get("more_body"):
                 break
+            message = await receive()
+            body += message.get("body", b"")
+        # One message: a body in tiny pieces would cost far more than its bytes if each piece were kept.
+        whole: Message = {"type": "http.request", "body": bytes(body), "more_body": False}
+        body.clear()
+        messages = [whole]
+        if message["type"] != "http.request":  # the caller went away
+            whole["more_body"] = True
+            messages.append(message)
 
         async def replay() -> Message:
             return messages.pop(0) if messages else await receive()

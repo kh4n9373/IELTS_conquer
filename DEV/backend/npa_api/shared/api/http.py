@@ -72,14 +72,17 @@ def access(rule: Access, limit: int | None = None, per: LimitPer = "ip") -> Call
     return mark
 
 
+def session_identity(request: Request) -> Identity | None:
+    """Who the cookie belongs to. Asks the database, so never call it on the event loop."""
+    guard: Guard = request.app.state.guard
+    token = request.cookies.get(SESSION_COOKIE)
+    return guard.identity_of(token) if token else None
+
+
 def _authorize(request: Request, rule: Access) -> None:
     if rule == "public":
         return
-    guard: Guard = request.app.state.guard
-    token = request.cookies.get(SESSION_COOKIE)
-    if not token:
-        raise HttpError(401, "unauthenticated")
-    identity = guard.identity_of(token)
+    identity = session_identity(request)
     if identity is None:
         raise HttpError(401, "unauthenticated")
     if identity.role not in rule:
