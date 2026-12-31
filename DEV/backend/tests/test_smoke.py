@@ -47,7 +47,10 @@ signal.alarm = lambda seconds: alarm(2 if seconds <= 30 else 0)  # no test waits
 
 
 def smoke(folder: Path, **settings: str) -> str:
-    for name, script in (("docker", DOCKER), ("curl", "#!/bin/sh\n"), ("sitecustomize.py", NETWORK)):
+    # systemctl: CI has one and a Mac does not, and without the backup timer the script says so.
+    ok = "#!/bin/sh\n"
+    fakes = {"docker": DOCKER, "curl": ok, "systemctl": ok, "sitecustomize.py": NETWORK}
+    for name, script in fakes.items():
         (folder / name).write_text(script)
         (folder / name).chmod(0o755)
     env = {
