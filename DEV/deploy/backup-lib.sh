@@ -5,6 +5,12 @@ export COMPOSE_PROGRESS=quiet
 sql() { compose exec -T db psql -qtAX -v ON_ERROR_STOP=1 -U npa_owner -d npa "$@"; }
 sha() { if type sha256sum >/dev/null 2>&1; then sha256sum "$@"; else shasum -a 256 "$@"; fi; }
 
+# Everyone has to sign in again, and no link that sets a password works any more.
+end_sessions() {
+  sql -c "update sessions set revoked_at = now() where revoked_at is null" \
+    -c "update password_resets set used_at = now() where used_at is null"
+}
+
 # The names of the finished copies in a folder, oldest first.
 copies() { find "$1/" -maxdepth 1 -type d 2>/dev/null | sed 's#.*/##' | grep -Ex '[0-9]{8}T[0-9]{6}Z' | sort || true; }
 

@@ -43,6 +43,8 @@ got=$(sql -c "$(count_rows $(grep -Eo '"[a-z_.]+"' <<<"$want" | tr -d '"'))") ||
 Lúc sao lưu: $want
 Khôi phục:   $got"
 echo "Số dòng khớp lúc sao lưu: $got"
+# The backup may be from before new-passwords.sh, with a session in it that a thief had made.
+end_sessions || die "đã khôi phục dữ liệu nhưng chưa hủy được các phiên đăng nhập cũ."
 
 echo "Đang dựng và chạy..."
 # Also runs the migrations, which give npa_app the password of this copy: the backup holds none.

@@ -12,13 +12,6 @@ cd "$(dirname "$0")"
 . ./lib.sh
 apt() { DEBIAN_FRONTEND=noninteractive apt-get -qq -o DPkg::Lock::Timeout=600 "$@" >/dev/null; }
 
-setting() { [ ! -f .env ] || sed -n "s/^$1=//p" .env; }
-# Whole file at once, so a full disk cannot leave half of it. No secret reaches a command line: printf is built in.
-save() (
-  umask 077
-  { [ ! -f .env ] || grep -v "^$1=" .env || true; printf '%s=%s\n' "$1" "$2"; } >.env.new && mv .env.new .env
-)
-
 [ "$(id -u)" = 0 ] || die "cần quyền root. Gõ: sudo -i, vào lại thư mục này rồi chạy lại."
 lock
 
