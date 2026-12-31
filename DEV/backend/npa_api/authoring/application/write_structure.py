@@ -90,13 +90,17 @@ def write_structure(
 
     # An imported answer stays, and so does any answer against an empty one, but it waits for a review.
     stands = {n for n in unseen if n not in same and (imported(n) or not sent[n].answers)}
+    # Turned down here, then decided on by another page: the answer stays that page's.
+    others = {
+        n for n in refused & same - unseen.keys() if (c := stored[n].correction) and c.page is not None
+    }
     if key is not None:
         cleared += keys.clear_reviews(key.id, stands)
     if latest := {use[n]: max(last[n], at.number) for n, at in typing.items() if n in use}:
         tests.record_decisions(test_id, me, latest)
 
     def to_store(q: QuestionBody) -> bool:
-        if q.number in stands or q.number in late or q.number in (refused & same) - unseen.keys():
+        if q.number in stands | late | others:
             return False
         if q.answerFrom is None:
             return q.number not in stored or q.answers != stored[q.number].answers

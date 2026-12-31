@@ -558,6 +558,20 @@ def test_a_pick_after_a_refused_approval_replaces_an_import_the_page_had_typed_t
     assert state(h, cookie, tid) == {1: ("A", True, False)}
 
 
+def test_an_import_typed_again_is_an_answer_of_that_page_also_after_a_refused_approval(
+    h: Harness, cookie: str, tid: str
+) -> None:
+    """Two pages typed after the import, so between them the last one to arrive is written."""
+    revision = key(h, cookie, tid)["keyRevision"]
+    import_key(h, cookie, tid)
+    assert approve(h, cookie, tid, "C", 3, page=OTHER_PAGE) == 409
+    seen = key(h, cookie, tid)["keyRevision"]
+    pick(h, cookie, tid, "B", 2, at=1, revision=seen, page=OTHER_PAGE)
+    assert state(h, cookie, tid) == {1: ("B", False, False)}
+    pick(h, cookie, tid, "A", 1, revision=revision)
+    assert state(h, cookie, tid) == {1: ("A", True, False)}
+
+
 def test_an_approval_after_a_refused_one_lets_the_answer_follow_its_options(
     h: Harness, cookie: str, tid: str
 ) -> None:
