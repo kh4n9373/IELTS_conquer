@@ -33,6 +33,7 @@ case "$*" in
   *" ps -q api") echo c1 ;;
   *" up "*) sleep "${UP_TAKES:-0}"; [ -z "${UP_FAILS:-}" ] || exit 1 ;;
   *psql*)
+    case "$*" in *"-d npa") cat >/dev/null ;; esac # SQL on stdin: read it all, as psql does
     if [ -n "${OPEN_AFTER_BACKUP:-}" ] && grep -q "^backup" "$CALLS"; then echo "$OPEN_AFTER_BACKUP"; exit; fi
     if grep -q " build" "$CALLS"; then echo "${OPEN_AFTER_BUILD-0}"; exit; fi
     echo "${OPEN_ATTEMPTS-0}"; [ -n "${OPEN_ATTEMPTS-0}" ] ;;
