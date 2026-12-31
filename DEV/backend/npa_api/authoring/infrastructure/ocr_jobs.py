@@ -9,9 +9,14 @@ from ..domain.ocr import ErrorCode, Rows
 from ..domain.test import Status
 
 
-def claim_job(conn: Conn, now: datetime, lease_until: datetime) -> Claim | None:
+def claim_job(conn: Conn, now: datetime, lease_until: datetime, *, scans: bool) -> Claim | None:
+    """Without `scans` only a test file with a text layer is taken. The role of the worker on the Mac may only
+    call the form with two arguments."""
     row = conn.execute(
-        "select id, asset_id, teacher_id, attempts from app.ocr_claim(%s, %s)", (now, lease_until)
+        "select id, asset_id, teacher_id, attempts from app.ocr_claim(%s, %s)"
+        if scans
+        else "select id, asset_id, teacher_id, attempts from app.ocr_claim(%s, %s, false)",
+        (now, lease_until),
     ).fetchone()
     return Claim(**row) if row else None
 

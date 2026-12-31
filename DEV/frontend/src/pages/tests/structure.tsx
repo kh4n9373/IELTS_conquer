@@ -117,6 +117,8 @@ export function StructurePage() {
   const readerOff = useReaderOff(test);
   if (test.authoring === 'pdf' && test.status === 'draft') {
     if (!test.studentPdf) return <PdfUpload />;
+    // A scan needs a worker with MinerU, which the server does not have: until one takes it, nobody is reading it.
+    if (isWaiting(test) && !test.studentPdf.hasTextLayer) return <ReaderOff scan />;
     if (test.ocr && ['queued', 'running'].includes(test.ocr.state)) return readerOff ? <ReaderOff /> : <Processing />;
   }
   if (test.authoring === 'manual' && test.status === 'draft') return <ManualDraft />;
@@ -195,11 +197,14 @@ function PdfUpload({ compact = false }: { compact?: boolean }) {
 /** The longest one file may hold the worker (`LEASE` in the backend's `ocr_jobs.py`). Behind one file, a normal wait ends sooner. */
 const READER_OFF_MS = 15 * 60_000;
 
-/** True once the file has waited `READER_OFF_MS` and no worker ever took it (a failed try leaves an `errorCode`).
+/** No worker ever took the file: a failed try leaves an `errorCode`. */
+const isWaiting = (test: TestDetail) => test.ocr?.state === 'queued' && test.ocr.errorCode === null;
+
+/** True once the file has waited `READER_OFF_MS`.
  * shortcut: the API gives no waiting time, so this browser keeps when it first saw the file wait. Another browser
  * counts from its own first look: return the job's `created_at` if that bites. */
 function useReaderOff(test: TestDetail): boolean {
-  const waiting = test.ocr?.state === 'queued' && test.ocr.errorCode === null;
+  const waiting = isWaiting(test);
   const [off, setOff] = useState(false);
   useEffect(() => {
     const key = `panxg-pdf-waits-since:${test.id}`;
@@ -217,14 +222,14 @@ function useReaderOff(test: TestDetail): boolean {
   return waiting && off;
 }
 
-function ReaderOff() {
+function ReaderOff({ scan = false }: { scan?: boolean }) {
   const p = useI18n().t.tests.pdfFlow;
   return (
     <section className="panel processing" role="status">
       <span className="tag">{p.waiting}</span>
-      <h2>{p.readerOffTitle}</h2>
-      <p className="muted">{p.readerOffBody}</p>
-      <p className="muted">{p.readerOffNow}</p>
+      <h2>{scan ? p.scanTitle : p.readerOffTitle}</h2>
+      <p className="muted">{scan ? p.scanBody : p.readerOffBody}</p>
+      <p className="muted">{scan ? p.scanNow : p.readerOffNow}</p>
       <Link className="button-link" to="/tests/new?authoring=manual" viewTransition>
         <span>{p.writeOwn}</span>
         <Icon name="arrow" />

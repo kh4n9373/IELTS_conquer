@@ -28,6 +28,11 @@ WITH_INVITE = {
 READING = "Đang đọc đề và tách câu hỏi"
 READER_OFF = {"vi": "Hệ thống đọc đề đang chưa chạy", "en": "The reading service is not running right now"}
 
+SCAN = {
+    "vi": "PDF này là bản scan nên trang chưa đọc được",
+    "en": "This PDF is a scan, so the site cannot read it yet",
+}
+
 
 @pytest.fixture(scope="module")
 def browser(servers: None) -> Any:
@@ -141,6 +146,37 @@ def test_a_file_nobody_reads_says_so_and_leads_on(browser: Browser) -> None:
     page.reload()
     page.clock.fast_forward("20:00")
     page.wait_for_timeout(500)
+    expect(page.get_by_text(READING)).to_be_visible()
+    page.context.close()
+
+
+@pytest.mark.e2e
+def test_a_scan_that_no_worker_can_read_says_so_at_once_and_leads_on(browser: Browser) -> None:
+    page, _ = seed(browser, "waiting-scan@test.local", [])
+    body = {
+        "title": "Đề scan",
+        "sourceType": "self_authored",
+        "testType": "course",
+        "durationMinutes": 30,
+        "authoring": "pdf",
+    }
+    test = api(page, "POST", "/api/tests", body, 201)["id"]
+    page.goto(f"{WEB_URL}/tests/{test}/structure")
+    page.get_by_label("PDF đề thi").set_input_files(
+        {"name": "scan.pdf", "mimeType": "application/pdf", "buffer": make_pdf(pages=2, text=None)}
+    )
+    page.get_by_role("button", name="Tải lên và xử lý").click()
+    expect(page.get_by_text(SCAN["vi"])).to_be_visible()
+    for wrong in (READING, READER_OFF["vi"]):
+        expect(page.get_by_text(wrong)).to_have_count(0)
+    shots(page, "scan-waits", SCAN)
+    expect(page.get_by_role("link", name="Tạo đề tự soạn")).to_be_visible()
+    # A worker with MinerU has it: now it is being read.
+    page.route(
+        f"**/api/tests/{test}",
+        lambda r: r.fulfill(json=r.fetch().json() | {"ocr": {"state": "running", "errorCode": None}}),
+    )
+    page.reload()
     expect(page.get_by_text(READING)).to_be_visible()
     page.context.close()
 

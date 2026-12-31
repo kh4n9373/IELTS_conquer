@@ -40,7 +40,7 @@ class RunOcrJob:
 
     begin: BeginOcr
     store: FileStore
-    provider: OcrProvider
+    provider: OcrProvider | None  # None: only a file with a text layer can be read
     parser: Parser | None  # None: only the page text is stored
     pdf_lines: ReadPdfLines
     now: Clock
@@ -72,6 +72,8 @@ class RunOcrJob:
             self._store_text(job, file.test_id, rows, self.now())
 
     def _scan(self, key: str) -> list[OcrPage]:
+        if self.provider is None:  # the claim leaves these files alone
+            raise OcrError("provider_error")
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "source.pdf"
             try:

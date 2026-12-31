@@ -47,11 +47,13 @@ def migrate_command() -> None:
     url = _required("DATABASE_OWNER_URL")
     migrate(url)
     print("Migrations applied")
-    app_password = os.environ.get("APP_DB_PASSWORD")
-    if app_password:
-        with psycopg.connect(url) as conn:
-            conn.execute(sql.SQL("alter role npa_app password {}").format(sql.Literal(app_password)))
-        print("Password of npa_app set")
+    for role, name in (("npa_app", "APP_DB_PASSWORD"), ("npa_reader", "READER_DB_PASSWORD")):
+        if password := os.environ.get(name):
+            with psycopg.connect(url) as conn:
+                conn.execute(
+                    sql.SQL("alter role {} password {}").format(sql.Identifier(role), sql.Literal(password))
+                )
+            print(f"Password of {role} set")
 
 
 def create_admin_command() -> None:
