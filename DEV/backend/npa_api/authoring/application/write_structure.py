@@ -5,7 +5,7 @@ from typing import Any
 from uuid import UUID
 
 from ...shared.domain.answers import lettered, typed_ahead
-from ..domain.answer_key import StoredAnswer, split_sent
+from ..domain.answer_key import Correction, StoredAnswer, split_sent
 from ..domain.structure import changed_questions, kept_questions
 from .ports import KeyStore, TestStore
 from .structure import QuestionBody, StructureBody
@@ -28,6 +28,8 @@ def write_structure(
     id_of = {number: i for i, number in ids.items()}
     use = {**new_ids, **{n: id_of[was] for n, was in kept.items()}}
     tests.replace_structure(test_id, teacher_id, body, use)
+    if {was: n for n, was in kept.items()} != {n: n for n in ids.values()}:
+        tests.mark_renumbered(test_id)
     new = {number: (kind, limit, options) for _, number, kind, limit, _, _, options in body.rows()}
 
     sent = {q.number: q for s in body.sections for q in s.questions}
@@ -86,10 +88,11 @@ def write_structure(
         # Another page typed the stored answer and this one had not seen it. The last save wins, as between
         # any two pages, but it waits for a review, also when it is sent again.
         guessed = {n: unseen[n] for n in typed if n in unseen and unseen[n].page not in (page, None)}
-        keys.upsert(key.id, {n: a for n, a in typed.items() if n not in guessed}, "manual")
-        for n, correction in guessed.items():
-            keys.upsert(key.id, {n: typed[n]}, "manual", correction)
-            if typed[n] != stored[n].answers:
+        for n, answers in typed.items():
+            at = sent[n].typedAt
+            decided = Correction(0, page, at.number) if page is not None and at else None
+            keys.upsert(key.id, {n: answers}, "manual", guessed.get(n, decided))
+            if n in guessed and answers != stored[n].answers:
                 keys.flag(key.id, n)
         # The teacher typed these beside their questions, so they need no second review in step 3.
         own = [n for n in typed if sent[n].answerFrom in (None, "typing") and n not in guessed]

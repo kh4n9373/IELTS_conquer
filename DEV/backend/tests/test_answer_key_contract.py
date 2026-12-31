@@ -192,21 +192,23 @@ def test_key_json(h: Harness, me: authoring.Teacher) -> None:
     job(h, file, "queued")
     found = get(h, me, tid, "/key")
     region = {"sourcePage": 3, "sourceBbox": OLD_BOX}
+    questions = h.owner_rows("select number, id::text from questions where test_id = %s", (tid,))
+    of = {q["number"]: q["id"] for q in questions}
     assert found == {
         "version": 2,
         "approvedAt": None,
         "items": [
-            {"number": 2, "answers": ["TRUE"], "origin": "text_layer", "flagged": False, "note": "why",
-             "reviewed": True, "reviewedAt": "2026-01-01T00:00:00Z", **region},
-            {"number": 12, "answers": ["Moss", "fern"], "origin": "scan", "flagged": True, "note": "why",
-             "reviewed": False, "reviewedAt": None, **region},
+            {"number": 2, "questionId": of[2], "answers": ["TRUE"], "origin": "text_layer", "flagged": False,
+             "note": "why", "reviewed": True, "reviewedAt": "2026-01-01T00:00:00Z", **region},
+            {"number": 12, "questionId": of[12], "answers": ["Moss", "fern"], "origin": "scan", "flagged": True,
+             "note": "why", "reviewed": False, "reviewedAt": None, **region},
         ],
         "keyRevision": 0,
         "scan": {"state": "queued", "errorCode": "e_queued"},
         "source": {"kind": "key_source", "pageCount": 1, "hasTextLayer": None, "revision": str(file)},
     }  # fmt: skip
     assert list(found["items"][0]) == [
-        "number", "answers", "origin", "flagged", "note", "reviewed", "reviewedAt", "sourcePage",
+        "number", "questionId", "answers", "origin", "flagged", "note", "reviewed", "reviewedAt", "sourcePage",
         "sourceBbox",
     ]  # fmt: skip
     assert list(found["source"]) == ["kind", "pageCount", "hasTextLayer", "revision"]

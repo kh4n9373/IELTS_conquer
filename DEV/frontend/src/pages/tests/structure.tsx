@@ -63,6 +63,12 @@ const stored = new Map<number, { id: string | null; answers: string | null; type
 /** The number of the last save started for each test. Leaving the step can start one while another is running. */
 const lastSave = new Map<string, number>();
 
+/** Answers typed here that the server has not confirmed yet, by question id. */
+export function unconfirmedAnswers(testId: string): Map<string, string[]> {
+  const typed = (unsaved.get(testId) ?? []).flatMap((s) => s.qs).filter((q) => q.typedAt && q.typedAt !== stored.get(q.uid)?.typedAt);
+  return new Map(typed.flatMap((q) => { const id = stored.get(q.uid)?.id; return id ? [[id, keyAnswers(q)] as const] : []; }));
+}
+
 /** Points each grouped question at its group's first question by uid, so renumbering keeps the set. */
 function withGroups(qs: DraftQ[], groups: (number | null)[]): DraftQ[] {
   const uidOf = new Map(qs.map((q) => [q.number, q.uid]));

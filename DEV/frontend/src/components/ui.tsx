@@ -95,7 +95,9 @@ export function LiveInput({ value, onEdit, onLeave, ...props }: { value: string;
       {...props}
       value={held ?? value}
       onFocus={() => setHeld(value)}
-      onChange={(e) => { setHeld(e.target.value); onEdit(e.target.value); }}
+      // Not onChange: React leaves out typing that ends with the same text, such as B over a selected B.
+      onInput={(e) => { setHeld(e.currentTarget.value); onEdit(e.currentTarget.value); }}
+      onChange={() => {}}
       onBlur={() => { setHeld(null); onLeave?.(); }}
     />
   );

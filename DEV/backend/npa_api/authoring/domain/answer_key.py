@@ -41,9 +41,13 @@ class AnswerKey:
 
 @dataclass(frozen=True)
 class Correction:
-    """An answer changed outside the Questions step. `revision` counts these changes of one test.
-    `page` and `number`: which open page typed it, and when in that page's own count. None: a file import,
-    or a page too old to say."""
+    """Who last decided on an answer: typed it in either step, approved it on the key page or imported it.
+    `page` and `number`: which open page, and when in that page's own count. None: a file import, or a page
+    too old to say. `revision` counts the changes made outside the Questions step, 0 for one made in it.
+
+    Two decisions of one page: the later one stands, whatever arrives last. Between two pages nobody knows
+    which is newer: the last to arrive is written. It waits for a review if its page had not
+    seen the other."""
 
     revision: int
     page: int | None = None
@@ -54,6 +58,13 @@ class Correction:
         if self.page == page and self.number is not None:
             return number >= self.number
         return revision >= self.revision
+
+    def replaces(self, page: int, number: int) -> bool:
+        """Whether this is the same decision as number `number` of `page`, or a later one of that page."""
+        return self.page == page and self.number is not None and self.number >= number
+
+    def replaced_by(self, page: int, number: int) -> bool:
+        return self.page == page and self.number is not None and self.number < number
 
 
 @dataclass(frozen=True)

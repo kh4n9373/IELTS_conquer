@@ -179,6 +179,7 @@ DOMAIN_ERRORS: dict[str, tuple[int, str]] = {
     "key_has_text_layer": (409, "key_has_text_layer"),
     "ocr_in_progress": (409, "ocr_in_progress"),
     "key_changed": (409, "key_changed"),
+    "question_gone": (409, "question_gone"),
     "key_unchanged": (409, "key_unchanged"),
     "answer_not_option": (409, "answer_not_option"),
     "ocr_not_retryable": (409, "ocr_not_retryable"),

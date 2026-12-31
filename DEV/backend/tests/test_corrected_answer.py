@@ -1,4 +1,4 @@
-"""#260, #255: an older answer of the Questions step never replaces one corrected later elsewhere."""
+"""#260, #255, #261: an older answer never replaces a newer one, nor reaches another question."""
 
 from typing import Any
 
@@ -267,6 +267,191 @@ def test_the_revision_goes_up_with_each_correction_only(h: Harness, cookie: str,
     correct(h, cookie, tid, "A", None)
     pick(h, cookie, tid, "B", 3, at=3, revision=2)
     assert key(h, cookie, tid)["keyRevision"] == 2
+
+
+# ---- #261: two saves of step 3, and an approval, in any order of arrival ----
+
+
+def approve(h: Harness, cookie: str, tid: str, answer: str, at: int | None, **more: Any) -> int:
+    """One question approved on the key page: the page says when, and which question."""
+    page, number = more.pop("page", PAGE), more.pop("number", 1)
+    body: Json = {"items": [{"number": number, "answers": [answer]} | more]}
+    if at is not None:
+        body["save"] = {"page": page, "number": at}
+    return h.call(cookie, "POST", f"/api/tests/{tid}/key/review", body).status
+
+
+@pytest.mark.parametrize("approved", [False, True])
+def test_an_older_correction_that_lands_last_is_not_written(
+    h: Harness, cookie: str, tid: str, approved: bool
+) -> None:
+    correct(h, cookie, tid, "B", 2)
+    if approved:
+        assert approve(h, cookie, tid, "B", None) == 200
+    before = key(h, cookie, tid)
+    correct(h, cookie, tid, "A", 1)
+    assert key(h, cookie, tid) == before
+    assert state(h, cookie, tid) == {1: ("B", approved, False)}
+    correct(h, cookie, tid, "C", 3)  # the page goes on
+    assert state(h, cookie, tid) == {1: ("C", False, False)}
+
+
+def test_a_correction_delivered_twice_keeps_its_review(h: Harness, cookie: str, tid: str) -> None:
+    correct(h, cookie, tid, "B", 2)
+    assert approve(h, cookie, tid, "B", 3) == 200
+    correct(h, cookie, tid, "B", 2)
+    assert state(h, cookie, tid) == {1: ("B", True, False)}
+
+
+def test_only_the_older_answers_of_a_correction_are_left_out(h: Harness, cookie: str, tid: str) -> None:
+    correct(h, cookie, tid, "B", 2)
+    correct(h, cookie, tid, "A", 1, number=2)  # another question: nothing newer is known about it
+    assert state(h, cookie, tid) == {1: ("B", False, False), 2: ("A", False, False)}
+    both = {"items": [{"number": n, "answers": ["C"]} for n in (1, 2)], "save": {"page": PAGE, "number": 2}}
+    assert h.call(cookie, "PUT", f"/api/tests/{tid}/key/items", both).status == 200
+    assert state(h, cookie, tid) == {1: ("B", False, False), 2: ("C", False, False)}
+
+
+def test_a_slow_correction_never_replaces_a_newer_answer_of_step_2(h: Harness, cookie: str, tid: str) -> None:
+    pick(h, cookie, tid, "B", 2, at=1)  # typed after the page had sent its correction 1
+    correct(h, cookie, tid, "A", 1)
+    assert state(h, cookie, tid) == {1: ("B", True, False)}
+    correct(h, cookie, tid, "C", 3)
+    assert state(h, cookie, tid) == {1: ("C", False, False)}
+
+
+def test_between_two_pages_the_last_correction_to_arrive_wins_unreviewed(
+    h: Harness, cookie: str, tid: str
+) -> None:
+    correct(h, cookie, tid, "B", 9, OTHER_PAGE)
+    assert approve(h, cookie, tid, "B", 10, page=OTHER_PAGE) == 200
+    correct(h, cookie, tid, "A", 1)
+    assert state(h, cookie, tid) == {1: ("A", False, False)}
+
+
+def test_the_answer_typed_again_in_step_3_beats_a_slow_save_of_step_2(
+    h: Harness, cookie: str, tid: str
+) -> None:
+    """Step 3 still shows C. The teacher types C again while the save of A is on its way."""
+    correct(h, cookie, tid, "C", 2)
+    pick(h, cookie, tid, "A", 1)
+    assert state(h, cookie, tid) == {1: ("C", True, False)}  # C was reviewed and did not change
+
+
+@pytest.mark.parametrize("corrected", [False, True])
+def test_an_approved_answer_beats_a_slow_save_of_step_2(
+    h: Harness, cookie: str, tid: str, corrected: bool
+) -> None:
+    if corrected:
+        correct(h, cookie, tid, "C", 1, OTHER_PAGE)
+    assert approve(h, cookie, tid, "C", 3) == 200
+    revision = key(h, cookie, tid)["keyRevision"]
+    saved = pick(h, cookie, tid, "A", 2, at=1, revision=revision, prompt="Pick one")
+    assert saved["keptAnswers"] == [{"number": 1, "answers": ["C"]}]
+    assert saved["sections"][0]["questions"][0]["prompt"] == "Pick one"
+    assert state(h, cookie, tid) == {1: ("C", True, False)}
+    pick(h, cookie, tid, "A", 4, at=3, revision=revision)  # picked again after the approval
+    assert state(h, cookie, tid) == {1: ("A", True, False)}
+
+
+def test_an_approval_after_the_save_of_step_2_landed_approves_neither(
+    h: Harness, cookie: str, tid: str
+) -> None:
+    pick(h, cookie, tid, "A", 1)
+    assert state(h, cookie, tid) == {1: ("A", True, False)}
+    assert approve(h, cookie, tid, "C", 2) == 409
+    assert state(h, cookie, tid) == {1: ("A", False, False)}
+
+
+@pytest.mark.parametrize("who", ["an approval from before the pick", "another page", "all at once"])
+def test_a_refused_approval_that_is_not_newer_changes_nothing(
+    h: Harness, cookie: str, tid: str, who: str
+) -> None:
+    pick(h, cookie, tid, "A", 3, at=2)
+    at = {"an approval from before the pick": 1, "another page": 9, "all at once": None}[who]
+    page = OTHER_PAGE if who == "another page" else PAGE
+    assert approve(h, cookie, tid, "C", at, page=page) == 409
+    assert state(h, cookie, tid) == {1: ("A", True, False)}
+
+
+def test_a_slow_approval_does_not_make_a_correction_look_older(h: Harness, cookie: str, tid: str) -> None:
+    correct(h, cookie, tid, "B", 4)
+    assert approve(h, cookie, tid, "B", 2) == 200
+    correct(h, cookie, tid, "A", 3)
+    assert state(h, cookie, tid) == {1: ("B", True, False)}
+
+
+# ---- #261: an answer reaches the question it was typed for ----
+
+
+def renumber(h: Harness, cookie: str, tid: str, number: int = 1, **more: Any) -> dict[int, str]:
+    """Deletes question 1, so question 2 becomes question 1. Returns the ids from before."""
+    was = ids(h, cookie, tid)
+    two = question("", id=was[2], uid=2, answers=[], answerFrom="stored")
+    save(h, cookie, tid, [two], number, **more)
+    return was
+
+
+def send_items(h: Harness, cookie: str, tid: str, *items: Json, **more: Any) -> Any:
+    return h.call(cookie, "PUT", f"/api/tests/{tid}/key/items", {"items": list(items), **more})
+
+
+def test_a_correction_and_an_approval_follow_the_question(h: Harness, cookie: str, tid: str) -> None:
+    was = renumber(h, cookie, tid)
+    item = {"number": 2, "id": was[2], "answers": ["B"]}
+    assert send_items(h, cookie, tid, item, save={"page": PAGE, "number": 2}).status == 200
+    assert state(h, cookie, tid) == {1: ("B", False, False)}
+    assert approve(h, cookie, tid, "B", 3, number=2, id=was[2]) == 200
+    assert state(h, cookie, tid) == {1: ("B", True, False)}
+
+
+def test_what_is_meant_for_a_deleted_question_is_refused(h: Harness, cookie: str, tid: str) -> None:
+    was = renumber(h, cookie, tid)
+    two = {"number": 2, "id": was[2], "answers": ["B"]}
+    gone = {"number": 1, "id": was[1], "answers": ["B"]}
+    assert send_items(h, cookie, tid, two).status == 200
+    before = key(h, cookie, tid)
+    for items in ([gone], [two | {"answers": ["C"]}, gone]):
+        res = send_items(h, cookie, tid, *items)
+        assert (res.status, res.json) == (409, {"error": "question_gone"})
+    # The question that has its number now holds the same answer. It is still not approved.
+    assert approve(h, cookie, tid, "B", 3, id=was[1]) == 409
+    assert key(h, cookie, tid) == before
+
+
+def test_the_question_of_another_test_is_refused(h: Harness, cookie: str, tid: str) -> None:
+    body = {"title": "Two", "sourceType": "self_authored", "testType": "course",
+            "durationMinutes": 60, "authoring": "manual"}  # fmt: skip
+    other = str(h.call(cookie, "POST", "/api/tests", body).json["id"])
+    save(h, cookie, other, [question("A")], 1)
+    item = {"number": 1, "id": ids(h, cookie, other)[1], "answers": ["B"]}
+    assert send_items(h, cookie, tid, item).json == {"error": "question_gone"}
+    assert state(h, cookie, other) == {1: ("A", True, False)}
+    assert state(h, cookie, tid) == {1: ("C", True, False)}
+
+
+def test_two_answers_for_one_question_are_refused(h: Harness, cookie: str, tid: str) -> None:
+    one = ids(h, cookie, tid)[1]
+    items = [{"number": n, "id": one, "answers": ["B"]} for n in (1, 2)]
+    assert send_items(h, cookie, tid, *items).status == 400
+    assert state(h, cookie, tid) == {1: ("C", True, False)}
+
+
+def test_a_page_that_knows_only_numbers_is_refused_once_they_moved(
+    h: Harness, cookie: str, tid: str
+) -> None:
+    """A page opened before this sends no ids. It may not know that its question has another number now."""
+    correct(h, cookie, tid, "B", 1, number=2)
+    correct(h, cookie, tid, "B", 2)
+    renumber(h, cookie, tid, 3)
+    before = key(h, cookie, tid)
+    res = send_items(h, cookie, tid, {"number": 1, "answers": ["A"]}, save={"page": PAGE, "number": 4})
+    assert (res.status, res.json) == (409, {"error": "key_changed"})
+    assert approve(h, cookie, tid, "B", None) == 409
+    assert key(h, cookie, tid) == before
+    # A pasted list names the questions by their number on purpose.
+    pasted = h.call(cookie, "PUT", f"/api/tests/{tid}/key/items", {"pasted": "1. A"})
+    assert (pasted.status, state(h, cookie, tid)) == (200, {1: ("A", False, False)})
 
 
 # ---- pages opened before this, and wrong input ----

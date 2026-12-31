@@ -1,5 +1,6 @@
 """Answer key endpoints (Bảng đáp án): read the request, call one use case, return its answer."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Annotated, Any
 from uuid import UUID
@@ -43,11 +44,19 @@ class KeyItemBody(Body):
     answers: Annotated[list[str], Field(max_length=100)]
 
 
+class DraftItemBody(KeyItemBody):
+    """`id` is the question the teacher saw, whatever its number is now. Pages opened before it existed send
+    none."""
+
+    id: Annotated[UUID, Field(strict=False)] | None = None
+
+
 KeyItems = Annotated[list[KeyItemBody], Field(min_length=1, max_length=MAX_QUESTIONS)]
+DraftItems = Annotated[list[DraftItemBody], Field(min_length=1, max_length=MAX_QUESTIONS)]
 
 
 class TypedBody(Body):
-    items: KeyItems | None = None
+    items: DraftItems | None = None
     pasted: Annotated[str, Field(min_length=1, max_length=20_000)] | None = None
     save: SaveNumber | None = None
 
@@ -59,9 +68,11 @@ class TypedBody(Body):
 
 
 class ReviewBody(Body):
-    """Each number comes with the answers the teacher saw, so a changed row is never approved."""
+    """Each number comes with the answers the teacher saw, so a changed row is never approved.
+    `save` comes with one approved question, not with the button that approves all of them."""
 
-    items: KeyItems
+    items: DraftItems
+    save: SaveNumber | None = None
 
 
 class CorrectionBody(CamelBody):
@@ -69,7 +80,7 @@ class CorrectionBody(CamelBody):
     items: KeyItems
 
 
-def by_number(items: list[KeyItemBody]) -> dict[int, list[str]]:
+def by_number(items: Sequence[KeyItemBody]) -> dict[int, list[str]]:
     """The answers exactly as sent."""
     found = {item.number: item.answers for item in items}
     if len(found) != len(items):
@@ -77,7 +88,11 @@ def by_number(items: list[KeyItemBody]) -> dict[int, list[str]]:
     return found
 
 
-def typed_answers(items: list[KeyItemBody] | None, pasted: str | None = None) -> dict[int, list[str]]:
+def ids_of(items: list[DraftItemBody]) -> dict[int, UUID]:
+    return {item.number: item.id for item in items if item.id is not None}
+
+
+def typed_answers(items: Sequence[KeyItemBody] | None, pasted: str | None = None) -> dict[int, list[str]]:
     try:
         if pasted is not None:
             return parse_pasted_key(pasted)
@@ -95,13 +110,14 @@ def get_key(id: UUID, use: UseCases, identity: IdentityDep) -> Any:
 @router.put("/api/tests/{id}/key/items")
 @access(TEACHER)
 def put_key_items(id: UUID, body: TypedBody, use: UseCases, identity: IdentityDep) -> Any:
-    return use.type_answers(identity, id, typed_answers(body.items, body.pasted), body.save)
+    ids = None if body.items is None else ids_of(body.items)
+    return use.type_answers(identity, id, typed_answers(body.items, body.pasted), body.save, ids)
 
 
 @router.post("/api/tests/{id}/key/review")
 @access(TEACHER)
 def review_key(id: UUID, body: ReviewBody, use: UseCases, identity: IdentityDep) -> Any:
-    return use.review(identity, id, by_number(body.items))
+    return use.review(identity, id, by_number(body.items), ids_of(body.items), body.save)
 
 
 @router.post("/api/tests/{id}/key/import")

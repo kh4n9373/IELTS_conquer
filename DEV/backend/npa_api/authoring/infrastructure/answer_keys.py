@@ -135,6 +135,16 @@ class PostgresAnswerKeys:
             (at, by, version_id, list(numbers)),
         )
 
+    def decide(self, version_id: UUID, numbers: Collection[int], page: int, number: int) -> None:
+        self.tx.execute(
+            """update keys.answer_key_items
+               set corrected_revision = coalesce(corrected_revision, 0),
+                   corrected_page = %(page)s, corrected_number = %(number)s
+               where version_id = %(version)s and question_number = any(%(numbers)s)
+                 and (corrected_page is distinct from %(page)s or corrected_number < %(number)s)""",
+            {"version": version_id, "numbers": list(numbers), "page": page, "number": number},
+        )
+
     def review_typed(self, version_id: UUID, teacher_id: UUID, numbers: Collection[int]) -> None:
         self.tx.execute(
             """update keys.answer_key_items set reviewed_at = now(), reviewed_by = %s, flagged = false

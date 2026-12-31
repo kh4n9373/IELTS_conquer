@@ -16,7 +16,7 @@ from ..domain.asset import Asset
 from ..domain.key_import import KeyLine, parse_key_lines
 from .apply_drafts import apply_drafts
 from .files import require_store
-from .ports import AssetStore, Begin, OcrQueue, ReadPdfLines, Row, Work
+from .ports import AssetStore, Begin, OcrQueue, ReadPdfLines, Row, TestStore, Work
 from .structure import SaveNumber
 from .tests import lock_draft
 
@@ -38,6 +38,22 @@ def key_source(assets: AssetStore, test_id: UUID) -> Asset:
 def require_no_scan(ocr_jobs: OcrQueue, test_id: UUID) -> None:
     if ocr_jobs.scanning_key(test_id):
         raise DomainError("ocr_in_progress")
+
+
+def by_question(
+    tests: TestStore, test_id: UUID, sent: Mapping[int, list[str]], ids: Mapping[int, UUID]
+) -> dict[int, list[str]]:
+    """The answers by the number each question has now. `ids` says which question the page meant by a number.
+    A page too old to say may mean another one once a question was deleted or moved."""
+    if sent.keys() - ids.keys() and tests.renumbered(test_id):
+        raise DomainError("key_changed")  # the only fitting message those pages have
+    now = tests.question_ids(test_id) if ids else {}
+    if not set(ids.values()) <= now.keys():
+        raise DomainError("question_gone")
+    found = {now[ids[n]] if n in ids else n: answers for n, answers in sent.items()}
+    if len(found) != len(sent):
+        raise DomainError("invalid_input")
+    return found
 
 
 @dataclass(frozen=True)
@@ -66,14 +82,25 @@ class TypeAnswers:
         test_id: UUID,
         answers: Mapping[int, list[str]],
         save: SaveNumber | None = None,
+        ids: Mapping[int, UUID] | None = None,
     ) -> Row:
+        """Without `ids` the teacher gave the numbers, in a pasted list. An answer older than what the same
+        page decided since is not written."""
         with self.begin(identity) as work:
             lock_draft(work.tests, test_id)
+            if ids is not None:
+                answers = by_question(work.tests, test_id, answers, ids)
             shapes = work.tests.shapes(test_id)
             require_questions(answers, shapes)
             key = work.keys.latest_version(test_id, create=True)
             assert key is not None  # noqa: S101
             page, at = (None, None) if save is None else (save.page, save.number)
+            if save is not None:
+                known = {n: s.correction for n, s in work.keys.answers(key.id).items() if s.correction}
+                late = {n for n, c in known.items() if c.replaces(save.page, save.number)}
+                answers = {n: a for n, a in answers.items() if n not in late}
+                if not answers:
+                    return load_key(work, test_id)
             correction = Correction(work.tests.next_key_revision(test_id), page, at)
             work.keys.upsert(key.id, answers, "manual", correction)
             for number in answers:
@@ -89,19 +116,41 @@ class ReviewAnswers:
     begin: Begin
     now: Clock
 
-    def __call__(self, identity: Identity, test_id: UUID, seen: Mapping[int, list[str]]) -> Row:
-        """Each number comes with the answers the teacher saw."""
+    def __call__(
+        self,
+        identity: Identity,
+        test_id: UUID,
+        seen: Mapping[int, list[str]],
+        ids: Mapping[int, UUID],
+        save: SaveNumber | None = None,
+    ) -> Row:
+        """Each number comes with the answers the teacher saw. With `save` the teacher approved this very
+        answer, so one the same page sent earlier is not wanted any more: it never replaces the approved one,
+        and loses its review if it got here first."""
         with self.begin(identity) as work:
             lock_draft(work.tests, test_id)
+            seen = by_question(work.tests, test_id, seen, ids)
             key = work.keys.latest_version(test_id)
             if key is None:
                 raise DomainError("invalid_input")
             require_no_scan(work.ocr_jobs, test_id)
-            require_as_seen(work.keys.answers(key.id), seen)
-            work.keys.review(key.id, seen, identity.user_id, self.now())
-            after = {"questions": sorted(seen), "count": len(seen)}
-            work.audit(action="key.review", entity="test", entity_id=test_id, after=after)
-            return load_key(work, test_id)
+            stored = work.keys.answers(key.id)
+            unwanted = [
+                n
+                for n, answers in seen.items()
+                if save is not None and n in stored and stored[n].answers != answers
+                if (c := stored[n].correction) and c.replaced_by(save.page, save.number)
+            ]
+            if not unwanted:
+                require_as_seen(stored, seen)
+                work.keys.review(key.id, seen, identity.user_id, self.now())
+                if save is not None:
+                    work.keys.decide(key.id, seen, save.page, save.number)
+                after = {"questions": sorted(seen), "count": len(seen)}
+                work.audit(action="key.review", entity="test", entity_id=test_id, after=after)
+                return load_key(work, test_id)
+            work.keys.clear_reviews(key.id, unwanted)
+        raise DomainError("key_changed")  # outside the transaction, which keeps the lost reviews
 
 
 def read_key_lines(store: FileStore | None, pdf_lines: ReadPdfLines, storage_key: str) -> list[KeyLine]:

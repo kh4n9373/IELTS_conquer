@@ -75,6 +75,18 @@ class PostgresTests:
         ).rowcount
         return updated == 1
 
+    # Kept beside the page numbers, where no page can have this name.
+    def mark_renumbered(self, test_id: UUID) -> None:
+        self.tx.execute(
+            """update tests set page_saves = page_saves || '{"renumbered": 1}' where id = %s""", (test_id,)
+        )
+
+    def renumbered(self, test_id: UUID) -> bool:
+        [row] = self.tx.execute(
+            "select page_saves ? 'renumbered' as renumbered from tests where id = %s", (test_id,)
+        ).fetchall()
+        return bool(row["renumbered"])
+
     def next_key_revision(self, test_id: UUID) -> int:
         [row] = self.tx.execute(
             "update tests set key_revision = key_revision + 1 where id = %s returning key_revision",

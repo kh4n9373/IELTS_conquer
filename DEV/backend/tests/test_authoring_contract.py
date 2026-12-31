@@ -822,6 +822,7 @@ def test_the_order_of_the_writes(h: Harness, me: Teacher) -> None:
         "delete questions",
         "insert sections",
         "insert questions",
+        "update tests",  # a question is gone, so the numbers may mean others now
         "delete answer_key_items",  # 3
         "update answer_key_items",  # 1: review cleared, new answer, reviewed again
         "delete answer_key_items",  # 2
