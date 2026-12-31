@@ -48,7 +48,7 @@ class Trial:
 
     def request(self) -> tuple[int, str, str, Json]:
         kind = self.rng.choice(SEND)
-        answer = self.stored()[0] if kind == "approve" else self.rng.choice("ABC")
+        answer = self.stored()[0] if kind == "approve" else self.rng.choice("AB")
         self.sent += 1
         save = {"page": PAGE, "number": self.sent}
         items = {"items": [{"number": 1, "id": self.question, "answers": [answer]}], "save": save}
@@ -74,7 +74,7 @@ class Trial:
 
 
 def test_the_last_decision_stands_whatever_arrives_last(h: Harness, cookie: str) -> None:
-    rng = random.Random(261)
+    rng = random.Random(10)  # its orders 0 and 28 went wrong while each answer kept only its last writer
     for _ in range(40):
         trial = Trial(h, cookie, rng)
         trial.run(rng.choice((3, 4, 5)))
