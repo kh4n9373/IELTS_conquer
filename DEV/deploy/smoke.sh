@@ -50,8 +50,40 @@ if [ -n "$(compose ps -q api 2>/dev/null)" ]; then
   if type systemctl >/dev/null 2>&1 && ! systemctl is-active -q panxg-backup.timer; then
     echo "CHÚ Ý      Máy chủ chưa tự sao lưu hằng đêm. Chạy một lần: deploy/setup.sh"
   fi
-  # Not failed checks either: the site works without a worker. A copy on localhost is a trial or a drill.
-  if [ "${ask[1]}" = -s ] && [ -z "$(compose ps -q --status running worker 2>/dev/null)" ]; then
+  # Not failed checks either: the site works without a worker, and no older version helps when Gemini is down.
+  if [ -n "$(compose ps -q --status running worker 2>/dev/null)" ]; then
+    # Asked from inside the worker: another key, model or network can work where this one does not.
+    { read -r model; read -r answer; } <<<"$(compose exec -T worker python - 2>/dev/null <<'PY'
+import os
+import signal
+import httpx
+from npa_api.shared.infrastructure.gemini import DEFAULT_MODEL, URL
+
+signal.alarm(30)  # ends this program, also when the answer trickles in
+model = os.environ.get("GEMINI_MODEL") or DEFAULT_MODEL
+print(model, flush=True)
+try:
+    reply = httpx.post(
+        URL.format(model=model),
+        headers={"x-goog-api-key": os.environ["GEMINI_API_KEY"]},
+        json={"contents": [{"role": "user", "parts": [{"text": "Reply with OK."}]}]},
+        timeout=20,
+    )
+    print(f"HTTP {reply.status_code}")
+except Exception as err:  # its text may hold the key
+    print(type(err).__name__)
+PY
+)"
+    case $answer in
+      "HTTP 200") fix= ;;
+      "HTTP 400" | "HTTP 401" | "HTTP 402" | "HTTP 403") fix="Khóa sai, bị khóa hoặc hết tiền. Xem khóa ở https://aistudio.google.com/apikey. Cần đổi khóa thì chạy deploy/setup.sh và dán khóa mới" ;;
+      "HTTP 404") fix="Google không cho khóa này dùng model đó. Chọn model khác ở https://ai.google.dev/gemini-api/docs/models, ghi dòng GEMINI_MODEL=<tên model> trong deploy/.env, rồi chạy deploy/setup.sh" ;;
+      "HTTP 429") fix="Khóa hết hạn mức. Chờ, hoặc nâng hạn mức ở https://aistudio.google.com" ;;
+      *) fix="Google hoặc mạng của máy chủ có thể đang lỗi. Vài phút sau chạy lại deploy/smoke.sh" ;;
+    esac
+    [ -z "$fix" ] || echo "CHÚ Ý      Worker không dùng được Gemini nên chưa đọc được PDF: ${answer:-không trả lời}, model ${model:-không rõ}. $fix"
+  # A copy on localhost is a trial or a drill.
+  elif [ "${ask[1]}" = -s ]; then
     if compose exec -T api sh -c '[ -n "$GEMINI_API_KEY" ]' </dev/null; then
       echo "CHÚ Ý      Có GEMINI_API_KEY nhưng worker đọc PDF không chạy. Chạy deploy/setup.sh. Vẫn vậy thì xem: docker compose -f deploy/compose.yml logs --tail 50 worker"
     else
