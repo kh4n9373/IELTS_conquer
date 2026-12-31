@@ -873,8 +873,16 @@ def test_the_worker_reads_what_waited_once_it_has_a_key(
     copy.run("-f", fake, "up", "-d", "--wait", env=keys)
     wait_for(killed, "done|2")
 
+    def asked() -> int:
+        return copy.run("-f", fake, "logs", "gemini", env=keys).stdout.count("asked /")
+
+    before = asked()
+    done = subprocess.run([str(DEPLOY / "smoke.sh")], env=copy.env | keys, capture_output=True, text=True)
+    assert done.returncode == 0 and "CHÚ Ý" not in done.stdout, done.stdout + done.stderr
+    assert asked() == before + 1
+
     logs = copy.run("-f", fake, "logs", "--no-color", env=keys).stdout
-    assert "asked /v1beta/models/gemini-2.5-flash:generateContent True False" in logs
+    assert "asked /v1beta/models/gemini-3.5-flash-lite:generateContent True False" in logs
     assert " True True" not in logs, "a PDF was sent"
     assert not any(value in logs for value in keys.values())
     # Without the key the worker goes away, and the site stays.

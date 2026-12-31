@@ -5,6 +5,7 @@ pass the same `StructureBody` validation as a teacher's own save. Answers are ne
 """
 
 import json
+import logging
 from typing import Any
 
 import httpx
@@ -16,6 +17,8 @@ from ...shared.infrastructure.gemini import DEFAULT_MODEL, URL, reply_text
 from ..application.structure import StructureBody
 from ..domain.ocr import OcrError, Rows
 from .mineru import PICTURE_END, PICTURE_START
+
+log = logging.getLogger("npa.ocr")
 
 MAX_INPUT_CHARS = 400_000
 MAX_REPLY_BYTES = 2_000_000
@@ -115,6 +118,10 @@ class GeminiParser:
         self._client = client
         self._model = model
 
+    def _log(self, reason: str) -> None:
+        # Never the reply or the text of an error: they can repeat the key or the test.
+        log.warning("Gemini did not answer: %s, model %s", reason, self._model)
+
     def __call__(self, rows: Rows) -> StructureBody:
         text = "\n\n".join(f"=== Page {page} ===\n{body}" for page, body in rows)
         if not text.strip() or len(text) > MAX_INPUT_CHARS:
@@ -138,11 +145,16 @@ class GeminiParser:
                 json=request,
                 timeout=TIMEOUT_SECONDS,
             )
-        except httpx.HTTPError:
+        except httpx.HTTPError as err:
+            self._log(type(err).__name__)
             raise OcrError("parse_failed") from None
+        if reply.status_code != 200:
+            self._log(f"HTTP {reply.status_code}")
         if reply.status_code == 429:
             raise OcrError("quota_exceeded")
-        if reply.status_code in (401, 403):
+        # A wrong key is a 400, as is a request that Gemini does not accept. 402: no money left.
+        wrong_key = reply.status_code == 400 and b'"API_KEY_INVALID"' in reply.content
+        if wrong_key or reply.status_code in (401, 402, 403):
             raise OcrError("auth_failed")
         if reply.status_code != 200 or len(reply.content) > MAX_REPLY_BYTES:
             raise OcrError("parse_failed")

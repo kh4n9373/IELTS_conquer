@@ -32,6 +32,7 @@ case "$*" in
     [ -z "${BUILD_TAKES:-}" ] || { sleep "$BUILD_TAKES"; echo "new images are latest" >>"$CALLS"; } ;;
   *" ps -q api") echo c1 ;;
   *" ps -q --status running worker") [ -z "${READS:-}" ] || echo c2 ;;
+  *" exec -T worker python -") printf 'gemini-test\\nHTTP 200\\n' ;;
   *" exec -T api sh -c "*GEMINI_API_KEY*) [ -n "${HAS_KEY:-}" ] ;;
   *" up "*) sleep "${UP_TAKES:-0}"; [ -z "${UP_FAILS:-}" ] || exit 1 ;;
   *psql*)
