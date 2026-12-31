@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { Empty, ErrorAlert, Icon, LiveInput, Loading } from '../../components/ui';
 import { useI18n } from '../../lib/i18n';
@@ -7,6 +7,7 @@ import { testsApi, type KeyItem, type SectionQuestion } from '../../lib/tests-ap
 import { detailKey, useTest } from './editor';
 import { PublishedKey } from './key-published';
 import { unconfirmedAnswers } from './structure';
+import { markAnswer, useUnsaved } from './unsaved';
 
 const keyQuery = (id: string) => ['test', id, 'key'] as const;
 const readinessQuery = (id: string) => ['test', id, 'readiness'] as const;
@@ -51,13 +52,30 @@ function DraftKey() {
   const isDone = (id: string) => Boolean(items.get(id)?.reviewed && !items.get(id)?.flagged && filled(id));
   const reviewed = questions.filter((q) => isDone(q.id)).length;
   const reviewable = questions.filter((q) => filled(q.id) && !items.get(q.id)?.reviewed && !items.get(q.id)?.flagged);
-  const shown = ({ id, number }: SectionQuestion) => ({ id, number, answers: items.get(id)?.answers ?? [] });
+  // A box keeps what it shows while it has the focus. Pressing a button takes the focus away and shows the newer
+  // answer only then, so the answer to approve is the one that was there when the press began.
+  const pressed = useRef<{ id: string; text: string } | null>(null);
+  const notePress = () => {
+    const el = document.activeElement;
+    pressed.current = el instanceof HTMLInputElement && el.dataset.question ? { id: el.dataset.question, text: el.value } : null;
+  };
+  const shown = ({ id, number }: SectionQuestion) => {
+    const answers = items.get(id)?.answers ?? [];
+    const seen = pressed.current;
+    return { id, number, answers: seen?.id === id && seen.text !== answers.join('; ') ? toAnswers(seen.text) : answers };
+  };
+  const approve = (some: SectionQuestion[], send: () => Promise<unknown>) =>
+    run(async () => {
+      await send();
+      some.forEach((q) => markAnswer(test.id, q, null));
+    });
   // Approving all at once does not say that an answer just typed in step 2 is no longer wanted.
   const reviewClean = () => {
     const typed = unconfirmedAnswers(test.id);
     const differs = (q: SectionQuestion) => typed.has(q.id) && typed.get(q.id)!.join('; ') !== shown(q).answers.join('; ');
     const same = reviewable.filter((q) => !differs(q));
-    if (same.length > 0) run(() => testsApi.reviewKey(test.id, same.map(shown)));
+    const answers = same.map(shown);
+    if (same.length > 0) approve(same, () => testsApi.reviewKey(test.id, answers));
     setSkipped(reviewable.filter(differs).map((q) => q.number));
   };
 
@@ -72,6 +90,14 @@ function DraftKey() {
     });
   const unsettled = saving > 0 || questions.some((q) => q.id in drafts);
 
+  const unsaved = useUnsaved(test.id);
+  const failed = unsaved.answers.filter((a) => a.failed).map((a) => a.number);
+  const here = useRef(false);
+  useEffect(() => {
+    here.current = true;
+    return () => { here.current = false; };
+  }, []);
+
   const commitAnswer = ({ id, number }: SectionQuestion) => {
     const text = drafts[id];
     if (text === undefined) return; // only looked at: the box may show an older answer than the stored one
@@ -80,9 +106,17 @@ function DraftKey() {
     // The answer already shown is sent like any other: another one, sent before, may still be on its way.
     if (answers.length === 0) return setDraft(id, null);
     setSaving((n) => n + 1);
+    markAnswer(test.id, { id, number }, 'saving');
     run(async () => {
       try {
-        await testsApi.putKeyItems(test.id, { items: [{ id, number, answers }] });
+        await testsApi.putKeyItems(test.id, { items: [{ id, number, answers }] }).then(
+          () => markAnswer(test.id, { id, number }, null),
+          (error: unknown) => {
+            // On this step the error is on screen. After leaving it, nobody has seen it.
+            markAnswer(test.id, { id, number }, here.current ? null : 'failed');
+            throw error;
+          },
+        );
         await client.invalidateQueries({ queryKey: keyQuery(test.id) });
       } finally {
         setSaving((n) => n - 1);
@@ -97,7 +131,7 @@ function DraftKey() {
   if (key.isPending) return <Loading />;
 
   return (
-    <section className="panel" aria-label={t.tests.key.area}>
+    <section className="panel" aria-label={t.tests.key.area} onPointerDownCapture={notePress} onKeyDownCapture={() => { pressed.current = null; }}>
         <div className="panel-head">
           <strong className="big">{t.tests.key.reviewed(reviewed, questions.length)}</strong>
           <button type="button" disabled={reviewable.length === 0 || action.isPending || unsettled} onClick={reviewClean}>
@@ -105,6 +139,8 @@ function DraftKey() {
           </button>
         </div>
         <ErrorAlert error={key.error ?? action.error} />
+        {unsaved.questions && unsaved.late && <p className="alert" role="status"><span>{t.tests.unsaved.questions}</span></p>}
+        {failed.length > 0 && <p className="alert" role="status"><span>{t.tests.unsaved.answers(failed)}</span></p>}
         {skipped.length > 0 && <p className="alert" role="alert"><span>{t.tests.key.skipped(skipped)}</span></p>}
         {questions.length === 0 && <Empty title={t.tests.key.area}>{t.tests.key.empty}</Empty>}
         {questions.length > 0 && (
@@ -133,6 +169,7 @@ function DraftKey() {
                       <td>
                         <LiveInput
                           aria-label={t.tests.key.answerFor(q.number)}
+                          data-question={q.id}
                           value={drafts[q.id] ?? value}
                           onEdit={(text) => setDraft(q.id, text)}
                           onLeave={() => commitAnswer(q)}
@@ -149,7 +186,7 @@ function DraftKey() {
                           aria-label={t.tests.key.reviewLabel(q.number)}
                           aria-pressed={done}
                           disabled={!has || done || action.isPending || unsettled}
-                          onClick={() => run(() => testsApi.reviewAnswer(test.id, shown(q)))}
+                          onClick={() => { const answer = shown(q); approve([q], () => testsApi.reviewAnswer(test.id, answer)); }}
                         >
                           {status}
                         </button>

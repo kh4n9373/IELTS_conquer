@@ -413,6 +413,39 @@ def test_an_old_pick_never_replaces_a_correction_another_page_approved(
     assert state(h, cookie, tid) == {1: ("B", True, False)}
 
 
+@pytest.mark.parametrize("together", [False, True])
+def test_an_old_pick_is_not_approved_over_an_answer_another_page_approved(
+    h: Harness, cookie: str, tid: str, together: bool
+) -> None:
+    """#353: that page had not seen the approval. Its pick is written, as between two pages, but flagged."""
+    # "Approve all" does not say from which page, so it may also be this one, before or after a reload.
+    assert approve(h, cookie, tid, "C", None if together else 1, page=OTHER_PAGE) == 200
+    pick(h, cookie, tid, "A", 1)
+    assert state(h, cookie, tid) == {1: ("A", False, True)}
+    pick(h, cookie, tid, "B", 2, at=1, revision=key(h, cookie, tid)["keyRevision"])
+    assert state(h, cookie, tid) == {1: ("B", True, False)}
+
+
+@pytest.mark.parametrize("arrived", [True, False])
+def test_an_answer_turned_down_by_a_refused_approval_is_not_approved_when_sent_again(
+    h: Harness, cookie: str, tid: str, arrived: bool
+) -> None:
+    """#354: the page never heard that A was saved. The teacher approved C, and then opens step 2 again."""
+    if arrived:
+        pick(h, cookie, tid, "A", 1)
+        assert approve(h, cookie, tid, "C", 2) == 409
+        end = ("A", False, False)
+    else:  # refused because of another page
+        correct(h, cookie, tid, "B", 1, OTHER_PAGE)
+        assert approve(h, cookie, tid, "C", 2) == 409
+        end = ("B", False, False)
+    revision = key(h, cookie, tid)["keyRevision"]
+    pick(h, cookie, tid, "A", 3, revision=revision)
+    assert state(h, cookie, tid) == {1: end}
+    pick(h, cookie, tid, "A", 5, at=4, revision=revision)  # picked again
+    assert state(h, cookie, tid) == {1: ("A", True, False)}
+
+
 def test_a_page_keeps_its_own_order_when_another_one_wrote_in_between(
     h: Harness, cookie: str, tid: str
 ) -> None:

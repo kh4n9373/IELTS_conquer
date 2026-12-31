@@ -1256,6 +1256,10 @@ export const vi = {
       open: 'Xem bài',
       openFor: (name: string, n: number) => `Xem bài của ${name}, lần ${n}`,
     },
+    unsaved: {
+      questions: 'Phần bạn vừa sửa ở bước 2 (Câu hỏi) chưa lưu xong nên đề và đáp án ở đây có thể chưa phải bản mới nhất. Nếu thông báo này không tự mất, hãy mở lại bước 2 để lưu lại.',
+      answers: (n: number[]) => `Đáp án bạn vừa sửa ở bước 3 cho câu ${n.join(', ')} chưa lưu được. Hãy nhập lại đáp án của câu đó ở bước 3.`,
+    },
     publish: {
       blocked: 'Chưa xuất bản được',
       ready: 'Sẵn sàng xuất bản',

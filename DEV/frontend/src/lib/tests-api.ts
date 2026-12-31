@@ -170,11 +170,23 @@ export type SavedStructure = TestDetail & { keptAnswers?: { number: number; answ
 export type CreateTest = { title: string; sourceType: SourceType; testType: TestType; durationMinutes: number; authoring?: Authoring };
 
 /** Tells the server which open page a change comes from and in which order, so an older one never undoes a newer one.
- * New on every load: a duplicated tab must not share it. */
-const PAGE = Math.floor(Math.random() * Number.MAX_SAFE_INTEGER);
-let count = 0;
-export const pageCount = () => count;
-export const nextSave = () => ({ page: PAGE, number: ++count });
+ * A reload goes on as the same page: a save from before it can still arrive. The numbers are stored only while no page
+ * uses them, so a duplicated tab never shares them. */
+const KEPT = 'panxg-editor-page';
+const page = ((): { id: number; count: number } => {
+  try {
+    const kept = sessionStorage.getItem(KEPT);
+    sessionStorage.removeItem(KEPT);
+    if (kept) return JSON.parse(kept);
+  } catch { /* Storage can be blocked: each load is then a page of its own. */ }
+  return { id: Math.floor(Math.random() * Number.MAX_SAFE_INTEGER), count: 0 };
+})();
+addEventListener('pagehide', (e) => {
+  if (e.persisted) return; // it may be shown again as it is
+  try { sessionStorage.setItem(KEPT, JSON.stringify(page)); } catch { /* as above */ }
+});
+export const pageCount = () => page.count;
+export const nextSave = () => ({ page: page.id, number: ++page.count });
 
 const base = (id: string) => `/api/tests/${id}`;
 

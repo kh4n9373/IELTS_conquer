@@ -20,6 +20,8 @@ from .ports import AssetStore, Begin, OcrQueue, ReadPdfLines, Row, TestStore, Wo
 from .structure import SaveNumber
 from .tests import lock_draft
 
+NO_PAGE = -1  # approved together with other answers: no page meant this one
+
 
 def load_key(work: Work, test_id: UUID) -> Row:
     key = work.keys.latest_version(test_id)
@@ -146,24 +148,28 @@ class ReviewAnswers:
                 raise DomainError("invalid_input")
             require_no_scan(work.ocr_jobs, test_id)
             stored = work.keys.answers(key.id)
-            unwanted = [
-                n
-                for n, answers in seen.items()
-                if save is not None and n in stored and stored[n].answers != answers
-                if 0 <= stored[n].typed_at(save.page) < save.number
-            ]
-            if not unwanted:
+            if save is not None:
+                decide(work.tests, test_id, seen, save)
+            try:
                 require_as_seen(stored, seen)
+            except DomainError as refused:
+                if save is None or refused.code != "key_changed":
+                    raise
+                # What the teacher wanted instead stays on record, so this transaction is not undone.
+                unwanted = [n for n, a in seen.items() if stored[n].answers != a]
+                unwanted = [n for n in unwanted if 0 <= stored[n].typed_at(save.page) < save.number]
+                if work.keys.clear_reviews(key.id, unwanted):
+                    after = {"questions": sorted(unwanted), "reviewsCleared": len(unwanted)}
+                    work.audit(action="key.review", entity="test", entity_id=test_id, after=after)
+            else:
+                page, number = (NO_PAGE, 0) if save is None else (save.page, save.number)
+                approval = Correction(work.tests.next_key_revision(test_id), page, number)
                 work.keys.review(key.id, seen, identity.user_id, self.now())
-                if save is not None:
-                    decide(work.tests, test_id, seen, save)
+                work.keys.mark_approved(key.id, seen, approval)
                 after = {"questions": sorted(seen), "count": len(seen)}
                 work.audit(action="key.review", entity="test", entity_id=test_id, after=after)
                 return load_key(work, test_id)
-            if work.keys.clear_reviews(key.id, unwanted):
-                after = {"questions": sorted(unwanted), "reviewsCleared": len(unwanted)}
-                work.audit(action="key.review", entity="test", entity_id=test_id, after=after)
-        raise DomainError("key_changed")  # outside the transaction, which keeps the lost reviews
+        raise DomainError("key_changed")
 
 
 def read_key_lines(store: FileStore | None, pdf_lines: ReadPdfLines, storage_key: str) -> list[KeyLine]:

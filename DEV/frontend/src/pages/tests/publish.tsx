@@ -4,6 +4,7 @@ import { ErrorAlert, Icon, Loading, useConfirm } from '../../components/ui';
 import { useI18n } from '../../lib/i18n';
 import { testsApi } from '../../lib/tests-api';
 import { detailKey, useTest } from './editor';
+import { useUnsaved } from './unsaved';
 
 type CheckId = 'pdf' | 'pages' | 'questions' | 'answers' | 'reviewed' | 'options' | 'ielts';
 
@@ -37,10 +38,12 @@ export function PublishPage() {
   });
   const archive = useMutation({ mutationFn: () => testsApi.archive(test.id), onSuccess: done });
 
+  const unsaved = useUnsaved(test.id);
+
   if (readiness.isPending) return <Loading />;
   if (readiness.isError) return <ErrorAlert error={readiness.error} />;
   const blockers = readiness.data.blockers;
-  const ready = blockers.length === 0;
+  const ready = blockers.length === 0 && !(draft && unsaved.late);
   const checks = (Object.keys(BLOCKS) as CheckId[]).filter((id) => (id !== 'ielts' || test.testType === 'ielts_standard') && (id !== 'options' || blockers.includes('answer_not_option')) && (test.authoring === 'pdf' || (id !== 'pdf' && id !== 'pages')));
   const title = test.status === 'published' ? t.tests.publish.done : test.status === 'archived' ? t.tests.publish.archived : ready ? t.tests.publish.ready : t.tests.publish.blocked;
 
@@ -60,6 +63,8 @@ export function PublishPage() {
         })}
       </ul>
       <p className="muted">{t.tests.publish.note}</p>
+      {draft && unsaved.late && unsaved.questions && <p className="alert" role="status"><span>{t.tests.unsaved.questions}</span></p>}
+      {draft && unsaved.late && unsaved.answers.length > 0 && <p className="alert" role="status"><span>{t.tests.unsaved.answers(unsaved.answers.map((a) => a.number))}</span></p>}
       <ErrorAlert error={publish.error ?? archive.error} />
       <div className="row-actions end">
         <Link className="button-link auto secondary-link" to={`/tests/${test.id}/key`} viewTransition>
@@ -78,7 +83,7 @@ export function PublishPage() {
           </button>
         )}
         {draft && (
-          <button type="button" disabled={!ready || publish.isPending} onClick={() => publish.mutate()}>
+          <button type="button" disabled={!ready || unsaved.any || publish.isPending} onClick={() => publish.mutate()}>
             <span>{t.tests.publish.publish}</span>
           </button>
         )}

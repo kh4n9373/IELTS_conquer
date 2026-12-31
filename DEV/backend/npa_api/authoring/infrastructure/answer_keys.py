@@ -2,6 +2,7 @@
 
 import math
 from collections.abc import Collection, Mapping, Sequence
+from dataclasses import asdict
 from datetime import datetime
 from uuid import UUID
 
@@ -133,6 +134,18 @@ class PostgresAnswerKeys:
                set reviewed_at = %s, reviewed_by = %s, flagged = false
                where version_id = %s and question_number = any(%s)""",
             (at, by, version_id, list(numbers)),
+        )
+
+    def mark_approved(self, version_id: UUID, numbers: Collection[int], approval: Correction) -> None:
+        self.tx.execute(
+            """update keys.answer_key_items
+               set corrected_revision = %(revision)s,
+                   corrected_page = case when corrected_revision is null or corrected_page is not null
+                                         then %(page)s end,
+                   corrected_number = case when corrected_revision is null or corrected_page is not null
+                                           then %(number)s end
+               where version_id = %(version)s and question_number = any(%(numbers)s)""",
+            asdict(approval) | {"version": version_id, "numbers": list(numbers)},
         )
 
     def review_typed(self, version_id: UUID, teacher_id: UUID, numbers: Collection[int]) -> None:

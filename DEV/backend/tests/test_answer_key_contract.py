@@ -483,6 +483,8 @@ def test_a_review_marks_exactly_the_answers_sent(h: Harness, me: authoring.Teach
     whole = get(h, me, tid, "/key")
     assert answer(res) == (200, {k: whole[k] for k in ("version", "approvedAt", "items")})
     done = {"reviewed_at": h.now, "reviewed_by": me.id, "flagged": False}
+    # So that a pick of a page that had not seen this is not taken for a newer one. -1: from no page.
+    done |= {"corrected_revision": 1, "corrected_page": -1, "corrected_number": 0}
     assert items(h, tid, 2) == {1: old[1] | done, 2: old[2] | done, 3: old[3]}
     assert items(h, tid, 1) == first
     assert audit(h, tid)[2:] == [("key.review", None, {"questions": [1, 2], "count": 2})]
@@ -898,7 +900,7 @@ def test_the_order_of_the_writes(
         found[action] = done
     assert found == {
         "type": ["update tests", "update answer_key_items", "insert audit_log"],
-        "review": ["update answer_key_items", "insert audit_log"],
+        "review": ["update tests", "update answer_key_items", "insert audit_log"],
         "import": ["update tests", "update answer_key_items", "insert audit_log"],
         "scan": ["delete ocr_jobs", "update test_assets", "insert ocr_jobs", "insert audit_log"],
     }

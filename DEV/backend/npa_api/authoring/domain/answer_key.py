@@ -41,9 +41,9 @@ class AnswerKey:
 
 @dataclass(frozen=True)
 class Correction:
-    """Who typed or imported the stored answer. `page` and `number`: which open page, and when in that page's
-    own count. None: a file import, or a page too old to say. `revision` counts the changes made outside the
-    Questions step, 0 for one made in it.
+    """Who typed, imported or last approved the stored answer. `page` and `number`: which open page, and when
+    in that page's own count. None: a file import, or a page too old to say. `revision` counts the changes and
+    approvals made outside the Questions step, 0 for an answer typed in it.
 
     Two decisions of one page about a question: the later one stands, whatever arrives last. Between two pages
     nobody knows which is newer: the last to arrive is written. It waits for a review if its page had not

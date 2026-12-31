@@ -82,7 +82,7 @@ class TestStore(Protocol):
         ...
 
     def next_key_revision(self, test_id: UUID) -> int:
-        """For a change of the key made outside the Questions step."""
+        """For a change or an approval of the key made outside the Questions step."""
         ...
 
     def last(self, test_id: UUID) -> LastNumbers: ...
@@ -130,6 +130,10 @@ class KeyStore(Protocol):
 
     def review(self, version_id: UUID, numbers: Collection[int], by: UUID, at: datetime) -> None:
         """Also takes their flags away."""
+        ...
+
+    def mark_approved(self, version_id: UUID, numbers: Collection[int], approval: Correction) -> None:
+        """A page that has not seen this approval did not know the answer. An imported answer stays one."""
         ...
 
     def review_typed(self, version_id: UUID, teacher_id: UUID, numbers: Collection[int]) -> None: ...
