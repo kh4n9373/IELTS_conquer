@@ -19,7 +19,7 @@ MAGIC = b"%PDF-"
 PDFIUM_LOCK = threading.Lock()
 
 
-def _digest(path: Path) -> str:
+def file_digest(path: Path) -> str:
     sha = hashlib.sha256()
     with path.open("rb") as f:
         while block := f.read(1024 * 1024):
@@ -105,4 +105,4 @@ def inspect_pdf(path: Path) -> PdfInfo:
             raise PdfRejected("not_pdf")
     with PDFIUM_LOCK:
         count, has_text = _read_pdf(path)
-    return PdfInfo(count, has_text, _digest(path))
+    return PdfInfo(count, has_text, file_digest(path))

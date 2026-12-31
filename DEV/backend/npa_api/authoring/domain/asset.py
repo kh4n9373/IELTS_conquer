@@ -11,11 +11,12 @@ AssetKind = Literal["student_pdf", "key_source"]
 MAX_BYTES = 30 * 1024 * 1024
 PDF_TYPE = "application/pdf"
 IMAGE_TYPES = ("image/png", "image/jpeg")
+DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 
 
 def accepts(kind: AssetKind, media_type: str) -> bool:
-    """A key may also be a photo, which is turned into a PDF."""
-    return media_type == PDF_TYPE or (kind == "key_source" and media_type in IMAGE_TYPES)
+    """A key may also be a Word file, or a photo, which is turned into a PDF."""
+    return media_type == PDF_TYPE or (kind == "key_source" and media_type in (*IMAGE_TYPES, DOCX_TYPE))
 
 
 def require_size(size: int) -> None:

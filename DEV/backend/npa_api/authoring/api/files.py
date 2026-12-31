@@ -57,6 +57,7 @@ async def upload(
     test_id: UUID,
     kind: asset.AssetKind,
     process: bool = False,
+    with_answers: bool = False,
 ) -> Row:
     await run_in_threadpool(use.upload.check, identity, test_id)
     media_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
@@ -67,7 +68,7 @@ async def upload(
     path = Path(name)
     try:
         size = await receive_body(request, path)
-        received = Upload(kind, path, media_type, size, process)
+        received = Upload(kind, path, media_type, size, process, with_answers)
         return await run_in_threadpool(use.upload, identity, test_id, received)
     finally:
         path.unlink(missing_ok=True)
@@ -83,8 +84,11 @@ async def put_pdf(
 
 @router.put("/api/tests/{id}/key-source")
 @access(TEACHER)
-async def put_key_source(id: UUID, request: Request, use: UseCases, identity: IdentityDep) -> Any:
-    return await upload(request, use, identity, id, "key_source")
+async def put_key_source(
+    id: UUID, request: Request, use: UseCases, identity: IdentityDep, read: bool = False
+) -> Any:
+    """With `read`, a file the import would find no answers in is refused and changes nothing."""
+    return await upload(request, use, identity, id, "key_source", with_answers=read)
 
 
 @router.get("/api/tests/{id}/pdf-url")

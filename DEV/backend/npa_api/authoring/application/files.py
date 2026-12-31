@@ -10,8 +10,9 @@ from ...shared.application.files import FileStore
 from ...shared.domain.clock import Clock
 from ...shared.domain.errors import DomainError
 from ...shared.domain.identity import Identity
-from ..domain.asset import PDF_TYPE, AssetKind, require_size, starts_ocr
-from .ports import Begin, InspectPdf, PdfInfo, ReplaceWithPdf, Row
+from ..domain.asset import DOCX_TYPE, PDF_TYPE, AssetKind, require_size, starts_ocr
+from ..domain.key_import import parse_key_lines
+from .ports import Begin, InspectPdf, PdfInfo, ReadPdfLines, ReplaceWithPdf, Row
 from .test_queries import load
 from .tests import lock_draft, lock_test
 
@@ -26,6 +27,7 @@ class Upload:
     media_type: str
     size: int
     process: bool
+    with_answers: bool = False  # refuse a file whose text holds no answers, and keep the old one
 
 
 def require_store(store: FileStore | None) -> FileStore:
@@ -49,6 +51,8 @@ class UploadFile:
     store: FileStore | None  # None: no file storage is set up
     replace_with_pdf: ReplaceWithPdf
     inspect_pdf: InspectPdf
+    inspect_docx: InspectPdf
+    key_lines: ReadPdfLines
 
     def check(self, identity: Identity, test_id: UUID) -> None:
         """Before the body is read: a stranger or a finished test costs the server no upload."""
@@ -60,12 +64,18 @@ class UploadFile:
         """No transaction is open while the file is converted, read or stored."""
         store = require_store(self.store)
         size = upload.size
-        if upload.media_type != PDF_TYPE:
+        is_docx = upload.media_type == DOCX_TYPE
+        if upload.media_type != PDF_TYPE and not is_docx:
             self.replace_with_pdf(upload.path, upload.media_type)
             size = upload.path.stat().st_size
             require_size(size)
-        info = self.inspect_pdf(upload.path)
-        key = f"tests/{test_id}/{uuid4()}.pdf"
+        info = (self.inspect_docx if is_docx else self.inspect_pdf)(upload.path)
+        if upload.with_answers:
+            if not info.has_text_layer:
+                raise DomainError("key_no_text_layer")
+            if not any(draft.answers for draft in parse_key_lines(self.key_lines(upload.path))):
+                raise DomainError("key_no_answers")
+        key = f"tests/{test_id}/{uuid4()}.{'docx' if is_docx else 'pdf'}"
         try:
             store.put(key, upload.path)
         except Exception:

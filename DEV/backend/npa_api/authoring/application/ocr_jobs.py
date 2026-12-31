@@ -134,6 +134,6 @@ class RunOcrJob:
                 return
             if not work.job.finish(now):
                 return
-            counts, _ = apply_drafts(work.tests, work.keys, test_id, drafts, "scan")
+            counts = apply_drafts(work.tests, work.keys, test_id, drafts, "scan").counts
             if not found_answers(counts):
                 work.job.fail_no_answers()

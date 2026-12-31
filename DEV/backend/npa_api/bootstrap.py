@@ -20,10 +20,11 @@ from .authoring.application.test_queries import TestQueries
 from .authoring.application.tests import ArchiveTest, CreateTest, PublishTest, SaveStructure, UpdateTest
 from .authoring.infrastructure.answer_keys import PostgresAnswerKeys
 from .authoring.infrastructure.assets import PostgresAssets, PostgresOcrJobs
+from .authoring.infrastructure.docx import inspect_docx
 from .authoring.infrastructure.image import replace_with_pdf
+from .authoring.infrastructure.key_lines import key_lines
 from .authoring.infrastructure.key_rows import PostgresKeyRows
 from .authoring.infrastructure.pdf import inspect_pdf
-from .authoring.infrastructure.pdf_lines import pdf_lines
 from .authoring.infrastructure.test_rows import PostgresTestRows
 from .authoring.infrastructure.tests import PostgresTests
 from .classroom.api.classes import ClassUseCases
@@ -244,7 +245,7 @@ def test_use_cases(pool: Pool, now: Clock) -> TestUseCases:
 def file_use_cases(pool: Pool, now: Clock, store: FileStore | None) -> FileUseCases:
     begin = authoring_begin(pool)
     return FileUseCases(
-        upload=UploadFile(begin, now, store, replace_with_pdf, inspect_pdf),
+        upload=UploadFile(begin, now, store, replace_with_pdf, inspect_pdf, inspect_docx, key_lines),
         url=FileUrl(begin, store),
         retry_ocr=RetryOcr(begin),
     )
@@ -275,7 +276,7 @@ def key_use_cases(pool: Pool, now: Clock, store: FileStore | None, explanations:
     return KeyUseCases(
         type_answers=TypeAnswers(begin),
         review=ReviewAnswers(begin, now),
-        import_file=ImportKey(begin, store, pdf_lines),
+        import_file=ImportKey(begin, store, key_lines),
         scan=ScanKey(begin, now),
         queries=KeyQueries(begin),
         correct=CorrectAnswerKey(begin_correction, now),
@@ -330,9 +331,7 @@ def attempt_use_cases(pool: Pool, now: Clock, store: FileStore | None) -> Attemp
     )
 
 
-def review_use_cases(
-    pool: Pool, now: Clock, settling: SettleAttempts, explanations: bool
-) -> ReviewUseCases:
+def review_use_cases(pool: Pool, now: Clock, settling: SettleAttempts, explanations: bool) -> ReviewUseCases:
     @contextmanager
     def begin(identity: Identity) -> Iterator[TeacherAttempts]:
         with with_identity(pool, identity) as tx:
