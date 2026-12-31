@@ -433,16 +433,35 @@ def test_an_answer_turned_down_by_a_refused_approval_is_not_approved_when_sent_a
     """#354: the page never heard that A was saved. The teacher approved C, and then opens step 2 again."""
     if arrived:
         pick(h, cookie, tid, "A", 1)
-        assert approve(h, cookie, tid, "C", 2) == 409
-        end = ("A", False, False)
     else:  # refused because of another page
         correct(h, cookie, tid, "B", 1, OTHER_PAGE)
-        assert approve(h, cookie, tid, "C", 2) == 409
-        end = ("B", False, False)
+    assert approve(h, cookie, tid, "C", 2) == 409
     revision = key(h, cookie, tid)["keyRevision"]
-    pick(h, cookie, tid, "A", 3, revision=revision)
-    assert state(h, cookie, tid) == {1: end}
-    pick(h, cookie, tid, "A", 5, at=4, revision=revision)  # picked again
+    for number in (3, 4):
+        pick(h, cookie, tid, "A", number, at=0, revision=revision)
+        assert state(h, cookie, tid) == {1: ("A", False, False)}
+    pick(h, cookie, tid, "A", 6, at=5, revision=revision)  # picked again
+    assert state(h, cookie, tid) == {1: ("A", True, False)}
+
+
+def test_a_refused_approval_does_not_drop_a_correction_from_before_it(
+    h: Harness, cookie: str, tid: str
+) -> None:
+    """A, then C typed in step 3 and approved. The approval arrives before C and is refused."""
+    correct(h, cookie, tid, "A", 1)
+    assert approve(h, cookie, tid, "C", 3) == 409
+    correct(h, cookie, tid, "C", 2)
+    assert state(h, cookie, tid) == {1: ("C", False, False)}
+
+
+def test_an_approval_after_a_refused_one_is_not_undone_by_an_answer_sent_again(
+    h: Harness, cookie: str, tid: str
+) -> None:
+    pick(h, cookie, tid, "A", 1)
+    assert approve(h, cookie, tid, "C", 2) == 409
+    revision = key(h, cookie, tid)["keyRevision"]
+    assert approve(h, cookie, tid, "A", None) == 200
+    pick(h, cookie, tid, "A", 4, at=0, revision=revision + 1)
     assert state(h, cookie, tid) == {1: ("A", True, False)}
 
 

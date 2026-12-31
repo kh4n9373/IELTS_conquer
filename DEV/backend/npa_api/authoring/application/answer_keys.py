@@ -58,13 +58,15 @@ def by_question(
     return found
 
 
-def decide(tests: TestStore, test_id: UUID, numbers: Collection[int], save: SaveNumber) -> set[int]:
+def decide(
+    tests: TestStore, test_id: UUID, numbers: Collection[int], save: SaveNumber, refused: bool = False
+) -> set[int]:
     """Records that this page decided on these questions. Returns the ones it decided on again since."""
     ids = {number: i for i, number in tests.question_ids(test_id).items()}
-    before = tests.decisions(test_id, save.page)
+    before = tests.decisions(test_id, save.page, refused)
     later = {n for n in numbers if before.get(ids[n], -1) >= save.number}
     if new := {ids[n]: save.number for n in numbers if n not in later}:
-        tests.record_decisions(test_id, save.page, new)
+        tests.record_decisions(test_id, save.page, new, refused)
     return later
 
 
@@ -148,20 +150,21 @@ class ReviewAnswers:
                 raise DomainError("invalid_input")
             require_no_scan(work.ocr_jobs, test_id)
             stored = work.keys.answers(key.id)
-            if save is not None:
-                decide(work.tests, test_id, seen, save)
             try:
                 require_as_seen(stored, seen)
             except DomainError as refused:
                 if save is None or refused.code != "key_changed":
                     raise
-                # What the teacher wanted instead stays on record, so this transaction is not undone.
+                # That the teacher wanted another answer stays on record, so this transaction is not undone.
+                decide(work.tests, test_id, seen, save, refused=True)
                 unwanted = [n for n, a in seen.items() if stored[n].answers != a]
                 unwanted = [n for n in unwanted if 0 <= stored[n].typed_at(save.page) < save.number]
                 if work.keys.clear_reviews(key.id, unwanted):
                     after = {"questions": sorted(unwanted), "reviewsCleared": len(unwanted)}
                     work.audit(action="key.review", entity="test", entity_id=test_id, after=after)
             else:
+                if save is not None:
+                    decide(work.tests, test_id, seen, save)
                 page, number = (NO_PAGE, 0) if save is None else (save.page, save.number)
                 approval = Correction(work.tests.next_key_revision(test_id), page, number)
                 work.keys.review(key.id, seen, identity.user_id, self.now())

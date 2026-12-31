@@ -77,18 +77,21 @@ class PostgresTests:
         ).rowcount
         return updated == 1
 
-    # Kept in `page_saves` beside the page numbers, as "page:question".
+    # Kept in `page_saves` beside the page numbers, as "page:question" or "refused:page:question".
     # shortcut: one more small entry per answer changed on a page load, see 0020 for when to drop old ones.
-    def decisions(self, test_id: UUID, page: int) -> dict[UUID, int]:
+    def decisions(self, test_id: UUID, page: int, refused: bool = False) -> dict[UUID, int]:
         [row] = self.tx.execute("select page_saves from tests where id = %s", (test_id,)).fetchall()
-        prefix = f"{page}:"
+        prefix = f"{'refused:' * refused}{page}:"
         saves: dict[str, int] = row["page_saves"]
         return {UUID(k.removeprefix(prefix)): n for k, n in saves.items() if k.startswith(prefix)}
 
-    def record_decisions(self, test_id: UUID, page: int, numbers: Mapping[UUID, int]) -> None:
+    def record_decisions(
+        self, test_id: UUID, page: int, numbers: Mapping[UUID, int], refused: bool = False
+    ) -> None:
+        prefix = f"{'refused:' * refused}{page}:"
         self.tx.execute(
             "update tests set page_saves = page_saves || %s where id = %s",
-            (Jsonb({f"{page}:{question}": number for question, number in numbers.items()}), test_id),
+            (Jsonb({f"{prefix}{question}": number for question, number in numbers.items()}), test_id),
         )
 
     # Kept there too, under a name no page can have.

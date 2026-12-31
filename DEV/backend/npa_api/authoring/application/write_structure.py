@@ -69,6 +69,11 @@ def write_structure(
 
     # Typed before a later decision of this page. If that one was the same answer, both count.
     late = {n for n, at in typing.items() if last[n] > at.number and not (n in same and wrote[n] == last[n])}
+    # Typed before this page asked to approve another answer, and was refused. Nothing decided since.
+    refusals = tests.decisions(test_id, me, refused=True) if typing else {}
+    refused = {
+        n for n, at in typing.items() if n in use and refusals.get(use[n], -1) > max(last[n], at.number)
+    }
     # Typed by a page that had not seen the stored answer.
     unseen = {
         n: c
@@ -84,7 +89,7 @@ def write_structure(
         tests.record_decisions(test_id, me, latest)
 
     def to_store(q: QuestionBody) -> bool:
-        if q.number in stands or q.number in late:
+        if q.number in stands or q.number in late or q.number in refused & same:
             return False
         if q.answerFrom is None:
             return q.number not in stored or q.answers != stored[q.number].answers
@@ -105,7 +110,7 @@ def write_structure(
             if n in guessed and answers != stored[n].answers:
                 keys.flag(key.id, n)
         # The teacher typed these beside their questions, so they need no second review in step 3.
-        own = [n for n in typed if sent[n].answerFrom in (None, "typing") and n not in guessed]
+        own = [n for n in typed if sent[n].answerFrom in (None, "typing") and n not in guessed | refused]
         keys.review_typed(key.id, teacher_id, own)
         keys.delete(key.id, emptied)
     now = {} if key is None else {n: item.answers for n, item in keys.answers(key.id).items()}

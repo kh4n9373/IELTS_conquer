@@ -65,11 +65,14 @@ class TestStore(Protocol):
 
     def renumbered(self, test_id: UUID) -> bool: ...
 
-    def decisions(self, test_id: UUID, page: int) -> dict[UUID, int]:
-        """When this page last typed or approved an answer, in its own count, by question."""
+    def decisions(self, test_id: UUID, page: int, refused: bool = False) -> dict[UUID, int]:
+        """When this page last typed or approved an answer, in its own count, by question. `refused`: when it
+        last asked for an approval that was refused. An answer from before that is written, not approved."""
         ...
 
-    def record_decisions(self, test_id: UUID, page: int, numbers: Mapping[UUID, int]) -> None: ...
+    def record_decisions(
+        self, test_id: UUID, page: int, numbers: Mapping[UUID, int], refused: bool = False
+    ) -> None: ...
 
     def accept_save(self, test_id: UUID, page: int, number: int) -> bool:
         """Remembers this save of an open page. False: that page already had this one or a newer one saved."""
