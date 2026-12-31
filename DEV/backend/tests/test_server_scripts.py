@@ -1276,7 +1276,8 @@ def test_the_key_of_the_worker_opens_two_ports_and_nothing_else(server: Server, 
     tunnel = (tunnel_home / "tunnel").read_text()
     assert "ulimit -n 40\n" in tunnel and "for slot in 1 2; do" in tunnel
     [limit] = Path(server.env["SYSTEMD_DIR"]).glob("user-*.slice.d/panxg.conf")
-    assert limit.parent.name == "user-999.slice.d" and "TasksMax=" in limit.read_text()
+    assert limit.parent.name == "user-999.slice.d" and "TasksMax=60\n" in limit.read_text()
+    assert stat.S_IMODE((tunnel_home / "host_key").stat().st_mode) == 0o640
     # sshd reads these as that user, who must not be able to change them.
     for path in (keys, keys.parent, tunnel_home, *tunnel_home.iterdir()):
         assert not stat.S_IMODE(path.stat().st_mode) & 0o022, path
@@ -1294,6 +1295,56 @@ def test_the_key_of_the_worker_opens_two_ports_and_nothing_else(server: Server, 
     server.git("fetch", "-q", "origin")
     server.git("checkout", "-q", "--detach", second)
     assert answer() == [second, server.git("rev-parse", f"HEAD:{MIGRATIONS}")] and answer()[1] != shape
+
+
+# Only for a Mac, which has no flock. The lock is as real: flock -n -E <code> <file> <command>
+FLOCK = """#!/usr/bin/env python3
+import fcntl, subprocess, sys
+_, _, _, code, path, *command = sys.argv
+try:
+    fcntl.flock(lock := open(path), fcntl.LOCK_EX | fcntl.LOCK_NB)
+except BlockingIOError:
+    sys.exit(int(code))
+sys.exit(subprocess.run(command).returncode)
+"""
+
+
+def test_a_third_connection_with_the_key_is_refused_while_two_are_open(
+    server: Server, tunnel_home: Path, tmp_path: Path
+) -> None:
+    """Each one can hold about 33 of the 100 connections that the database takes."""
+    assert add_key(server)[0] == 0
+    (tmp_path / "mac").mkdir()
+    for name, body in {"flock": FLOCK, "sshd": "#!/bin/sh\necho open; ulimit -n; exec cat\n"}.items():
+        (tmp_path / "mac" / name).write_text(body)
+        (tmp_path / "mac" / name).chmod(0o755)
+    # The script as it is, but with an sshd that stays until its input ends. A real flock comes first.
+    script = (tunnel_home / "tunnel").read_text()
+    assert script.count("/usr/sbin/sshd") == 1
+    script = script.replace("/usr/sbin/sshd", str(tmp_path / "mac/sshd"))
+    env = {"PATH": f"{os.environ['PATH']}:{tmp_path / 'mac'}"}
+
+    def connect() -> subprocess.Popen[str]:
+        pipe = subprocess.PIPE
+        return subprocess.Popen(
+            ["sh", "-c", script], env=env, stdin=pipe, stdout=pipe, stderr=pipe, text=True
+        )
+
+    def is_open(connection: subprocess.Popen[str]) -> bool:
+        assert connection.stdout
+        return connection.stdout.readline() == "open\n" and connection.stdout.readline() == "40\n"
+
+    first, second = connect(), connect()
+    try:
+        assert is_open(first) and is_open(second)
+        out, err = connect().communicate(timeout=20)
+        assert out == "" and "đủ hai kết nối" in err
+        first.communicate(timeout=20)  # it ends, and its place is free again
+        first = connect()
+        assert is_open(first)
+    finally:
+        first.communicate(timeout=20)
+        second.communicate(timeout=20)
 
 
 def test_the_worker_gets_a_role_of_its_own_and_its_password_is_in_no_command_line(
@@ -1410,15 +1461,20 @@ def test_new_passwords_replace_all_four_and_sign_everyone_out(
 
 @pytest.mark.parametrize(
     ("typed", "world", "said"),
-    [("", {}, "chưa làm gì"), ("doi\n", {"BACKUP_FAILS": "1"}, "chưa đổi mật khẩu nào")],
+    [
+        ("", {}, "chưa làm gì"),
+        ("doi\n", {"BACKUP_FAILS": "1"}, "chưa đổi mật khẩu nào"),
+        ("doi\n", {"LOCKED": "1"}, "đang có lệnh khác"),
+    ],
 )
 def test_new_passwords_that_stop_early_change_none(
-    leaked: Server, typed: str, world: dict[str, str], said: str
+    leaked: Server, tunnel_home: Path, typed: str, world: dict[str, str], said: str
 ) -> None:
     before = (leaked.deploy / ".env").read_text()
     code, out = leaked.run("new-passwords.sh", typed=typed, **world)
     assert code != 0 and said in out and (leaked.deploy / ".env").read_text() == before
     assert (leaked.deploy / ".good").exists() and not leaked.called("stop web api")
+    assert "LOCKED" not in world or (tunnel_home.exists() and not leaked.called("docker"))
 
 
 @pytest.mark.parametrize("world", [{"SQL_FAILS": "1"}, {"UP_FAILS": "1"}, {"OLD_WORKS": "1"}, {"SMOKE": "1"}])
@@ -1436,6 +1492,47 @@ def test_new_passwords_that_stop_halfway_are_finished_by_the_same_command(
     assert code == 0 and (server.deploy / ".good").exists(), out
 
 
+def test_new_passwords_clear_what_a_killed_replacement_left_before_starting_anything(
+    leaked: Server, tmp_path: Path
+) -> None:
+    docker = tmp_path / "bin" / "docker"
+    left = """
+case "$*" in
+  "ps -aq"*_panxg-*) [ ! -f "$HOME/left" ] || echo 0123456789ab; exit ;;
+  "rm -f 0123456789ab") rm "$HOME/left"; exit ;;
+  *" up "*) [ ! -f "$HOME/left" ] || { echo "name is in use" >&2; exit 1; } ;;
+esac"""
+    stand_ins(tmp_path / "bin", {"docker": left + docker.read_text().partition('"$CALLS"')[2]})
+    (tmp_path / "left").touch()
+    code, out = leaked.run("new-passwords.sh", typed="doi\n")
+    assert code == 0 and "CHÚ Ý" not in out and "name is in use" not in out, out
+
+
+def test_new_passwords_do_not_wait_for_ever_for_the_database(
+    leaked: Server, tunnel_home: Path, tmp_path: Path
+) -> None:
+    # timeout -k 10 <seconds> <command>
+    timeout = 'shift 3; case "$*" in *" up "*) exit 124 ;; esac; exec "$@"'
+    stand_ins(tmp_path / "bin", {"timeout": timeout})
+    out = leaked.run("new-passwords.sh", typed="doi\n")[1]
+    assert "không trả lời sau 5 phút" in out and "chạy lại: deploy/new-passwords.sh" in out
+    assert not tunnel_home.exists()  # the key goes in any case
+
+
+def test_new_passwords_on_a_full_disk_say_what_to_do(leaked: Server) -> None:
+    before = (leaked.deploy / ".env").read_text()
+    (leaked.deploy / ".env.new").mkdir()  # nothing can be written there
+    code, out = leaked.run("new-passwords.sh", typed="doi\n")
+    assert code != 0 and "DỪNG: không ghi được deploy/.env" in out and "deploy/new-passwords.sh" in out
+    assert (leaked.deploy / ".env").read_text() == before
+
+
+def test_new_passwords_win_over_old_ones_in_the_terminal(leaked: Server, tmp_path: Path) -> None:
+    stand_ins(tmp_path / "bin", {"docker": 'env >>"$HOME/env"' + STAND_INS["docker"]})
+    leaked.run("new-passwords.sh", typed="doi\n", **{name: "f" * 48 for name in SECRETS})
+    assert leaked.called(" up -d --wait --wait-timeout") and "f" * 48 not in (tmp_path / "env").read_text()
+
+
 # ---- worker.sh, on the Mac ----
 
 SITE = "https://thi.test.local"
@@ -1451,8 +1548,9 @@ if "panxg-tunnel@" not in " ".join(args):  # the administrator
     typed = "" if args[0] == "-n" else sys.stdin.read()
     command = args[-1].replace("sudo -n ", "").replace("/opt/panxg/DEV/deploy", os.environ["THERE"])
     sys.exit(subprocess.run(["sh", "-c", command], input=typed, text=True).returncode)
-if "-O" in args:
+if "-L" in args:  # whichever command opens a port
     (home / "opened").open("a").write(" ".join(args) + "\\n")
+if "-O" in args:
     sys.exit((home / "busy").exists())
 if (home / "no").exists():
     sys.exit((home / "no").read_text())

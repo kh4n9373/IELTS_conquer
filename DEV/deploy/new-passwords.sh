@@ -9,6 +9,7 @@ cd "$(dirname "$0")"
 [ "$(id -u)" = 0 ] || die "cần quyền root. Gõ: sudo -i, vào lại thư mục này rồi chạy lại."
 [ -f .env ] || die "máy này chưa cài trang, hoặc mất file deploy/.env."
 lock
+unset POSTGRES_PASSWORD APP_DB_PASSWORD S3_ACCESS_KEY S3_SECRET_KEY # of this terminal: they would win over .env
 
 echo "Lệnh này gỡ khóa của worker, sao lưu, rồi đổi mật khẩu của database và kho file.
 Mọi người, kể cả bạn, phải đăng nhập lại. Trang ngắt khoảng một phút. Bài làm đã lưu và file đề không mất."
@@ -18,7 +19,9 @@ read -rp "Gõ \"doi\" để làm, Enter để dừng: " answer || true
 [ "$answer" = doi ] || die "chưa làm gì."
 
 # After a stop halfway these two may be off, or have passwords from before it. Otherwise this changes nothing.
-compose up -d --wait db minio || echo "CHÚ Ý: database hoặc kho file không chạy." >&2
+clear_leftovers || true
+limited 300 docker compose -f compose.yml up -d --wait db minio </dev/null ||
+  echo "CHÚ Ý: database hoặc kho file không chạy, hoặc không trả lời sau 5 phút. Lệnh này dừng thì chạy lại: deploy/new-passwords.sh" >&2
 ./add-tunnel-user.sh --remove
 ./backup.sh || die "chưa sao lưu được nên chưa đổi mật khẩu nào. Khóa của worker đã bị gỡ. Sửa lỗi ở trên rồi chạy lại lệnh này."
 old=$(for name in POSTGRES_PASSWORD APP_DB_PASSWORD S3_ACCESS_KEY S3_SECRET_KEY; do setting $name; done)
@@ -27,7 +30,9 @@ swap() {
   local again="Chạy lại: deploy/new-passwords.sh"
   rm -f .good # auto-update.sh leaves a site without it alone
   compose stop web api || die "không dừng được trang. $again"
-  for name in POSTGRES_PASSWORD APP_DB_PASSWORD S3_ACCESS_KEY S3_SECRET_KEY; do save $name "$(openssl rand -hex 24)"; done
+  for name in POSTGRES_PASSWORD APP_DB_PASSWORD S3_ACCESS_KEY S3_SECRET_KEY; do
+    save $name "$(openssl rand -hex 24)" || die "không ghi được deploy/.env, trang đang tắt. Ổ đĩa đầy thì dọn bớt. $again"
+  done
   # Through the socket inside the container, which asks for no password.
   sql >/dev/null <<SQL || die "chưa đổi được mật khẩu database, trang đang tắt. $again"
 alter role npa_owner password '$(setting POSTGRES_PASSWORD)';

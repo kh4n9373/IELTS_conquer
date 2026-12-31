@@ -488,10 +488,12 @@ Worker ghi thẳng vào database, nên code trên Mac phải hiểu đúng datab
 
 Làm ngay, lần lượt từ trên xuống. Không cần máy Mac cũ. Học viên không mất bài.
 
-> **Chỉ lộ một mật khẩu** (ví dụ lỡ gửi file `deploy/worker.env` hay `deploy/.env` cho ai đó) mà máy Mac vẫn ở chỗ bạn thì chỉ làm **bước 5 và 6**. Lộ `deploy/.env` thì đổi thêm mật khẩu ứng dụng Gmail ở bước 7.
+> **Chỉ lộ một mật khẩu** (ví dụ lỡ gửi file `deploy/worker.env` hay `deploy/.env` cho ai đó) mà máy Mac vẫn ở chỗ bạn thì chỉ làm **bước 5, 6 và 9**. Lộ `deploy/.env` thì đổi thêm mật khẩu ứng dụng Gmail ở bước 7.
 
 1. **Bằng điện thoại:** mở [iCloud Find Devices](https://www.icloud.com/find), chọn máy Mac đó, bấm **Mark As Lost**, rồi **Erase This Device**.
-2. **Vào máy chủ.** Có máy khác vào được bằng SSH thì dùng máy đó. Không có thì vào trang của nhà cung cấp máy chủ, mở màn hình máy chủ ("Console", "VNC") và đăng nhập `root`. Quên mật khẩu `root` thì trang đó có nút đặt lại. Rồi gõ:
+2. **Khóa tài khoản nhà cung cấp máy chủ, rồi vào máy chủ.** Ở trang của nhà cung cấp, đổi mật khẩu và đăng xuất mọi thiết bị. Phải làm trước: máy Mac đó còn đăng nhập ở đây thì người lấy máy đặt lại được mật khẩu `root` sau khi bạn đã làm xong các bước dưới. Thư của tài khoản này về Gmail đang mở trên máy Mac đó thì làm phần Google ở bước 7 trước nữa.
+
+   Có máy khác vào được bằng SSH thì dùng máy đó. Không có thì vào trang của nhà cung cấp máy chủ, mở màn hình máy chủ ("Console", "VNC") và đăng nhập `root`. Quên mật khẩu `root` thì trang đó có nút đặt lại. Rồi gõ:
 
    ```bash
    cd /opt/panxg/DEV
@@ -516,7 +518,7 @@ Làm ngay, lần lượt từ trên xuống. Không cần máy Mac cũ. Học vi
 4. **Ngắt các cửa sổ SSH đang mở.** Gỡ khóa không ngắt được cửa sổ đã vào từ trước. Lệnh này ngắt mọi cửa sổ SSH của `root`, kể cả của bạn và của người khác; ai còn khóa thì vào lại được ngay:
 
    ```bash
-   pkill -f '^sshd: root@'
+   pkill -f '^sshd(-session)?: root@'
    ```
 
    Mật khẩu `root` từng lưu trên máy Mac đó thì đổi luôn: gõ `passwd`.
@@ -530,11 +532,11 @@ Làm ngay, lần lượt từ trên xuống. Không cần máy Mac cũ. Học vi
    Gõ `doi` khi lệnh hỏi. Lệnh gỡ khóa của worker, sao lưu một bản, đổi mật khẩu của database và kho file, hủy mọi phiên đăng nhập và mọi link đặt mật khẩu, rồi thử lại xem mật khẩu cũ đã hết dùng được chưa. Trang ngắt khoảng một phút, và ai cũng phải đăng nhập lại. Bài đã lưu còn nguyên.
 
    Dòng cuối phải là `XONG`. Dòng `DỪNG:`, mất kết nối hay mất điện giữa chừng thì **gõ lại đúng lệnh đó**. Không sửa tay file `deploy/.env`.
-6. **Xóa khóa Gemini:** mở [Google AI Studio](https://aistudio.google.com/apikey), xóa khóa đang dùng. Khóa đó còn thì người khác tiêu tiền của bạn được. Chưa cần tạo khóa mới.
+6. **Xóa khóa AI:** mở [Google AI Studio](https://aistudio.google.com/apikey), xóa khóa Gemini đang dùng. Có dùng Groq thì xóa cả khóa ở [Groq](https://console.groq.com/keys). Khóa còn thì người khác tiêu tiền của bạn được. Chưa cần tạo khóa mới.
 7. **Các tài khoản đã đăng nhập trên máy Mac đó:** đổi mật khẩu và đăng xuất mọi thiết bị.
    - **GitHub:** ở [Sessions](https://github.com/settings/sessions) bấm *Revoke* máy đó, ở [SSH keys](https://github.com/settings/keys) xóa khóa của máy đó, ở [Tokens](https://github.com/settings/tokens) xóa mọi token, ở [Applications](https://github.com/settings/applications) thu hồi các ứng dụng. Rồi xem `main` có thay đổi nào không phải của bạn không.
    - **Google:** ở [Thiết bị](https://myaccount.google.com/device-activity) đăng xuất máy đó. Xóa [mật khẩu ứng dụng](https://myaccount.google.com/apppasswords) của Gmail gửi thư, rồi làm lại phần Gmail ở mục 6.
-   - Nhà cung cấp máy chủ, và nơi quản lý tên miền.
+   - Nơi quản lý tên miền.
 8. **Mật khẩu admin của trang.** Trình duyệt trên máy Mac đó có thể đã lưu. **Ở máy chủ**, lấy link đặt mật khẩu mới cho chính bạn, thay bằng email admin:
 
    ```bash
@@ -542,7 +544,8 @@ Làm ngay, lần lượt từ trên xuống. Không cần máy Mac cũ. Học vi
    ```
 
    Vào trang quản trị xem có giáo viên nào bạn không biết không.
-9. **Máy chủ còn người khác quản lý hoặc chạy thứ khác thì báo họ ngay.** Khóa ở bước 3 mở được cả máy.
+9. **Xem lại đề.** Mật khẩu của worker sửa được đề, đáp án và file đề, mà không để lại dấu vết. Mở từng Đề đang giao, so câu hỏi, đáp án và file PDF với bản gốc của bạn. Không còn bản gốc thì xem lại bản sao lưu làm **trước lúc bị lộ**: mục 12, lệnh `deploy/restore-drill.sh --keep <thư mục của bản đó>` (không ghi thư mục thì nó lấy bản mới nhất). Đáp án đã bị sửa thì điểm của các bài nộp sau đó cũng có thể sai.
+10. **Máy chủ còn người khác quản lý hoặc chạy thứ khác thì báo họ ngay.** Khóa ở bước 3 mở được cả máy.
 
 **Khi nào phải bỏ hẳn máy chủ đó:** máy Mac bị mất lúc đang mở khóa, hoặc chưa bật FileVault, **và** khóa SSH của bạn không có mật khẩu. Khi đó người lấy máy đã có thể vào máy chủ với toàn quyền và để lại lối vào khác. Đổi mật khẩu không đủ: thuê máy mới và khôi phục từ một bản sao lưu làm **trước lúc mất máy** (mục 12, "Khi mất máy chủ"). Máy Mac cũng có `~/PANXG-backup`, là tên, email và bài làm của học viên. Dữ liệu đã lộ thì không lấy lại được, nên hãy báo cho họ.
 

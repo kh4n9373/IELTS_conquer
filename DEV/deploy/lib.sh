@@ -55,11 +55,14 @@ open_attempts() {
 # The images of a version stay on the server under another name, so going back needs no build and no Internet.
 rename() { local s; for s in migrate api web; do docker tag "panxg-$s:$1" "panxg-$s:$2" || return 1; done; }
 
+# A replacement that was killed leaves containers named <old id>_panxg-..., and Compose stumbles over them.
+clear_leftovers() {
+  docker ps -aq --filter label=com.docker.compose.project=panxg --filter 'name=^[0-9a-f]{12}_panxg-' | xargs -r docker rm -f >/dev/null
+}
 # Replaces the containers. .good names the running version, and only after it has passed every check.
 start() {
   rm -f .good
-  # A replacement that was killed leaves containers named <old id>_panxg-..., and Compose stumbles over them.
-  docker ps -aq --filter label=com.docker.compose.project=panxg --filter 'name=^[0-9a-f]{12}_panxg-' | xargs -r docker rm -f >/dev/null
+  clear_leftovers
   compose up -d --wait --wait-timeout 300
 }
 passed() { git rev-parse HEAD >.good; }

@@ -1332,6 +1332,9 @@ def test_the_role_of_the_worker_reads_files_and_can_sign_nobody_in(h: Harness, c
             ).fetchall()
         needed = {"app.ocr_claim", "app.ocr_finish", "app.explain_claim", "app.explain_finish"}
         assert {row["name"] for row in functions} == needed
+        # Its own rights only: what a teacher may do comes with `set role`, which the policies look at.
+        with pool.connection() as conn, pytest.raises(psycopg.errors.InsufficientPrivilege):
+            conn.execute("select 1 from tests")
         for call_ in ("login_lookup('a@test.local')", "session_create(gen_random_uuid(), 'x', now())"):
             with pool.connection() as conn, pytest.raises(psycopg.errors.InsufficientPrivilege):
                 conn.execute(f"select app.{call_}".encode())
