@@ -550,8 +550,9 @@ def test_an_answer_follows_a_question_that_moved_without_the_page_knowing(teache
     with lost_save(teacher, arrives=True):
         question(teacher, 1).get_by_role("button", name="Xóa câu").click()
     leave(teacher)
-    expect(teacher.get_by_label("Đáp án câu 2")).to_have_value("B")
-    expect(teacher.get_by_label("Đáp án câu 3")).to_have_value("moss")
+    # The new key has none for question 1. Until it is there, the page shows the one from before.
+    expect(teacher.get_by_label("Đáp án câu 1")).to_have_value("")
+    assert [teacher.get_by_label(f"Đáp án câu {n}").input_value() for n in (2, 3)] == ["B", "moss"]
     fill_and_leave(teacher, 1, "TRUE")
     expect(teacher.get_by_role("alert")).to_contain_text("Câu này không còn trong đề")
     expect(teacher.get_by_label("Đáp án câu 3")).to_have_count(0)

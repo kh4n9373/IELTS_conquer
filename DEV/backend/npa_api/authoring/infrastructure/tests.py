@@ -6,6 +6,8 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
+from psycopg.types.json import Jsonb
+
 from ...shared.infrastructure.db import Conn
 from ..application.ports import LastNumbers, NewTest, Row
 from ..application.structure import StructureBody
@@ -75,7 +77,21 @@ class PostgresTests:
         ).rowcount
         return updated == 1
 
-    # Kept beside the page numbers, where no page can have this name.
+    # Kept in `page_saves` beside the page numbers, as "page:question".
+    # shortcut: one more small entry per answer changed on a page load, see 0020 for when to drop old ones.
+    def decisions(self, test_id: UUID, page: int) -> dict[UUID, int]:
+        [row] = self.tx.execute("select page_saves from tests where id = %s", (test_id,)).fetchall()
+        prefix = f"{page}:"
+        saves: dict[str, int] = row["page_saves"]
+        return {UUID(k.removeprefix(prefix)): n for k, n in saves.items() if k.startswith(prefix)}
+
+    def record_decisions(self, test_id: UUID, page: int, numbers: Mapping[UUID, int]) -> None:
+        self.tx.execute(
+            "update tests set page_saves = page_saves || %s where id = %s",
+            (Jsonb({f"{page}:{question}": number for question, number in numbers.items()}), test_id),
+        )
+
+    # Kept there too, under a name no page can have.
     def mark_renumbered(self, test_id: UUID) -> None:
         self.tx.execute(
             """update tests set page_saves = page_saves || '{"renumbered": 1}' where id = %s""", (test_id,)

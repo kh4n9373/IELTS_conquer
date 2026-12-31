@@ -381,6 +381,54 @@ def test_a_slow_approval_does_not_make_a_correction_look_older(h: Harness, cooki
     assert state(h, cookie, tid) == {1: ("B", True, False)}
 
 
+def test_a_late_save_of_the_same_answer_never_makes_a_correction_look_older(
+    h: Harness, cookie: str, tid: str
+) -> None:
+    """A is picked (slow), then B (lost). Step 3 says A. The first save lands and step 2 sends B again."""
+    correct(h, cookie, tid, "A", 3)
+    pick(h, cookie, tid, "A", 1)
+    pick(h, cookie, tid, "B", 4, at=1)
+    assert state(h, cookie, tid)[1][0] == "A"
+
+
+def test_a_late_save_of_the_same_answer_never_makes_an_approval_look_older(
+    h: Harness, cookie: str, tid: str
+) -> None:
+    """A is picked (slow). Step 3 says B (slow), then A, and A is approved. The pick lands, then B."""
+    correct(h, cookie, tid, "A", 3)
+    assert approve(h, cookie, tid, "A", 4) == 200
+    pick(h, cookie, tid, "A", 1)
+    correct(h, cookie, tid, "B", 2)
+    assert state(h, cookie, tid) == {1: ("A", True, False)}
+
+
+def test_an_old_pick_never_replaces_a_correction_another_page_approved(
+    h: Harness, cookie: str, tid: str
+) -> None:
+    """The other page can be the same tab after a reload."""
+    correct(h, cookie, tid, "B", 2)
+    assert approve(h, cookie, tid, "B", 1, page=OTHER_PAGE) == 200
+    saved = pick(h, cookie, tid, "A", 1)
+    assert saved["keptAnswers"] == [{"number": 1, "answers": ["B"]}]
+    assert state(h, cookie, tid) == {1: ("B", True, False)}
+
+
+def test_a_page_keeps_its_own_order_when_another_one_wrote_in_between(
+    h: Harness, cookie: str, tid: str
+) -> None:
+    correct(h, cookie, tid, "B", 2)
+    correct(h, cookie, tid, "C", 1, OTHER_PAGE)
+    correct(h, cookie, tid, "A", 1)
+    pick(h, cookie, tid, "A", 1)
+    assert state(h, cookie, tid) == {1: ("C", False, False)}
+
+
+def test_an_answer_cleared_in_step_2_is_not_brought_back(h: Harness, cookie: str, tid: str) -> None:
+    pick(h, cookie, tid, "", 2, at=1, answers=[])
+    correct(h, cookie, tid, "A", 1)
+    assert state(h, cookie, tid) == {}
+
+
 # ---- #261: an answer reaches the question it was typed for ----
 
 

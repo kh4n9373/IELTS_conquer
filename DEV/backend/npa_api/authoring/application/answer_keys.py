@@ -2,7 +2,7 @@
 Admins can read the audit log, so it gets question numbers and counts, never an answer."""
 
 import tempfile
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from uuid import UUID
@@ -56,6 +56,16 @@ def by_question(
     return found
 
 
+def decide(tests: TestStore, test_id: UUID, numbers: Collection[int], save: SaveNumber) -> set[int]:
+    """Records that this page decided on these questions. Returns the ones it decided on again since."""
+    ids = {number: i for i, number in tests.question_ids(test_id).items()}
+    before = tests.decisions(test_id, save.page)
+    later = {n for n in numbers if before.get(ids[n], -1) >= save.number}
+    if new := {ids[n]: save.number for n in numbers if n not in later}:
+        tests.record_decisions(test_id, save.page, new)
+    return later
+
+
 @dataclass(frozen=True)
 class KeyQueries:
     begin: Begin
@@ -96,9 +106,10 @@ class TypeAnswers:
             assert key is not None  # noqa: S101
             page, at = (None, None) if save is None else (save.page, save.number)
             if save is not None:
-                known = {n: s.correction for n, s in work.keys.answers(key.id).items() if s.correction}
-                late = {n for n, c in known.items() if c.replaces(save.page, save.number)}
-                answers = {n: a for n, a in answers.items() if n not in late}
+                later = decide(work.tests, test_id, answers, save)
+                stored = work.keys.answers(key.id)
+                later |= {n for n, s in stored.items() if s.typed_at(save.page) >= save.number}
+                answers = {n: a for n, a in answers.items() if n not in later}
                 if not answers:
                     return load_key(work, test_id)
             correction = Correction(work.tests.next_key_revision(test_id), page, at)
@@ -139,13 +150,13 @@ class ReviewAnswers:
                 n
                 for n, answers in seen.items()
                 if save is not None and n in stored and stored[n].answers != answers
-                if (c := stored[n].correction) and c.replaced_by(save.page, save.number)
+                if 0 <= stored[n].typed_at(save.page) < save.number
             ]
             if not unwanted:
                 require_as_seen(stored, seen)
                 work.keys.review(key.id, seen, identity.user_id, self.now())
                 if save is not None:
-                    work.keys.decide(key.id, seen, save.page, save.number)
+                    decide(work.tests, test_id, seen, save)
                 after = {"questions": sorted(seen), "count": len(seen)}
                 work.audit(action="key.review", entity="test", entity_id=test_id, after=after)
                 return load_key(work, test_id)

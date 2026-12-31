@@ -65,6 +65,12 @@ class TestStore(Protocol):
 
     def renumbered(self, test_id: UUID) -> bool: ...
 
+    def decisions(self, test_id: UUID, page: int) -> dict[UUID, int]:
+        """When this page last typed or approved an answer, in its own count, by question."""
+        ...
+
+    def record_decisions(self, test_id: UUID, page: int, numbers: Mapping[UUID, int]) -> None: ...
+
     def accept_save(self, test_id: UUID, page: int, number: int) -> bool:
         """Remembers this save of an open page. False: that page already had this one or a newer one saved."""
         ...
@@ -124,10 +130,6 @@ class KeyStore(Protocol):
 
     def review(self, version_id: UUID, numbers: Collection[int], by: UUID, at: datetime) -> None:
         """Also takes their flags away."""
-        ...
-
-    def decide(self, version_id: UUID, numbers: Collection[int], page: int, number: int) -> None:
-        """`page` approved these answers at `number`. An older answer of that page no longer replaces them."""
         ...
 
     def review_typed(self, version_id: UUID, teacher_id: UUID, numbers: Collection[int]) -> None: ...

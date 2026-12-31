@@ -56,24 +56,35 @@ def write_structure(
         changed = changed_questions({n: old[was] for n, was in kept.items()}, new)
         cleared = keys.clear_reviews(key.id, [n for n in changed if not still_writing(n)])
 
-    # Answers typed before the stored one was corrected elsewhere, or by a page that had not seen it.
+    # The answers typed since the last save, with when. Old pages cannot say when, and get no order.
+    me = -1 if page is None else page
+    typing = {
+        n: q.typedAt for n, q in sent.items() if page is not None and q.typedAt and q.answerFrom == "typing"
+    }
+    decided = tests.decisions(test_id, me) if typing else {}
+    # When this page typed the stored answer, and when it last decided on the question.
+    wrote = {n: stored[n].typed_at(me) if n in stored else -1 for n in typing}
+    last = {n: max(wrote[n], decided.get(use[n], -1) if n in use else -1) for n in typing}
+    same = {n for n in typing if n in stored and sent[n].answers == stored[n].answers}
+
+    # Typed before a later decision of this page. If that one was the same answer, both count.
+    late = {n for n, at in typing.items() if last[n] > at.number and not (n in same and wrote[n] == last[n])}
+    # Typed by a page that had not seen the stored answer.
     unseen = {
         n: c
-        for n, q in sent.items()
-        if page is not None and q.typedAt and q.answerFrom == "typing" and n in stored
-        if (c := stored[n].correction) and not c.known_to(page, q.typedAt.number, q.typedAt.revision)
+        for n, at in typing.items()
+        if n not in late and n in stored
+        if (c := stored[n].correction) and not c.known_to(me, at.revision)
     }
-    # The stored answer stays. Unless this page typed it, nobody knows which is newer: it waits for a review.
-    stands = {
-        n
-        for n, c in unseen.items()
-        if sent[n].answers != stored[n].answers and (c.page in (page, None) or not sent[n].answers)
-    }
+    # An imported answer stays, and so does any answer against an empty one, but it waits for a review.
+    stands = {n for n, c in unseen.items() if n not in same and (c.page is None or not sent[n].answers)}
     if key is not None:
-        cleared += keys.clear_reviews(key.id, [n for n in stands if unseen[n].page != page])
+        cleared += keys.clear_reviews(key.id, stands)
+    if latest := {use[n]: max(last[n], at.number) for n, at in typing.items() if n in use}:
+        tests.record_decisions(test_id, me, latest)
 
     def to_store(q: QuestionBody) -> bool:
-        if q.number in stands:
+        if q.number in stands or q.number in late:
             return False
         if q.answerFrom is None:
             return q.number not in stored or q.answers != stored[q.number].answers
@@ -87,11 +98,10 @@ def write_structure(
         assert key is not None  # noqa: S101
         # Another page typed the stored answer and this one had not seen it. The last save wins, as between
         # any two pages, but it waits for a review, also when it is sent again.
-        guessed = {n: unseen[n] for n in typed if n in unseen and unseen[n].page not in (page, None)}
+        guessed = {n for n in typed if n in unseen and unseen[n].page is not None}
         for n, answers in typed.items():
-            at = sent[n].typedAt
-            decided = Correction(0, page, at.number) if page is not None and at else None
-            keys.upsert(key.id, {n: answers}, "manual", guessed.get(n, decided))
+            decision = Correction(0, me, typing[n].number) if n in typing else None
+            keys.upsert(key.id, {n: answers}, "manual", unseen[n] if n in guessed else decision)
             if n in guessed and answers != stored[n].answers:
                 keys.flag(key.id, n)
         # The teacher typed these beside their questions, so they need no second review in step 3.
