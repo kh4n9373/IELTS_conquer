@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { PdfViewer, pdfUrlKey } from '../../components/pdf-viewer';
-import { Empty, ErrorAlert, Icon, Loading } from '../../components/ui';
+import { Empty, ErrorAlert, Icon, LiveInput, Loading } from '../../components/ui';
 import { MAX_ANSWER } from '../../lib/exam-api';
 import { useI18n } from '../../lib/i18n';
 import { GROUP_OF, nextSave, pageCount, QUESTION_TYPES, testsApi, type KeyItem, type QuestionType, type Section, type StructureSection, type TestDetail, type TypedAt } from '../../lib/tests-api';
@@ -514,7 +514,7 @@ function QuestionsEditor({ sections, items, revision, tab, onReload }: { section
                             {q.answer && !(fixed ?? bank).includes(q.answer) && <option value={q.answer}>{q.answer}</option>}
                           </select>
                         ) : (
-                          <input type="text" aria-label={m.answerOf(n)} value={q.answer} placeholder={m.answerHint} onChange={(e) => patchQ(q.uid, { answer: e.target.value })} />
+                          <LiveInput aria-label={m.answerOf(n)} value={q.answer} placeholder={m.answerHint} onEdit={(answer) => patchQ(q.uid, { answer })} />
                         )}
                       </label>
                       {GROUP_OF[q.type] === 'completion' && (

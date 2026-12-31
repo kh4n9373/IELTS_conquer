@@ -27,6 +27,19 @@ def card(page: Page, number: int):  # type: ignore[no-untyped-def]
     return page.get_by_role("article", name=f"Câu {number}", exact=True)
 
 
+PUT_BACK = "(kept) => Object.entries(JSON.parse(kept)).forEach((e) => localStorage.setItem(...e))"
+
+
+def reload(page: Page) -> None:
+    """Chrome keeps what a private window stores only in the memory of one process. If that process dies, all
+    is gone at once (#323). It is put back one time: a page that lost its grades itself loses them again."""
+    kept = page.evaluate("JSON.stringify(localStorage)")
+    page.reload()
+    if kept != "{}" and page.evaluate("localStorage.length") == 0:
+        page.evaluate(PUT_BACK, kept)
+        page.reload()
+
+
 def result(page: Page) -> str:
     return page.get_by_label("Kết quả để dán vào issue").input_value()
 
@@ -120,11 +133,11 @@ def grade(browser: Browser, h: Harness, tid: str, url: str) -> None:
     # The explanation arrives: the file is written again and the grades stay.
     explain(h, tid, 3, "WHY-THREE", {})
     cli.ai_gate_command()
-    page.reload()
+    reload(page)
     expect(page.locator("#conditions")).to_have_text("Chưa chấm (1 câu): 3")
     card(page, 3).get_by_text("Sai nhẹ").click()
     expect(verdict).to_have_text("Đạt")
-    page.reload()
+    reload(page)
     expect(verdict).to_have_text("Đạt")
     expect(card(page, 3).get_by_role("radio", name="Sai nhẹ")).to_be_checked()
 
@@ -141,11 +154,11 @@ def grade(browser: Browser, h: Harness, tid: str, url: str) -> None:
                  localStorage.setItem(slot, JSON.stringify({ ...JSON.parse(saved), level }))""",
             [slot, saved, level],
         )
-        page.reload()
+        reload(page)
         expect(verdict).to_have_text("Chưa đạt")
         expect(page.locator("#conditions")).to_have_text("Chưa chấm (1 câu): 3")
     page.evaluate("([slot, saved]) => localStorage.setItem(slot, saved)", [slot, saved])
-    page.reload()
+    reload(page)
     expect(verdict).to_have_text("Đạt")
 
     # A second open tab follows the first, and the first follows it back.
@@ -167,9 +180,7 @@ def grade(browser: Browser, h: Harness, tid: str, url: str) -> None:
     other.evaluate("localStorage.clear()")
     expect(page.get_by_text("Đã chấm 0/3 câu")).to_be_visible()
     expect(page.locator("input:checked")).to_have_count(0)
-    other.evaluate(
-        "(kept) => Object.entries(JSON.parse(kept)).forEach((e) => localStorage.setItem(...e))", kept
-    )
+    other.evaluate(PUT_BACK, kept)
     expect(verdict).to_have_text("Đạt")
     other.close()
 
@@ -204,7 +215,7 @@ def grade(browser: Browser, h: Harness, tid: str, url: str) -> None:
     card(page, 2).get_by_text("Đúng", exact=True).click()
     expect(verdict).to_have_text("Đạt")
     card(page, 1).get_by_role("checkbox", name="Mâu thuẫn với đáp án").check()
-    page.reload()
+    reload(page)
     expect(verdict).to_have_text("Chưa đạt")
     assert "Mâu thuẫn với đáp án: 1 (câu 1)" in result(page)
     card(page, 1).get_by_role("checkbox", name="Mâu thuẫn với đáp án").uncheck()
@@ -216,7 +227,7 @@ def grade(browser: Browser, h: Harness, tid: str, url: str) -> None:
         (tid,),
     )
     cli.ai_gate_command()
-    page.reload()
+    reload(page)
     expect(page.get_by_text("Đã chấm 2/3 câu")).to_be_visible()
     expect(card(page, 2).locator("input:checked")).to_have_count(0)
     card(page, 2).get_by_text("Đúng", exact=True).click()

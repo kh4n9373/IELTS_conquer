@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link } from 'react-router';
-import { Empty, ErrorAlert, Icon, Loading } from '../../components/ui';
+import { Empty, ErrorAlert, Icon, LiveInput, Loading } from '../../components/ui';
 import { useI18n } from '../../lib/i18n';
 import { testsApi, type KeyItem } from '../../lib/tests-api';
 import { useTest } from './editor';
@@ -55,10 +55,13 @@ function DraftKey() {
     });
   const unsettled = saving > 0 || Object.keys(drafts).length > 0;
 
-  const commitAnswer = (number: number, text: string) => {
+  const commitAnswer = (number: number) => {
+    const text = drafts[number];
+    if (text === undefined) return; // only looked at: the box may show an older answer than the stored one
     const answers = toAnswers(text);
     // An empty box or an unchanged answer goes back to what is stored. Answers cannot be cleared.
-    if (answers.length === 0 || answers.join('; ') === (items.get(number)?.answers ?? []).join('; ')) return setDraft(number, null);
+    // While a save runs, what is stored is about to change: going back to it is an answer like any other.
+    if (answers.length === 0 || (saving === 0 && answers.join('; ') === (items.get(number)?.answers ?? []).join('; '))) return setDraft(number, null);
     setSaving((n) => n + 1);
     run(async () => {
       try {
@@ -66,7 +69,11 @@ function DraftKey() {
         await client.invalidateQueries({ queryKey: keyQuery(test.id) });
       } finally {
         setSaving((n) => n - 1);
-        setDraft(number, null);
+        // An answer typed since this one was sent stays.
+        setDrafts((d) => {
+          const { [number]: now, ...rest } = d;
+          return now === text ? rest : d;
+        });
       }
     });
   };
@@ -106,12 +113,11 @@ function DraftKey() {
                       <th scope="row">{q.number}</th>
                       <td className="muted">{t.tests.questionTypes[q.questionType]}{q.wordLimit ? ` (${q.wordLimit})` : ''}</td>
                       <td>
-                        <input
-                          type="text"
+                        <LiveInput
                           aria-label={t.tests.key.answerFor(q.number)}
                           value={drafts[q.number] ?? value}
-                          onChange={(e) => setDraft(q.number, e.target.value)}
-                          onBlur={(e) => commitAnswer(q.number, e.target.value)}
+                          onEdit={(text) => setDraft(q.number, text)}
+                          onLeave={() => commitAnswer(q.number)}
                         />
                       </td>
                       <td className="muted">

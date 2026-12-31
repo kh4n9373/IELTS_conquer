@@ -85,6 +85,22 @@ export function Field({ label, hint, ...props }: { label: string; hint?: string 
   );
 }
 
+/** A text box for a value that can change from outside, for example when a save is answered. While the box has the focus
+ * it shows what was there and what is typed: a value put under a selection drops it, and typing then adds to the new value. */
+export function LiveInput({ value, onEdit, onLeave, ...props }: { value: string; onEdit: (text: string) => void; onLeave?: () => void } & Pick<InputHTMLAttributes<HTMLInputElement>, 'aria-label' | 'placeholder'>) {
+  const [held, setHeld] = useState<string | null>(null);
+  return (
+    <input
+      type="text"
+      {...props}
+      value={held ?? value}
+      onFocus={() => setHeld(value)}
+      onChange={(e) => { setHeld(e.target.value); onEdit(e.target.value); }}
+      onBlur={() => { setHeld(null); onLeave?.(); }}
+    />
+  );
+}
+
 export function ErrorAlert({ error }: { error: unknown }) {
   const { t } = useI18n();
   if (!error) return null;
