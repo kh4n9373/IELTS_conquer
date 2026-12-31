@@ -454,6 +454,13 @@ def test_a_refused_approval_does_not_drop_a_correction_from_before_it(
     assert state(h, cookie, tid) == {1: ("C", False, False)}
 
 
+def test_a_late_approval_does_not_make_a_newer_pick_look_older(h: Harness, cookie: str, tid: str) -> None:
+    pick(h, cookie, tid, "A", 3)
+    assert approve(h, cookie, tid, "A", 1) == 200
+    assert approve(h, cookie, tid, "B", 2) == 409
+    assert state(h, cookie, tid) == {1: ("A", True, False)}
+
+
 def test_an_approval_after_a_refused_one_is_not_undone_by_an_answer_sent_again(
     h: Harness, cookie: str, tid: str
 ) -> None:

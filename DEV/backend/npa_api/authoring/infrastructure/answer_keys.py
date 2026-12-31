@@ -142,7 +142,9 @@ class PostgresAnswerKeys:
                set corrected_revision = %(revision)s,
                    corrected_page = case when corrected_revision is null or corrected_page is not null
                                          then %(page)s end,
-                   corrected_number = case when corrected_revision is null or corrected_page is not null
+                   corrected_number = case when corrected_page = %(page)s
+                                           then greatest(corrected_number, %(number)s)
+                                           when corrected_revision is null or corrected_page is not null
                                            then %(number)s end
                where version_id = %(version)s and question_number = any(%(numbers)s)""",
             asdict(approval) | {"version": version_id, "numbers": list(numbers)},
