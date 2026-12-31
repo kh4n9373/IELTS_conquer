@@ -505,8 +505,8 @@ def test_approving_an_answer_after_the_other_one_landed_approves_neither(teacher
     approve(teacher, 2)
     expect(teacher.get_by_role("alert")).to_have_text("Đáp án vừa thay đổi. Hãy xem lại rồi duyệt.")
     assert answers(teacher, tid)[2] == (["A"], False, False)
-    teacher.unroute(KEY)  # this also lets them go
     held[0].fulfill(response=response)
+    teacher.unroute(KEY)  # this also lets the held ones go
     expect(teacher.get_by_label("Đáp án câu 2")).to_have_value("A")
     assert answers(teacher, tid)[2] == (["A"], False, False)
 
