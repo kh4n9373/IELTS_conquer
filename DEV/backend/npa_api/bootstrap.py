@@ -64,6 +64,7 @@ from .identity.api.auth import AuthUseCases
 from .identity.api.consent import ConsentUseCases
 from .identity.api.profile import ProfileUseCases
 from .identity.application.consent import ConsentQueries, RecordConsent
+from .identity.application.mail_limit import MailLimit
 from .identity.application.ports import Accounts, GoogleVerifier, Later, Mailer
 from .identity.application.ports import Work as IdentityWork
 from .identity.application.profile import CompleteSetup, ProfileQueries, SavePhoto, UpdateProfile
@@ -154,7 +155,7 @@ def identity_use_cases(
             sign_in=SignIn(begin_system, start_session),
             sign_in_with_google=SignInWithGoogle(begin_system, now, google, start_session),
             sign_out=SignOut(begin_system, now),
-            forgot_password=ForgotPassword(begin_system, send_password_link, later),
+            forgot_password=ForgotPassword(begin_system, send_password_link, later, now, MailLimit()),
             reset_password=ResetPassword(begin_system, now),
             secure_cookies=secure_cookies,
         ),

@@ -11,7 +11,7 @@ from .app import build_app
 from .delivery.infrastructure.sweep_thread import SweepThread
 from .identity.application.ports import GoogleVerifier, Mailer
 from .identity.infrastructure.google import TokenInfoVerifier
-from .identity.infrastructure.mail import ConsoleMailer, MailThread, smtp_from_env
+from .identity.infrastructure.mail import ConsoleMailer, MailThreads, smtp_from_env
 from .shared.infrastructure.db import open_pool
 from .shared.infrastructure.logs import quiet_http_logs
 from .shared.infrastructure.storage import create_store
@@ -52,14 +52,13 @@ def create_app() -> FastAPI:
     # Optional: without GROQ_API_KEY and GEMINI_API_KEY both chat routes return 503.
     llm_client = httpx.Client(follow_redirects=False)
     chat = chat_from_env(llm_client)
-    mails = MailThread()
+    mails = MailThreads()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         # Started here, not in build_app, so tests that build the app never get a background thread.
         sweeper = SweepThread(app.state.attempts.settling.sweep)
         sweeper.start()
-        mails.start()
         try:
             yield
         finally:

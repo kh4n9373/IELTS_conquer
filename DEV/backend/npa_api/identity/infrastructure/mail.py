@@ -1,6 +1,5 @@
 import logging
 import os
-import queue
 import re
 import smtplib
 import ssl
@@ -20,7 +19,7 @@ from ..application.ports import Mail
 log = logging.getLogger("npa.mail")
 # shortcut: each step has this long, not the whole mail. Needs a total if a server ever answers in drips.
 STEP_SECONDS = 10
-MAX_WAITING = 100  # at one or two seconds a mail, the last one is sent within a few minutes
+MAX_RUNNING = 100  # `MailLimit` allows fewer mails, so this is reached only when the database hangs
 
 
 class ConsoleMailer:
@@ -97,34 +96,35 @@ def smtp_from_env() -> SmtpMailer | None:
     return SmtpMailer(host, int(port), user, password, implicit_tls=port == "465")
 
 
-class MailThread(threading.Thread):
-    """Sends password links one after the other, so no request waits for the mail server."""
+class MailThreads:
+    """Runs each job at once in its own thread, so no request waits for the mail server and no mail waits
+    for another: when it arrives would tell whether the emails asked for before it have an account."""
 
-    def __init__(self, waiting: int = MAX_WAITING) -> None:
-        super().__init__(name="mail", daemon=True)
-        self.jobs: queue.Queue[Callable[[], object]] = queue.Queue(waiting)
+    def __init__(self, most: int = MAX_RUNNING) -> None:
+        self.most = most
+        self.lock = threading.Lock()
+        self.running: list[threading.Thread] = []
 
     def add(self, job: Callable[[], object]) -> None:
-        try:
-            self.jobs.put_nowait(job)
-        except queue.Full:
-            log.error("Too many password links are waiting: new ones are refused")
-            raise DomainError("mail_unavailable") from None
+        with self.lock:
+            self.running = [thread for thread in self.running if thread.is_alive()]
+            if len(self.running) >= self.most:
+                log.error("Too many password links are waiting: new ones are refused")
+                raise DomainError("mail_unavailable")
+            thread = threading.Thread(target=self._run, args=(job,), name="mail", daemon=True)
+            thread.start()
+            self.running.append(thread)
 
-    def run(self) -> None:
-        while True:
-            job = self.jobs.get()
-            try:
-                job()
-            except Exception:
-                log.exception("Could not send password link")
-            finally:
-                self.jobs.task_done()
+    def _run(self, job: Callable[[], object]) -> None:
+        try:
+            job()
+        except Exception:
+            log.exception("Could not send password link")
 
     def stop(self, seconds: float = 5) -> None:
-        """Lets the waiting mails go out, but not for long: Docker kills the process after 10 seconds."""
+        """Lets the last mails go out, but not for long: Docker kills the process after 10 seconds."""
         deadline = time.monotonic() + seconds
-        while self.jobs.unfinished_tasks and time.monotonic() < deadline:
-            time.sleep(0.05)
-        if left := self.jobs.unfinished_tasks:
+        for thread in self.running:
+            thread.join(max(0, deadline - time.monotonic()))
+        if left := sum(thread.is_alive() for thread in self.running):
             log.warning("Stopped before %d password links were sent", left)

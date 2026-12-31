@@ -174,7 +174,7 @@ export const en: Copy = {
     forgotLink: 'Forgot password?',
     forgotTitle: 'Forgot password',
     forgotHint: 'Enter the email of your account to get a reset link.',
-    forgotSent: 'If that email has an account, a reset link will arrive within a few minutes. Check the spam folder too.',
+    forgotSent: 'If that email has an account, a reset link will arrive within a few minutes. We send one link an hour, so also look for an email from the last hour, and check the spam folder. Nothing there? Ask your teacher or an admin for a link.',
     sendLink: 'Send link',
     backToLogin: 'Back to login',
     resetTitle: 'Set password',
@@ -984,7 +984,7 @@ export const en: Copy = {
     from: (source: string) => `Heard via: ${source}`,
     newAccount: 'New account',
     sent: (email) => `Activation link sent to ${email}.`,
-    notSent: (email) => `Account created, but the email failed. Try "Forgot password" for ${email}. If that page cannot send email either, make a link on the server: section 7 of HUONG_DAN.md.`,
+    notSent: (email) => `Account created, but the email failed. Try "Forgot password" for ${email}. If no email arrives within a few minutes, or that page cannot send email either, make a link on the server: section 7 of HUONG_DAN.md.`,
     create: 'Create account',
   },
   tests: {

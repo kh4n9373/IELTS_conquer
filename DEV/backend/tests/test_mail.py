@@ -5,7 +5,9 @@ import re
 import threading
 import time
 from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+from datetime import UTC, datetime, timedelta
 from itertools import count
 from pathlib import Path
 from typing import Any
@@ -15,10 +17,11 @@ from fake_smtp import APP_PASSWORD, USER, FakeSmtp, make_certificates
 from fastapi.testclient import TestClient
 
 from conftest import PASSWORD, Harness
+from npa_api.app import build_app
 from npa_api.cli import test_mail_command as run_test_mail
 from npa_api.identity.application.ports import Mail
 from npa_api.identity.infrastructure import mail as mail_module
-from npa_api.identity.infrastructure.mail import MailThread, SmtpMailer, smtp_from_env
+from npa_api.identity.infrastructure.mail import MailThreads, SmtpMailer, smtp_from_env
 from npa_api.server import create_app, create_mailer
 from npa_api.shared.domain.errors import DomainError
 from npa_api.testing import url_for
@@ -237,14 +240,78 @@ def test_the_answer_waits_for_no_mail_and_is_the_same_for_every_email(
     h: Harness, monkeypatch: pytest.MonkeyPatch, certificates: Path
 ) -> None:
     h.create_user(known := fresh("known"), "teacher")
+    h.create_user(other := fresh("known"), "teacher")
     with FakeSmtp(certificates, takes=1.5) as server, api(h, monkeypatch, server) as client:
-        for email in (known, fresh("nobody"), known, fresh("nobody")):
+        for email in (known, fresh("nobody"), known, other, fresh("nobody")):
             started = time.monotonic()
             assert forgot(client, email) == (204, b"")
             assert time.monotonic() - started < 1
         assert server.mails == []
         wait_for(lambda: len(server.mails) == 2)
-    assert {to for _, to, _ in server.mails} == {known}
+    assert {to for _, to, _ in server.mails} == {known, other}
+
+
+def test_a_mail_does_not_wait_for_the_mails_of_others(
+    h: Harness, monkeypatch: pytest.MonkeyPatch, certificates: Path
+) -> None:
+    """When it arrives would tell whether the emails asked for before it have an account (#329)."""
+    others = [fresh("other") for _ in range(8)]
+    for email in (*others, own := fresh("own")):
+        h.create_user(email, "teacher")
+    with FakeSmtp(certificates, takes=1) as server, api(h, monkeypatch, server) as client:
+        for email in others:
+            assert forgot(client, email) == (204, b"")
+        started = time.monotonic()
+        assert forgot(client, own) == (204, b"")
+        wait_for(lambda: own in [to for _, to, _ in server.mails])
+        assert time.monotonic() - started < 2  # one after the other: 9
+        wait_for(lambda: len(server.mails) == 9)
+
+
+def test_strangers_cannot_use_up_the_mails_of_the_day(h: Harness, caplog: pytest.LogCaptureFixture) -> None:
+    now = datetime(2027, 1, 1, tzinfo=UTC)
+    sent: list[Mail] = []
+
+    class Inbox:
+        def send(self, mail: Mail) -> None:
+            sent.append(mail)
+
+    app = build_app(
+        pool=h.db.app_pool,
+        mailer=Inbox(),
+        public_url="https://app.test",
+        secure_cookies=False,
+        now=lambda: now,
+        rate_limit=False,
+    )
+    emails = [fresh("many") for _ in range(60)]
+    for email in emails:
+        h.create_user(email, "teacher")
+    with TestClient(app) as client:
+        for _ in range(100):  # an email without an account uses up nothing
+            assert forgot(client, fresh("nobody")) == (204, b"")
+        for email in emails:
+            assert forgot(client, email) == (204, b"")
+        used = len(sent)
+        assert 25 <= used <= 40
+        assert forgot(client, fresh("nobody")) == (204, b"")
+        [warned] = [r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING]
+        assert warned.startswith("No more password links until 2027-01-01 06:00 UTC") and "@" not in warned
+        assert create_teacher(h, client, fresh("new"))["activationSent"] is True
+        now += timedelta(hours=5, minutes=59)
+        assert forgot(client, emails[-1]) == (204, b"") and len(sent) == used + 1
+        now += timedelta(minutes=1)
+        assert forgot(client, emails[-1]) == (204, b"") and len(sent) == used + 2
+
+
+def test_two_requests_at_once_send_one_mail(
+    h: Harness, monkeypatch: pytest.MonkeyPatch, certificates: Path
+) -> None:
+    h.create_user(known := fresh("known"), "teacher")
+    with FakeSmtp(certificates) as server:
+        with api(h, monkeypatch, server) as client, ThreadPoolExecutor(8) as people:
+            assert set(people.map(lambda _: forgot(client, known), range(8))) == {(204, b"")}
+        assert [to for _, to, _ in server.mails] == [known]  # the stop has waited for all of them
 
 
 def test_no_database_connection_is_held_while_a_mail_is_sent(
@@ -304,26 +371,25 @@ def test_a_database_that_is_away_is_an_error_for_every_email(
 # ---- The queue ----
 
 
-def test_a_burst_is_refused_for_everyone_and_then_sent_in_order() -> None:
+def test_a_burst_is_refused_for_everyone_until_mails_are_done() -> None:
     sent: list[int] = []
     go = threading.Event()
-    mails = MailThread(waiting=3)
-    mails.start()
-    mails.add(go.wait)
-    wait_for(lambda: mails.jobs.empty())
+    mails = MailThreads(most=3)
     for n in range(3):
-        mails.add(lambda n=n: sent.append(n))
+        mails.add(lambda n=n: go.wait() and sent.append(n))
     with pytest.raises(DomainError, match="mail_unavailable"):
         mails.add(lambda: sent.append(9))
     go.set()
     mails.stop()
-    assert sent == [0, 1, 2]
+    assert sorted(sent) == [0, 1, 2]
+    mails.add(lambda: sent.append(3))
+    mails.stop()
+    assert sent[3:] == [3]
 
 
 def test_a_job_that_fails_does_not_stop_the_next_one(caplog: pytest.LogCaptureFixture) -> None:
     sent: list[int] = []
-    mails = MailThread()
-    mails.start()
+    mails = MailThreads()
     mails.add(lambda: 1 / 0)
     mails.add(lambda: sent.append(1))
     mails.stop()
@@ -332,8 +398,7 @@ def test_a_job_that_fails_does_not_stop_the_next_one(caplog: pytest.LogCaptureFi
 
 def test_a_stop_does_not_wait_long_and_says_how_many_links_are_lost(caplog: pytest.LogCaptureFixture) -> None:
     go = threading.Event()
-    mails = MailThread()
-    mails.start()
+    mails = MailThreads()
     mails.add(go.wait)
     mails.add(go.wait)
     started = time.monotonic()
@@ -370,7 +435,8 @@ def test_the_command_sends_one_mail(
 @pytest.mark.parametrize(
     ("fault", "said"),
     [
-        ({"refuses": "AUTH"}, "mật khẩu ứng dụng"),
+        ({"refuses": "AUTH", "code": "535"}, "Tạo mật khẩu ứng dụng mới"),
+        ({"refuses": "AUTH", "code": "454"}, "Chờ một giờ rồi thử lại"),
         ({"refuses": "RCPT"}, "từ chối"),
         ({"certificate": "other.test"}, "chứng chỉ"),
         ({"hangs": "CONNECT"}, "không trả lời"),

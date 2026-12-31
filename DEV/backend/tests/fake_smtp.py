@@ -72,6 +72,7 @@ class FakeSmtp:
     tls: str = "starttls"  # or "implicit", "none"
     certificate: str = "localhost"
     refuses: str = ""
+    code: str = "550"  # what `refuses` answers
     hangs: str = ""
     takes: float = 0  # seconds for each mail
     seen: list[str] = field(default_factory=list)  # every command, without what follows it
@@ -128,7 +129,7 @@ class FakeSmtp:
                 self.closing.wait()
             if command == self.refuses:
                 # Real servers repeat what they were sent.
-                say(f"550 5.7.1 refused {USER} {to} {line}")
+                say(f"{self.code} 5.7.1 refused {USER} {to} {line}")
             elif command == "EHLO":
                 offers = ["fake", "AUTH PLAIN LOGIN" if secure else "SIZE 1000000"]
                 offers += ["STARTTLS"] if self.tls == "starttls" and not secure else []
