@@ -217,10 +217,37 @@ def test_a_slow_pick_from_before_a_reload(teacher: Page, tid: str, then: str) ->
         wait_for(teacher, lambda: answers(teacher, tid)[2][1])
     before = answers(teacher, tid)[2]
     assert held.fetch().ok
-    # Approving all does not turn an older pick down. B came from a file, so it stays, to be looked at again.
-    after = (["B"], False, False) if then == "approved with the others" else before
+    # Approving all does not turn an older pick down: it is there to be looked at.
+    after = (["A"], False, True) if then == "approved with the others" else before
     assert answers(teacher, tid)[2] == after
     assert before[0] == ["B"]
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize("button", ["one", "all"])
+def test_a_pick_after_a_slow_approval_replaces_the_imported_answer(
+    teacher: Page, tid: str, button: str
+) -> None:
+    """B came from a file. Its approval is still on its way when the teacher picks A in step 2."""
+    teacher.goto(f"{WEB_URL}/tests/{tid}/key")
+    held: list[Route] = []
+    review = re.compile(r"/key/review$")
+    teacher.route(review, lambda route: held.append(route))
+    if button == "one":
+        approve(teacher, 2)
+    else:
+        approve_all(teacher)
+    wait_for(teacher, lambda: held)
+    reopen(teacher)
+    expect_right_answer(teacher)
+    teacher.route(STRUCTURE, lambda route: held.append(route))
+    pick(teacher, WRONG)
+    wait_for(teacher, lambda: len(held) == 2)
+    for route in held:
+        route.fulfill(response=route.fetch())
+    teacher.unroute(review)
+    teacher.unroute(STRUCTURE)
+    wait_for(teacher, lambda: answers(teacher, tid)[2] == (["A"], True, False))
 
 
 @pytest.mark.e2e
