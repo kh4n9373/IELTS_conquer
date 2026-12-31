@@ -110,6 +110,38 @@ def test_a_correction_whose_save_failed_after_leaving_is_not_passed_over(teacher
 
 
 @pytest.mark.e2e
+def test_a_lost_correction_of_a_deleted_question_does_not_stop_publishing(teacher: Page, ready: str) -> None:
+    teacher.goto(f"{WEB_URL}/tests/{ready}/key")
+    held: list[Route] = []
+    teacher.route(ITEMS, lambda route: held.append(route), times=1)
+    fill_and_leave(teacher, 3, "ash")
+    wait_for(teacher, lambda: held)
+    reopen(teacher)
+    held[0].abort()
+    with confirmed_save(teacher):
+        question(teacher, 3).get_by_role("button", name="Xóa câu").click()
+    step_4(teacher)
+    expect(teacher.get_by_role("button", name="Xuất bản đề")).to_be_enabled()
+
+
+@pytest.mark.e2e
+def test_an_older_save_does_not_hide_that_a_newer_one_failed(teacher: Page, ready: str) -> None:
+    teacher.goto(f"{WEB_URL}/tests/{ready}/key")
+    held: list[Route] = []
+    teacher.route(ITEMS, lambda route: held.append(route))
+    fill_and_leave(teacher, 2, "C")
+    wait_for(teacher, lambda: held)
+    fill_and_leave(teacher, 2, "A")
+    wait_for(teacher, lambda: len(held) == 2)
+    step_4(teacher)
+    held[1].abort()
+    teacher.wait_for_timeout(200)
+    held[0].fulfill(response=held[0].fetch())
+    teacher.unroute(ITEMS)
+    expect_not_publishable(teacher, "Đáp án bạn vừa sửa ở bước 3 cho câu 2 chưa lưu được")
+
+
+@pytest.mark.e2e
 def test_opening_step_2_again_does_not_approve_an_answer_turned_down(teacher: Page, tid: str) -> None:
     """A was saved but the page never heard so. The teacher approves B, which is refused, and goes back."""
     teacher.goto(f"{WEB_URL}/tests/{tid}/structure")

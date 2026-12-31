@@ -38,7 +38,7 @@ export function PublishPage() {
   });
   const archive = useMutation({ mutationFn: () => testsApi.archive(test.id), onSuccess: done });
 
-  const unsaved = useUnsaved(test.id);
+  const unsaved = useUnsaved(test);
 
   if (readiness.isPending) return <Loading />;
   if (readiness.isError) return <ErrorAlert error={readiness.error} />;

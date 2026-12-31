@@ -7,7 +7,7 @@ import { testsApi, type KeyItem, type SectionQuestion } from '../../lib/tests-ap
 import { detailKey, useTest } from './editor';
 import { PublishedKey } from './key-published';
 import { unconfirmedAnswers } from './structure';
-import { markAnswer, useUnsaved } from './unsaved';
+import { forgetAnswers, savingAnswer, useUnsaved } from './unsaved';
 
 const keyQuery = (id: string) => ['test', id, 'key'] as const;
 const readinessQuery = (id: string) => ['test', id, 'readiness'] as const;
@@ -67,7 +67,7 @@ function DraftKey() {
   const approve = (some: SectionQuestion[], send: () => Promise<unknown>) =>
     run(async () => {
       await send();
-      some.forEach((q) => markAnswer(test.id, q, null));
+      forgetAnswers(test.id, some.map((q) => q.id));
     });
   // Approving all at once does not say that an answer just typed in step 2 is no longer wanted.
   const reviewClean = () => {
@@ -90,7 +90,7 @@ function DraftKey() {
     });
   const unsettled = saving > 0 || questions.some((q) => q.id in drafts);
 
-  const unsaved = useUnsaved(test.id);
+  const unsaved = useUnsaved(test);
   const failed = unsaved.answers.filter((a) => a.failed).map((a) => a.number);
   const here = useRef(false);
   useEffect(() => {
@@ -106,14 +106,13 @@ function DraftKey() {
     // The answer already shown is sent like any other: another one, sent before, may still be on its way.
     if (answers.length === 0) return setDraft(id, null);
     setSaving((n) => n + 1);
-    markAnswer(test.id, { id, number }, 'saving');
+    const ended = savingAnswer(test.id, { id, number });
     run(async () => {
       try {
         await testsApi.putKeyItems(test.id, { items: [{ id, number, answers }] }).then(
-          () => markAnswer(test.id, { id, number }, null),
+          () => ended(false),
           (error: unknown) => {
-            // On this step the error is on screen. After leaving it, nobody has seen it.
-            markAnswer(test.id, { id, number }, here.current ? null : 'failed');
+            ended(!here.current); // on this step the error is on screen, after leaving it nobody has seen it
             throw error;
           },
         );
