@@ -96,7 +96,7 @@ def write_structure(
         tests.record_decisions(test_id, me, latest)
 
     def to_store(q: QuestionBody) -> bool:
-        if q.number in stands or q.number in late or q.number in refused & same:
+        if q.number in stands or q.number in late or q.number in (refused & same) - unseen.keys():
             return False
         if q.answerFrom is None:
             return q.number not in stored or q.answers != stored[q.number].answers

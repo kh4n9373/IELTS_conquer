@@ -545,6 +545,19 @@ def test_an_answer_sent_again_does_not_take_over_the_approval_of_another_page(
     assert state(h, cookie, tid) == {1: ("A", True, False)}
 
 
+def test_a_pick_after_a_refused_approval_replaces_an_import_the_page_had_typed_too(
+    h: Harness, cookie: str, tid: str
+) -> None:
+    """The import gives B, as the page did. The teacher then approves A, which is refused, and picks it."""
+    revision = key(h, cookie, tid)["keyRevision"]
+    import_key(h, cookie, tid)
+    assert approve(h, cookie, tid, "A", 2) == 409
+    pick(h, cookie, tid, "B", 1, revision=revision)
+    assert state(h, cookie, tid) == {1: ("B", False, False)}
+    pick(h, cookie, tid, "A", 3, at=2, revision=revision)
+    assert state(h, cookie, tid) == {1: ("A", True, False)}
+
+
 def test_an_approval_after_a_refused_one_lets_the_answer_follow_its_options(
     h: Harness, cookie: str, tid: str
 ) -> None:
