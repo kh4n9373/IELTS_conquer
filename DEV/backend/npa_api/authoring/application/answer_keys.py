@@ -149,7 +149,9 @@ class ReviewAnswers:
                 after = {"questions": sorted(seen), "count": len(seen)}
                 work.audit(action="key.review", entity="test", entity_id=test_id, after=after)
                 return load_key(work, test_id)
-            work.keys.clear_reviews(key.id, unwanted)
+            if work.keys.clear_reviews(key.id, unwanted):
+                after = {"questions": sorted(unwanted), "reviewsCleared": len(unwanted)}
+                work.audit(action="key.review", entity="test", entity_id=test_id, after=after)
         raise DomainError("key_changed")  # outside the transaction, which keeps the lost reviews
 
 
