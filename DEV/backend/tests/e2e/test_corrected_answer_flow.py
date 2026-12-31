@@ -4,7 +4,7 @@ import re
 from collections.abc import Iterator
 
 import pytest
-from playwright.sync_api import Locator, Page, Route, expect
+from playwright.sync_api import APIResponse, Locator, Page, Route, expect
 from test_keep_review_state_flow import (
     KEY_PDF,
     STRUCTURE,
@@ -30,6 +30,7 @@ from test_m1 import servers as servers  # noqa: PLC0414
 from test_m3_room import api
 
 ITEMS = re.compile(r"/key/items$")
+KEY = re.compile(r"/api/tests/[^/]+/key$")
 
 
 def prompts(page: Page, tid: str) -> list[str]:
@@ -309,3 +310,91 @@ def test_a_second_tab_wins_with_its_last_answer_but_it_needs_a_review(teacher: P
         answer.fill("oak")
     expect(answer).to_have_value("oak")
     assert answers(teacher, tid)[3] == (["oak"], False, True)
+
+
+# ---- #337: an answer that arrives while the teacher is in the box ----
+
+
+def save_by_leaving(page: Page) -> None:
+    with page.expect_response(lambda r: r.request.method == "PUT" and bool(ITEMS.search(r.url))) as saved:
+        page.keyboard.press("Tab")
+    assert saved.value.ok
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize("types", [True, False])
+def test_step_3_reads_the_key_while_the_old_answer_is_selected(teacher: Page, tid: str, types: bool) -> None:
+    """Step 3 opens with the answer it knew before the one just saved in step 2."""
+    held: list[Route] = []
+    teacher.goto(f"{WEB_URL}/tests/{tid}/structure")
+    expect(typed(teacher)).to_have_value("moss")
+    teacher.route(KEY, lambda route: held.append(route))
+    with confirmed_save(teacher):
+        typed(teacher).fill("fern")
+    leave(teacher)
+    box = teacher.get_by_label("Đáp án câu 3")
+    expect(box).to_have_value("moss")
+    box.select_text()
+    wait_for(teacher, lambda: held)
+    for route in held:
+        land(teacher, route)
+    teacher.unroute(KEY)
+    if types:
+        teacher.keyboard.type("ash")
+        expect(box).to_have_value("ash")
+        save_by_leaving(teacher)
+    else:
+        teacher.keyboard.press("Tab")
+        teacher.wait_for_timeout(500)
+    # Only looking at the old answer must not put it back.
+    answer = "ash" if types else "fern"
+    expect(box).to_have_value(answer)
+    assert answers(teacher, tid)[3][0] == [answer]
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize(("before", "after"), [("a", "sh"), ("ash", ""), ("moss", "")])
+def test_an_answer_typed_in_step_3_while_the_one_before_is_saved(
+    teacher: Page, tid: str, before: str, after: str
+) -> None:
+    """The page hears that the first save arrived after `before` was typed. "moss" was there before both."""
+    held: list[tuple[Route, APIResponse]] = []
+    teacher.goto(f"{WEB_URL}/tests/{tid}/key")
+    teacher.route(ITEMS, lambda route: held.append((route, route.fetch())), times=1)
+    box = teacher.get_by_label("Đáp án câu 3")
+    box.fill("fern")
+    box.press("Tab")
+    wait_for(teacher, lambda: held)
+    box.select_text()
+    teacher.keyboard.type(before)
+    if before == "moss":
+        teacher.keyboard.press("Tab")
+    [(route, response)] = held
+    route.fulfill(response=response)
+    teacher.wait_for_timeout(300)
+    if before != "moss":
+        teacher.keyboard.type(after)
+        teacher.keyboard.press("Tab")
+    teacher.wait_for_timeout(500)
+    expect(box).to_have_value(before + after)
+    assert answers(teacher, tid)[3][0] == [before + after]
+
+
+@pytest.mark.e2e
+def test_step_2_learns_a_correction_while_the_old_answer_is_selected(teacher: Page, tid: str) -> None:
+    held: list[Route] = []
+    teacher.goto(f"{WEB_URL}/tests/{tid}/structure")
+    with lost_save(teacher, arrives=False):
+        typed(teacher).fill("fern")
+    leave(teacher)
+    correct_question(teacher, 3, "ash")
+    teacher.route(STRUCTURE, lambda route: held.append(route), times=1)
+    reopen(teacher)
+    wait_for(teacher, lambda: held)
+    expect(typed(teacher)).to_have_value("fern")
+    typed(teacher).select_text()
+    land(teacher, held[0])
+    with confirmed_save(teacher):
+        teacher.keyboard.type("oak")
+    expect(typed(teacher)).to_have_value("oak")
+    assert answers(teacher, tid)[3] == (["oak"], True, False)
