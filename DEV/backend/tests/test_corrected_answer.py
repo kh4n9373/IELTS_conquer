@@ -455,10 +455,20 @@ def test_a_refused_approval_does_not_drop_a_correction_from_before_it(
 
 
 def test_a_late_approval_does_not_make_a_newer_pick_look_older(h: Harness, cookie: str, tid: str) -> None:
-    pick(h, cookie, tid, "A", 3)
+    pick(h, cookie, tid, "A", 3, at=2)
     assert approve(h, cookie, tid, "A", 1) == 200
     assert approve(h, cookie, tid, "B", 2) == 409
     assert state(h, cookie, tid) == {1: ("A", True, False)}
+
+
+@pytest.mark.parametrize("all_at_once", [True, False])
+def test_a_refused_approval_takes_back_the_one_this_page_gave_before(
+    h: Harness, cookie: str, tid: str, all_at_once: bool
+) -> None:
+    correct(h, cookie, tid, "A", 1)
+    assert approve(h, cookie, tid, "A", None if all_at_once else 2) == 200
+    assert approve(h, cookie, tid, "B", 3) == 409
+    assert state(h, cookie, tid) == {1: ("A", False, False)}
 
 
 def test_an_approval_after_a_refused_one_is_not_undone_by_an_answer_sent_again(

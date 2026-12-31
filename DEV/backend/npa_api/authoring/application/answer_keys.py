@@ -157,8 +157,16 @@ class ReviewAnswers:
                     raise
                 # That the teacher wanted another answer stays on record, so this transaction is not undone.
                 decide(work.tests, test_id, seen, save, refused=True)
-                unwanted = [n for n, a in seen.items() if stored[n].answers != a]
-                unwanted = [n for n in unwanted if 0 <= stored[n].typed_at(save.page) < save.number]
+                # An answer of this page from before that is not approved either. After an "approve all" the
+                # row does not say whose it is, but the page's own record does.
+                ids = {number: i for i, number in work.tests.question_ids(test_id).items()}
+                mine = work.tests.decisions(test_id, save.page)
+                unwanted = []
+                for n in (n for n, answers in seen.items() if stored[n].answers != answers):
+                    by_all = (c := stored[n].correction) is not None and c.page == NO_PAGE
+                    at = mine.get(ids[n], -1) if by_all else stored[n].typed_at(save.page)
+                    if 0 <= at < save.number:
+                        unwanted.append(n)
                 if work.keys.clear_reviews(key.id, unwanted):
                     after = {"questions": sorted(unwanted), "reviewsCleared": len(unwanted)}
                     work.audit(action="key.review", entity="test", entity_id=test_id, after=after)
