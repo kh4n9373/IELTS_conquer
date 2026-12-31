@@ -4,6 +4,13 @@ compose() { docker compose -f compose.yml "$@"; }
 die() { echo "DỪNG: $*" >&2; exit 1; }
 later() { echo "DỪNG: $*" >&2; exit 75; } # nothing is wrong, only not now: auto-update.sh tries again
 
+setting() { [ ! -f .env ] || sed -n "s/^$1=//p" .env; }
+# Whole file at once, so a full disk cannot leave half of it. No secret reaches a command line: printf is built in.
+save() (
+  umask 077
+  { [ ! -f .env ] || grep -v "^$1=" .env || true; printf '%s=%s\n' "$1" "$2"; } >.env.new && mv .env.new .env
+)
+
 # For what must not hang: the command and all it started end in time, and it cannot keep the lock.
 limited() { # limited <seconds> <command>
   if type timeout >/dev/null 2>&1; then set -- timeout -k 10 "$@"; else shift; fi # a Mac has none: only tests run this there

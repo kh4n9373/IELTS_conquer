@@ -99,7 +99,7 @@ Lệnh tự tạo mọi mật khẩu, tự cập nhật bảo mật và đồng 
 
 Mất kết nối giữa chừng, ở lệnh này cũng như `update.sh` và `rollback.sh`: vào lại máy chủ, gõ `cat /opt/panxg/DEV/deploy/last-run.log`. Dòng đầu ghi lệnh nào, chạy lúc nào. Có `XONG` hoặc `DỪNG:` ở cuối là đã chạy hết; chưa có thì chờ vài phút rồi xem lại. Không có file, hoặc file là của lần trước, thì lệnh đã dừng trước khi thay bản: chạy lại lệnh.
 
-- **Không sửa bốn mật khẩu trong `deploy/.env`.** Sửa là trang không mở được dữ liệu cũ. Cũng không xóa file này.
+- **Không tự sửa bốn mật khẩu trong `deploy/.env`.** Sửa là trang không mở được dữ liệu cũ. Cũng không xóa file này. Cần đổi vì bị lộ thì có lệnh ở mục 14.
 - **Để trống** `GEMINI_API_KEY`, `GROQ_API_KEY`, `AI_EXPLANATIONS`, `AI_CHAT`, `AI_REVIEW_CHAT`. Bản đầu không bật AI trên máy chủ.
 
 Từ mục này trở đi, mỗi lần vào lại máy chủ, gõ `cd /opt/panxg/DEV` trước.
@@ -371,7 +371,7 @@ Bài làm sau lần sao lưu cuối không lấy lại được. Mọi thứ tr�
    deploy/setup.sh --restore /var/backups/panxg/NGAY-GIO
    ```
 
-   Lệnh hỏi như mục 4; dán lại Google Client ID, gõ lại Gmail và một mật khẩu ứng dụng mới (mục 6). Mọi tài khoản và mật khẩu của học viên như cũ. **Không** chạy `deploy/setup.sh` trơn trước lệnh này: máy đã có dữ liệu thì lệnh khôi phục từ chối. Khôi phục xong mà lệnh dừng ở bước sau (ví dụ chứng chỉ) thì sửa theo dòng `DỪNG:` rồi chạy `deploy/setup.sh`, không kèm `--restore`.
+   Lệnh hỏi như mục 4; dán lại Google Client ID, gõ lại Gmail và một mật khẩu ứng dụng mới (mục 6). Mọi tài khoản và mật khẩu của học viên như cũ, nhưng ai cũng phải đăng nhập lại. **Không** chạy `deploy/setup.sh` trơn trước lệnh này: máy đã có dữ liệu thì lệnh khôi phục từ chối. Khôi phục xong mà lệnh dừng ở bước sau (ví dụ chứng chỉ) thì sửa theo dòng `DỪNG:` rồi chạy `deploy/setup.sh`, không kèm `--restore`.
 4. Vào trang, xem một bài đã chấm. Rồi ở Mac chạy lại `deploy/pull-backup.sh --install root@IP-MOI`.
 
 ## 13. Đọc file đề PDF bằng máy Mac
@@ -382,22 +382,44 @@ Phần đọc file PDF của đề (gọi là worker) chạy ở **máy Mac củ
 
 ### Cài một lần
 
-1. Máy chủ phải có bản mới nhất (mục 8).
-2. Máy Mac phải cài `uv` và MinerU: các mục "Run locally" và "Read scans on this machine" trong `DEV/README.md`. MinerU cần khoảng 3 GB ổ đĩa.
-3. Có một khóa Gemini: tạo ở [Google AI Studio](https://aistudio.google.com/apikey). **Không có khóa này thì worker không chạy**, và không đọc file nào, kể cả bản scan. Mỗi đề tốn một ít tiền của khóa đó.
-4. **Ở máy Mac, trong thư mục `DEV`:**
+Cần Mac chip Apple (M1 trở lên), còn trống khoảng 3 GB ổ đĩa và 6 GB bộ nhớ.
+
+1. **Bật FileVault** (System Settings > Privacy & Security). Từ bước 6, máy Mac này giữ khóa mở được dữ liệu của trang. Chưa bật thì ai lấy được máy là lấy được khóa.
+2. Máy chủ phải có bản mới nhất: mục 8.
+3. Cài `uv`, chương trình tải các phần mà worker cần. **Ở máy Mac:**
+
+   ```bash
+   curl -LsSf https://astral.sh/uv/install.sh | sh
+   ```
+
+   Xong thì đóng cửa sổ Terminal và mở cửa sổ mới.
+4. Cài MinerU, phần đọc bản scan. Tải khoảng 1,6 GB. **Ở máy Mac, trong thư mục `DEV`**, gõ từng dòng:
+
+   ```bash
+   git switch main && git pull
+   cd ocr
+   uv sync --locked
+   MINERU_HOME="$PWD/home" uv run mineru-kit models download --tier standard --source huggingface
+   cd home/models
+   shasum -a 256 -c ../../models.sha256
+   cd ../../..
+   ```
+
+   Lệnh `shasum` in nhiều dòng, **mọi dòng phải kết thúc bằng `OK`**. Có dòng khác thì gõ lại dòng tải (`MINERU_HOME=…`, trong thư mục `ocr`) rồi kiểm lại; vẫn vậy thì đừng dùng, hỏi người làm code.
+5. Tạo một khóa Gemini ở [Google AI Studio](https://aistudio.google.com/apikey). **Không có khóa này thì worker không chạy**, và không đọc file nào, kể cả bản scan. Mỗi đề tốn một ít tiền của khóa đó.
+6. **Ở máy Mac, trong thư mục `DEV`:**
 
    ```bash
    deploy/worker.sh --setup root@IP
    ```
 
-   Lệnh hỏi khóa Gemini; dán vào thì không hiện gì. Dòng cuối phải là `XONG`.
+   Lệnh hỏi khóa Gemini; dán vào thì không hiện gì. Dòng cuối phải là `XONG. Chạy worker: deploy/worker.sh`.
 
-Lệnh này làm ba việc:
+Lệnh `--setup` làm ba việc:
 
 - Tạo một khóa SSH riêng cho worker ở `~/.ssh/panxg-tunnel`.
-- Trên máy chủ, tạo người dùng `panxg-tunnel` chỉ dùng được với khóa đó. Khóa chỉ mở được cổng database và kho file, và hỏi được máy chủ đang chạy bản nào. Nó không gõ được lệnh, không mở được cổng khác. Cài đặt SSH, tường lửa và người dùng khác trên máy không bị đổi.
-- Chép các mật khẩu cần thiết thẳng vào file `deploy/worker.env` trên Mac, không hiện ra màn hình. **Không gửi file này cho ai, không dán vào chat với AI.**
+- Trên máy chủ, tạo người dùng `panxg-tunnel` chỉ dùng được với khóa đó. Khóa chỉ mở được cổng database và kho file, và hỏi được máy chủ đang chạy bản nào. Nó không gõ được lệnh, không mở được cổng khác, không tạo được file, và chỉ có tối đa hai kết nối cùng lúc nên không làm nghẽn được trang. Cài đặt SSH, tường lửa và người dùng khác trên máy không bị đổi.
+- Tạo cho worker một quyền riêng trong database, đủ để đọc đề và ghi câu hỏi. Quyền này không đăng nhập thay ai được và không xem được mật khẩu. Rồi chép mật khẩu của nó và khóa kho file thẳng vào file `deploy/worker.env` trên Mac, không hiện ra màn hình. **Không gửi file này cho ai, không dán vào chat với AI.**
 
 Chạy lại lệnh khi đổi tên miền, đổi máy chủ hoặc khôi phục sang máy chủ mới. Khóa Gemini đã nhập được giữ lại: bấm Enter.
 
@@ -411,14 +433,14 @@ deploy/worker.sh
 
 - Dòng đầu tiên ghi worker nối tới trang nào. Thấy `Đang chờ file đề` là đang chạy.
 - **Giữ cửa sổ đó mở, cắm sạc, đừng gập máy.** Lệnh giữ cho Mac không tự ngủ, nhưng gập máy thì Mac vẫn ngủ và worker dừng đọc. Mở máy ra thì nó tự chạy tiếp.
-- Mất mạng thì worker tự nối lại, không cần làm gì. File đang đọc dở được đọc lại sau tối đa 15 phút.
+- Mất mạng thì worker tự nối lại, không cần làm gì. Trong lúc đó cửa sổ hiện nhiều dòng `WARNING:psycopg.pool:error connecting…` hoặc `ERROR:npa.ocr:OCR worker loop error…`: **bình thường**, chờ dòng `Đã nối lại`. File đang đọc dở được đọc lại sau tối đa 15 phút.
 - **Dừng: bấm Ctrl+C.** Đang đọc dở một file thì worker đọc nốt rồi mới dừng, có thể tới 15 phút. Bấm Ctrl+C lần nữa là dừng ngay, và file đó sẽ được đọc lại sau.
 - Chỉ chạy ở một cửa sổ, trên một máy.
 - Worker không viết Lời giải thích, trừ khi bạn sửa `deploy/worker.env` thành `AI_EXPLANATIONS=1` (việc này tốn tiền, và máy chủ cũng phải bật cùng giá trị).
 
 ### Khi máy chủ lên bản mới
 
-Worker ghi thẳng vào database, nên code trên Mac phải hiểu đúng database của máy chủ. Worker so hai bản lúc khởi động, rồi mỗi phút một lần:
+Worker ghi thẳng vào database, nên code trên Mac phải hiểu đúng database của máy chủ. Worker so hai bản lúc khởi động, rồi mỗi phút một lần. Sau khi mất mạng hay mở máy ra, nó so trước rồi mới đọc file tiếp. Nó hỏi thẳng máy chủ, nên GitHub hỏng cũng không sao:
 
 - **Bản mới không đổi database:** worker chạy tiếp, không cần làm gì.
 - **Bản mới có đổi database:** worker dừng ngay, Mac hiện một cửa sổ báo. Lấy code mới rồi chạy lại. **Ở máy Mac, trong thư mục `DEV`:**
@@ -429,6 +451,7 @@ Worker ghi thẳng vào database, nên code trên Mac phải hiểu đúng datab
   ```
 
 - Máy Mac mới hơn máy chủ, và có đổi database: worker không chạy. Chờ máy chủ cập nhật xong rồi chạy lại.
+- `Chưa hỏi được máy chủ đang chạy bản nào`: worker tự hỏi lại. Quá 5 phút vẫn không được thì nó dừng, vì không biết database có đổi không. Xem `deploy/auto-update.sh --status` ở máy chủ rồi chạy lại worker.
 - Code trên Mac chưa được merge, hoặc đang sửa dở: worker không chạy với trang thật.
 
 ### Khi worker không chạy
@@ -443,13 +466,88 @@ Worker ghi thẳng vào database, nên code trên Mac phải hiểu đúng datab
 - Nhiều dòng `OCR job …: parse_failed` hoặc `auth_failed` liền nhau: thường là khóa Gemini sai. Tạo khóa mới, chạy lại lệnh `--setup`, rồi chạy lại worker.
 - `quota_exceeded`: khóa Gemini hết hạn mức. Worker tự thử lại sau 1 giờ, tối đa ba lần cho mỗi file.
 - `không nối được tới máy chủ`: thử `ssh root@IP`. Vào được thì chạy lại lệnh `--setup`.
+- `Host key verification failed` hoặc `REMOTE HOST IDENTIFICATION HAS CHANGED`: máy trả lời ở IP đó không phải máy chủ đã biết.
+  - Bạn **vừa cài lại hệ điều hành** của máy chủ, hoặc vừa thuê máy mới có cùng IP: đó là lý do. **Ở máy Mac**, gõ `ssh-keygen -R IP`, rồi `ssh root@IP` và trả lời `yes`, rồi chạy lại lệnh `--setup`.
+  - **Bạn không làm gì cả: dừng lại, đừng gõ lệnh trên.** Có thể có người đứng giữa. Hỏi nhà cung cấp máy chủ trước.
+- `cổng 25432 hoặc 29000 … đang bận`: worker đang chạy ở cửa sổ khác, hoặc bạn đang diễn tập khôi phục trên máy Mac này. Hai việc đó không chạy cùng lúc được.
+- `máy chủ không cho worker biết nó đang chạy bản nào`: làm theo các dòng mà lệnh in ra.
 
 ### Gỡ bỏ
 
-**Ở máy chủ**, lệnh này xóa người dùng `panxg-tunnel` và khóa của nó, không đụng tới thứ khác:
+**Ở máy chủ**, lệnh này xóa người dùng `panxg-tunnel`, khóa của nó và quyền của worker trong database, không đụng tới thứ khác. Trang vẫn chạy:
 
 ```bash
 /opt/panxg/DEV/deploy/add-tunnel-user.sh --remove
 ```
 
-**Ở máy Mac, trong thư mục `DEV`:** `rm deploy/worker.env ~/.ssh/panxg-tunnel ~/.ssh/panxg-tunnel.pub`. Mất máy Mac thì làm phần ở máy chủ ngay.
+**Ở máy Mac, trong thư mục `DEV`:** `rm deploy/worker.env ~/.ssh/panxg-tunnel ~/.ssh/panxg-tunnel.pub`.
+
+**Mất máy Mac, hoặc nghi có người đọc được file trên đó, thì lệnh này chưa đủ: làm mục 14.**
+
+## 14. Khi mất máy Mac hoặc lộ mật khẩu
+
+Làm ngay, lần lượt từ trên xuống. Không cần máy Mac cũ. Học viên không mất bài.
+
+> **Chỉ lộ một mật khẩu** (ví dụ lỡ gửi file `deploy/worker.env` hay `deploy/.env` cho ai đó) mà máy Mac vẫn ở chỗ bạn thì chỉ làm **bước 5 và 6**. Lộ `deploy/.env` thì đổi thêm mật khẩu ứng dụng Gmail ở bước 7.
+
+1. **Bằng điện thoại:** mở [iCloud Find Devices](https://www.icloud.com/find), chọn máy Mac đó, bấm **Mark As Lost**, rồi **Erase This Device**.
+2. **Vào máy chủ.** Có máy khác vào được bằng SSH thì dùng máy đó. Không có thì vào trang của nhà cung cấp máy chủ, mở màn hình máy chủ ("Console", "VNC") và đăng nhập `root`. Quên mật khẩu `root` thì trang đó có nút đặt lại. Rồi gõ:
+
+   ```bash
+   cd /opt/panxg/DEV
+   systemctl disable --now panxg-auto-update.timer
+   ```
+
+   Dòng thứ hai tắt tự cập nhật: máy Mac đó có thể còn đăng nhập GitHub, và máy chủ tự lấy mọi thứ được merge ở đó.
+3. **Gỡ khóa SSH của máy Mac đó.** Phải làm trước bước 5, vì còn khóa này là còn đọc được mật khẩu mới. **Ở máy chủ:**
+
+   ```bash
+   cat -n /root/.ssh/authorized_keys
+   ```
+
+   Mỗi dòng là một khóa, cuối dòng thường có tên máy. Tìm dòng của máy Mac bị mất (và dòng nào không ai nhận ra). **Dòng của người khác thì để nguyên.** Xóa bằng lệnh dưới, thay `SO` bằng số ở đầu dòng; mỗi lần một dòng, xem lại rồi mới xóa dòng tiếp:
+
+   ```bash
+   sed -i.cu 'SOd' /root/.ssh/authorized_keys
+   cat -n /root/.ssh/authorized_keys
+   ```
+
+   Lỡ xóa nhầm: `cp /root/.ssh/authorized_keys.cu /root/.ssh/authorized_keys` trả lại dòng vừa xóa. Bạn vào máy chủ bằng tên khác `root` (ví dụ `ubuntu`) thì làm thêm với `/home/ubuntu/.ssh/authorized_keys`, và ở bước 4 gõ thêm lệnh đó với `ubuntu` thay cho `root`.
+4. **Ngắt các cửa sổ SSH đang mở.** Gỡ khóa không ngắt được cửa sổ đã vào từ trước. Lệnh này ngắt mọi cửa sổ SSH của `root`, kể cả của bạn và của người khác; ai còn khóa thì vào lại được ngay:
+
+   ```bash
+   pkill -f '^sshd: root@'
+   ```
+
+   Mật khẩu `root` từng lưu trên máy Mac đó thì đổi luôn: gõ `passwd`.
+5. **Đổi mật khẩu và đuổi mọi phiên đăng nhập.** Một lệnh làm hết. **Ở máy chủ:**
+
+   ```bash
+   cd /opt/panxg/DEV
+   deploy/new-passwords.sh
+   ```
+
+   Gõ `doi` khi lệnh hỏi. Lệnh gỡ khóa của worker, sao lưu một bản, đổi mật khẩu của database và kho file, hủy mọi phiên đăng nhập và mọi link đặt mật khẩu, rồi thử lại xem mật khẩu cũ đã hết dùng được chưa. Trang ngắt khoảng một phút, và ai cũng phải đăng nhập lại. Bài đã lưu còn nguyên.
+
+   Dòng cuối phải là `XONG`. Dòng `DỪNG:`, mất kết nối hay mất điện giữa chừng thì **gõ lại đúng lệnh đó**. Không sửa tay file `deploy/.env`.
+6. **Xóa khóa Gemini:** mở [Google AI Studio](https://aistudio.google.com/apikey), xóa khóa đang dùng. Khóa đó còn thì người khác tiêu tiền của bạn được. Chưa cần tạo khóa mới.
+7. **Các tài khoản đã đăng nhập trên máy Mac đó:** đổi mật khẩu và đăng xuất mọi thiết bị.
+   - **GitHub:** ở [Sessions](https://github.com/settings/sessions) bấm *Revoke* máy đó, ở [SSH keys](https://github.com/settings/keys) xóa khóa của máy đó, ở [Tokens](https://github.com/settings/tokens) xóa mọi token, ở [Applications](https://github.com/settings/applications) thu hồi các ứng dụng. Rồi xem `main` có thay đổi nào không phải của bạn không.
+   - **Google:** ở [Thiết bị](https://myaccount.google.com/device-activity) đăng xuất máy đó. Xóa [mật khẩu ứng dụng](https://myaccount.google.com/apppasswords) của Gmail gửi thư, rồi làm lại phần Gmail ở mục 6.
+   - Nhà cung cấp máy chủ, và nơi quản lý tên miền.
+8. **Mật khẩu admin của trang.** Trình duyệt trên máy Mac đó có thể đã lưu. **Ở máy chủ**, lấy link đặt mật khẩu mới cho chính bạn, thay bằng email admin:
+
+   ```bash
+   docker compose -f deploy/compose.yml exec api npa-password-link ban@example.com
+   ```
+
+   Vào trang quản trị xem có giáo viên nào bạn không biết không.
+9. **Máy chủ còn người khác quản lý hoặc chạy thứ khác thì báo họ ngay.** Khóa ở bước 3 mở được cả máy.
+
+**Khi nào phải bỏ hẳn máy chủ đó:** máy Mac bị mất lúc đang mở khóa, hoặc chưa bật FileVault, **và** khóa SSH của bạn không có mật khẩu. Khi đó người lấy máy đã có thể vào máy chủ với toàn quyền và để lại lối vào khác. Đổi mật khẩu không đủ: thuê máy mới và khôi phục từ một bản sao lưu làm **trước lúc mất máy** (mục 12, "Khi mất máy chủ"). Máy Mac cũng có `~/PANXG-backup`, là tên, email và bài làm của học viên. Dữ liệu đã lộ thì không lấy lại được, nên hãy báo cho họ.
+
+**Khi có máy Mac mới:**
+
+1. Tạo khóa SSH như mục 3. Lệnh `ssh-copy-id` bị từ chối vì máy chủ đã tắt đăng nhập bằng mật khẩu thì vào màn hình máy chủ như bước 2, gõ `rm /etc/ssh/sshd_config.d/00-panxg.conf && systemctl restart ssh`, rồi làm lại mục 3 từ đầu tới hết.
+2. Cài lại lịch kéo bản sao lưu (mục 12) và worker (mục 13).
+3. Xong bước 7 rồi mới bật lại tự cập nhật, ở máy chủ: `systemctl enable --now panxg-auto-update.timer`.

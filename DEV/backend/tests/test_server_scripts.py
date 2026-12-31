@@ -121,6 +121,7 @@ class Server:
             (self.origin / "DEV" / "deploy" / name).write_text(f"#!/bin/sh\n{body}\n")
         shutil.copy(DEPLOY.parent / ".gitignore", self.origin / "DEV")
         self.git("init", "-qb", "main", at=self.origin)
+        self.release("first", f"{MIGRATIONS}/0001_zorb.sql")
         self.first = self.release("first")
         self.git("clone", "-q", str(self.origin), str(self.repo), at=folder)
         (self.deploy / ".good").write_text(self.first)  # as after an installation that passed its checks
@@ -1227,6 +1228,7 @@ def test_pull_takes_only_a_name_of_a_server(server: Server, remote: Path, server
 
 # ---- add-tunnel-user.sh ----
 
+ROLE_PASSWORD = "e" * 48
 PUBLIC_KEY = "ssh-ed25519 " + "AAAAC3NzaC1lZDI1NTE5AAAAI" + "B" * 43
 HOME_OF_TUNNEL = "tunnel-home"
 USERS = {  # the user database of the server is the file $PASSWD
@@ -1234,8 +1236,10 @@ USERS = {  # the user database of the server is the file $PASSWD
     "useradd": """
 while [ $# -gt 1 ]; do case "$1" in --home-dir) home=$2 ;; --comment) note=$2 ;; esac; shift; done
 echo "$1:x:999:999:$note:$home:/bin/sh" >>"$PASSWD" """,
+    "id": 'case "$1" in -u) if [ $# = 1 ]; then echo 0; else echo 999; fi ;; esac',
+    "chgrp": "",
     "userdel": '[ -z "${BUSY_USER:-}" ] && : >"$PASSWD"',
-    "pkill": "",
+    "loginctl": "",
     "sshd": 'printf "allowtcpforwarding yes\nforcecommand none\n%s\n" "${SSHD_RULE:-permitopen any}"',
 }
 
@@ -1248,41 +1252,92 @@ def tunnel_home(server: Server, tmp_path: Path) -> Path:
     return tmp_path / HOME_OF_TUNNEL
 
 
+def add_key(
+    server: Server, key: str = PUBLIC_KEY, password: str = ROLE_PASSWORD, **settings: str
+) -> tuple[int, str]:
+    return server.run("add-tunnel-user.sh", key, typed=f"{password}\n", **settings)
+
+
 def test_the_key_of_the_worker_opens_two_ports_and_nothing_else(server: Server, tunnel_home: Path) -> None:
-    code, out = server.run("add-tunnel-user.sh", f"{PUBLIC_KEY} someone@mac")
+    code, out = add_key(server, f"{PUBLIC_KEY} someone@mac")
     assert code == 0 and "XONG" in out and "CHÚ Ý" not in out, out
     keys = tunnel_home / ".ssh" / "authorized_keys"
-    [line] = keys.read_text().splitlines()
-    rules, _, rest = line.partition(" ssh-ed25519 ")
-    assert f"ssh-ed25519 {rest}" == f"{PUBLIC_KEY} panxg-worker"
-    assert rules.startswith("restrict,port-forwarding,") and "pty" not in rules and "agent" not in rules
-    assert re.findall(r'permitopen="([^"]+)"', rules) == ["127.0.0.1:15432", "127.0.0.1:19000"]
-    assert re.findall(r'permitlisten="([^"]+)"', rules) == ["127.0.0.1:1"]  # or -R could listen anywhere
-    # sshd reads the file as that user, who must not be able to change it.
-    assert stat.S_IMODE(keys.stat().st_mode) == 0o644 and stat.S_IMODE(keys.parent.stat().st_mode) == 0o755
+    # One command and no forwarding: with it, -R could fill /tmp of the server with sockets.
+    assert keys.read_text() == f'restrict,command="{tunnel_home}/tunnel" {PUBLIC_KEY} panxg-worker\n'
+    # That command is an sshd of ours, for this user only.
+    rules = dict(line.split(" ", 1) for line in (tunnel_home / "sshd_config").read_text().splitlines())
+    assert rules["PermitOpen"] == "127.0.0.1:15432 127.0.0.1:19000" and rules["AllowTcpForwarding"] == "local"
+    for name in ("AllowStreamLocalForwarding", "AllowAgentForwarding", "PermitTunnel", "PermitTTY"):
+        assert rules[name] == "no"
+    assert "Subsystem" not in rules and int(rules["ClientAliveInterval"]) > 0
+    assert (tunnel_home / "keys").read_text() == f"{PUBLIC_KEY}\n"
+    # Two connections, each with a limit, are far from the 100 of the database.
+    tunnel = (tunnel_home / "tunnel").read_text()
+    assert "ulimit -n 40\n" in tunnel and "for slot in 1 2; do" in tunnel
+    [limit] = Path(server.env["SYSTEMD_DIR"]).glob("user-*.slice.d/panxg.conf")
+    assert limit.parent.name == "user-999.slice.d" and "TasksMax=" in limit.read_text()
+    # sshd reads these as that user, who must not be able to change them.
+    for path in (keys, keys.parent, tunnel_home, *tunnel_home.iterdir()):
+        assert not stat.S_IMODE(path.stat().st_mode) & 0o022, path
 
-    # The one command the key can run names the version, also in the middle of an update.
-    [command] = re.findall(r'command="([^"]+)"', rules)
-    ask = ["sh", "-c", command]
-    assert subprocess.run(ask, capture_output=True, text=True).stdout.strip() == server.first
+    # The one thing it tells: the version, also in the middle of an update, and the shape of its database.
+    ask = [rules["ForceCommand"]]
+
+    def answer() -> list[str]:
+        return subprocess.run(ask, capture_output=True, text=True, env=server.env).stdout.split()
+
+    shape = server.git("rev-parse", f"HEAD:{MIGRATIONS}")
+    assert answer() == [server.first, shape]
     (server.deploy / ".good").unlink()
-    second = server.release("second")
+    second = server.release("second", f"{MIGRATIONS}/0002_zorb.sql")
     server.git("fetch", "-q", "origin")
     server.git("checkout", "-q", "--detach", second)
-    assert subprocess.run(ask, capture_output=True, text=True).stdout.strip() == second
+    assert answer() == [second, server.git("rev-parse", f"HEAD:{MIGRATIONS}")] and answer()[1] != shape
+
+
+def test_the_worker_gets_a_role_of_its_own_and_its_password_is_in_no_command_line(
+    server: Server, tunnel_home: Path, tmp_path: Path
+) -> None:
+    stand_ins(tmp_path / "bin", {"docker": 'cat >>"$HOME/sql"'})
+    assert add_key(server)[0] == 0
+    sent = (tmp_path / "sql").read_text()
+    assert f"alter role npa_worker password '{ROLE_PASSWORD}'" in sent and "create role npa_worker" in sent
+    assert ROLE_PASSWORD not in server.calls.read_text()
+    assert server.run("add-tunnel-user.sh", "--remove")[0] == 0
+    assert "drop role npa_worker" in (tmp_path / "sql").read_text()
+
+
+@pytest.mark.parametrize("password", ["", "zorb", "'; drop table users; --"])
+def test_the_tunnel_script_takes_only_a_password_of_the_worker(
+    server: Server, tunnel_home: Path, password: str
+) -> None:
+    code, out = add_key(server, password=password)
+    assert code != 0 and "worker.sh --setup" in out
+    assert not server.called("useradd") and not server.called("docker")
 
 
 def test_a_new_key_replaces_the_old_one_and_remove_leaves_nothing(server: Server, tunnel_home: Path) -> None:
     other = PUBLIC_KEY.replace("B", "C")
     for key in (PUBLIC_KEY, other):
-        assert server.run("add-tunnel-user.sh", key)[0] == 0
+        assert add_key(server, key)[0] == 0
     assert other in (tunnel_home / ".ssh" / "authorized_keys").read_text()
     assert PUBLIC_KEY not in (tunnel_home / ".ssh" / "authorized_keys").read_text()
     assert not server.called("useradd")  # the user was there
+    (tunnel_home / ".ssh" / "authorized_keys.new").touch()  # left by a stop between two steps
     for _ in range(2):
         code, out = server.run("add-tunnel-user.sh", "--remove")
         assert code == 0 and "XONG" in out, out
         assert not tunnel_home.exists() and not Path(server.env["PASSWD"]).read_text()
+        assert not list(Path(server.env["SYSTEMD_DIR"]).glob("user-*"))
+
+
+def test_the_key_goes_even_when_the_database_does_not_answer(
+    server: Server, tunnel_home: Path, tmp_path: Path
+) -> None:
+    assert add_key(server)[0] == 0
+    stand_ins(tmp_path / "bin", {"docker": "exit 1"})
+    code, out = server.run("add-tunnel-user.sh", "--remove")
+    assert code != 0 and "Khóa của máy Mac đã bị gỡ" in out and not tunnel_home.exists()
 
 
 def test_the_tunnel_script_leaves_the_user_of_someone_else_alone(server: Server, tunnel_home: Path) -> None:
@@ -1290,7 +1345,7 @@ def test_the_tunnel_script_leaves_the_user_of_someone_else_alone(server: Server,
     for argument in (PUBLIC_KEY, "--remove"):
         code, out = server.run("add-tunnel-user.sh", argument)
         assert code != 0 and "người khác tạo" in out
-        assert not server.called("useradd") and not server.called("userdel") and not server.called("pkill")
+        assert not server.called("useradd") and not server.called("userdel") and not server.called("loginctl")
 
 
 @pytest.mark.parametrize(
@@ -1298,13 +1353,86 @@ def test_the_tunnel_script_leaves_the_user_of_someone_else_alone(server: Server,
     ["", "zorb", "ssh-rsa AAAA", f'command="sh" {PUBLIC_KEY}', PUBLIC_KEY[:-3], f"{PUBLIC_KEY}$(zorb)"],
 )
 def test_the_tunnel_script_takes_only_a_public_key(server: Server, tunnel_home: Path, key: str) -> None:
-    code, out = server.run("add-tunnel-user.sh", key)
+    code, out = add_key(server, key)
     assert code != 0 and "cách dùng" in out and not server.called("useradd") and not tunnel_home.exists()
 
 
 def test_the_tunnel_script_shows_a_rule_of_ssh_and_keeps_it(server: Server, tunnel_home: Path) -> None:
-    code, out = server.run("add-tunnel-user.sh", PUBLIC_KEY, SSHD_RULE="allowusers root")
+    code, out = add_key(server, SSHD_RULE="allowusers root")
     assert code == 0 and "CHÚ Ý" in out and "allowusers root" in out
+
+
+# ---- new-passwords.sh ----
+
+
+@pytest.fixture
+def leaked(server: Server, tunnel_home: Path, tmp_path: Path) -> Server:
+    """A site with a worker, and a Docker that writes down what is sent to the database."""
+    first = """
+case "$*" in
+  *psql*"-d npa") cat >>"$HOME/sql"; [ -z "${SQL_FAILS:-}" ]; exit ;;
+  *"exec -T api python"*) cat >"$HOME/old"; [ -z "${OLD_WORKS:-}" ]; exit ;;
+esac"""
+    docker = first + STAND_INS["docker"]
+    stand_ins(tmp_path / "bin", {"docker": docker})
+    lines = {"SITE_ADDRESS": "thi.test.local", **VALUES, "GOOGLE_CLIENT_ID": GOOGLE_ID}
+    (server.deploy / ".env").write_text("".join(f"{k}={v}\n" for k, v in lines.items()))
+    assert add_key(server)[0] == 0
+    (tmp_path / "sql").unlink()
+    return server
+
+
+def test_new_passwords_replace_all_four_and_sign_everyone_out(
+    leaked: Server, tunnel_home: Path, tmp_path: Path
+) -> None:
+    before = leaked.settings
+    code, out = leaked.run("new-passwords.sh", typed="doi\n")
+    assert code == 0 and "XONG" in out, out
+    now = leaked.settings
+    assert not {now[name] for name in SECRETS} & set(before.values()) and len({now[n] for n in SECRETS}) == 4
+    assert all(re.fullmatch("[0-9a-f]{48}", now[name]) for name in SECRETS)
+    assert now["GOOGLE_CLIENT_ID"] == GOOGLE_ID and now["SITE_ADDRESS"] == before["SITE_ADDRESS"]
+    assert stat.S_IMODE((leaked.deploy / ".env").stat().st_mode) == 0o600
+    sent, calls = (tmp_path / "sql").read_text(), leaked.calls.read_text()
+    assert f"alter role npa_owner password '{now['POSTGRES_PASSWORD']}'" in sent
+    assert f"alter role npa_app password '{now['APP_DB_PASSWORD']}'" in sent
+    assert (tmp_path / "old").read_text().split() == [before[name] for name in SECRETS]
+    # The key first, a backup before any change, and no session can be made after the old ones have ended.
+    steps = ["loginctl", "backup.sh", "stop web api", "update sessions set revoked_at", "--wait-timeout"]
+    places = [calls.index(step) for step in steps]
+    assert places == sorted(places) and "update password_resets set used_at" in calls
+    assert not tunnel_home.exists()
+    assert (leaked.deploy / ".good").read_text().strip() == leaked.version
+    for secret in (*(before[n] for n in SECRETS), *(now[n] for n in SECRETS)):
+        assert secret not in calls + out
+
+
+@pytest.mark.parametrize(
+    ("typed", "world", "said"),
+    [("", {}, "chưa làm gì"), ("doi\n", {"BACKUP_FAILS": "1"}, "chưa đổi mật khẩu nào")],
+)
+def test_new_passwords_that_stop_early_change_none(
+    leaked: Server, typed: str, world: dict[str, str], said: str
+) -> None:
+    before = (leaked.deploy / ".env").read_text()
+    code, out = leaked.run("new-passwords.sh", typed=typed, **world)
+    assert code != 0 and said in out and (leaked.deploy / ".env").read_text() == before
+    assert (leaked.deploy / ".good").exists() and not leaked.called("stop web api")
+
+
+@pytest.mark.parametrize("world", [{"SQL_FAILS": "1"}, {"UP_FAILS": "1"}, {"OLD_WORKS": "1"}, {"SMOKE": "1"}])
+def test_new_passwords_that_stop_halfway_are_finished_by_the_same_command(
+    leaked: Server, tunnel_home: Path, world: dict[str, str]
+) -> None:
+    server = leaked
+    if "SQL_FAILS" in world:  # only the change: without the role of the worker nothing else asks this way
+        assert server.run("add-tunnel-user.sh", "--remove")[0] == 0
+        (server.deploy / "add-tunnel-user.sh").write_text("#!/bin/sh\n")
+    code, out = server.run("new-passwords.sh", typed="doi\n", **world)
+    assert code != 0 and "Chạy lại: deploy/new-passwords.sh" in out and "XONG: đã đổi" not in out, out
+    assert not (server.deploy / ".good").exists()  # auto-update.sh keeps away from it
+    code, out = server.run("new-passwords.sh", typed="doi\n")
+    assert code == 0 and (server.deploy / ".good").exists(), out
 
 
 # ---- worker.sh, on the Mac ----
@@ -1318,14 +1446,22 @@ SSH_WORKER = """
 import os, pathlib, re, socket, subprocess, sys, time
 args, home = sys.argv[1:], pathlib.Path(os.environ["HOME"])
 if "panxg-tunnel@" not in " ".join(args):  # the administrator
-    if args[0] != "-n":
-        sys.stdin.read()  # as the real one does: what is typed next would be gone
+    # Without -n it reads all there is, as the real one does: what is typed next would be gone.
+    typed = "" if args[0] == "-n" else sys.stdin.read()
     command = args[-1].replace("sudo -n ", "").replace("/opt/panxg/DEV/deploy", os.environ["THERE"])
-    os.execvp("sh", ["sh", "-c", command])
+    sys.exit(subprocess.run(["sh", "-c", command], input=typed, text=True).returncode)
+if "-O" in args:
+    (home / "opened").open("a").write(" ".join(args) + "\\n")
+    sys.exit((home / "busy").exists())
 if (home / "no").exists():
     sys.exit((home / "no").read_text())
 if "-N" not in args:
-    print((home / "version").read_text())
+    # What the server says about itself. It has its own clone, so no GitHub is needed for it.
+    commit = (home / "version").read_text()
+    if not (home / "silent").exists():
+        shape = commit + ":" + os.environ["SHAPE"]
+        ask = ["git", "-C", os.environ["ORIGIN"], "rev-parse", "-q", "--verify", shape]
+        print(commit, subprocess.run(ask, capture_output=True, text=True).stdout.strip())
     sys.exit()
 [path] = [a.partition("=")[2] for a in args if a.startswith("ControlPath=")]
 listener = socket.socket(socket.AF_UNIX)
@@ -1380,14 +1516,19 @@ class Mac:
         (home / "there").mkdir()
         lines = {"SITE_ADDRESS": "thi.test.local", "PUBLIC_URL": SITE, **VALUES}
         (home / "there/.env").write_text("".join(f"{k}={v}\n" for k, v in lines.items()))
-        added = '#!/bin/sh\necho "$1" >"$HOME/added"\n'
+        added = '#!/bin/sh\necho "$1" >"$HOME/added"; cat >"$HOME/role-password"\n'
         (home / "there/add-tunnel-user.sh").write_text(added)
         (home / "there/add-tunnel-user.sh").chmod(0o755)
         server.env |= {"THERE": str(home / "there"), "PUBLIC_KEY": PUBLIC_KEY, "VERSION_EVERY": "1"}
+        server.env |= {"ORIGIN": str(server.origin), "SHAPE": MIGRATIONS}
         (home / "version").write_text(server.first)
 
     def setup(self, typed: str = f"{GEMINI}\n") -> tuple[int, str]:
         return self.server.run("worker.sh", "--setup", f"root@{IP}", typed=typed)
+
+    def ended_soon(self) -> None:
+        pids = [int((self.home / name).read_text()) for name in ("ssh.pid", "worker.pid")]
+        wait_for(lambda: not any(map(alive, pids)))
 
     @property
     def settings(self) -> Path:
@@ -1436,18 +1577,22 @@ def test_worker_setup_takes_the_passwords_and_shows_none(mac: Mac) -> None:
     text = mac.settings.read_text()
     assert stat.S_IMODE(mac.settings.stat().st_mode) == 0o600
     values = dict(line.split("=", 1) for line in text.splitlines() if not line.startswith("#"))
-    assert {values[n] for n in SECRETS[1:]} == {VALUES[n] for n in SECRETS[1:]}
+    assert {values[n] for n in SECRETS[2:]} == {VALUES[n] for n in SECRETS[2:]}
+    role_password = (mac.home / "role-password").read_text().strip()
+    assert values["WORKER_DB_PASSWORD"] == role_password and re.fullmatch("[0-9a-f]{48}", role_password)
     assert values["PUBLIC_URL"] == SITE and values["HOST"] == IP and values["GEMINI_API_KEY"] == GEMINI
-    # The owner of the database stays on the server.
-    assert VALUES["POSTGRES_PASSWORD"] not in text and "POSTGRES_PASSWORD" not in values
+    # The owner of the database and the role of the API, which can sign anyone in, stay on the server.
+    for name in SECRETS[:2]:
+        assert VALUES[name] not in text and name not in values
     assert (mac.home / "added").read_text() == f"{PUBLIC_KEY} me@mac\n"
-    for secret in (*VALUES.values(), GEMINI):
+    for secret in (*VALUES.values(), GEMINI, role_password):
         assert secret not in out + mac.server.calls.read_text()
     assert mac.server.git("status", "--porcelain") == ""  # Git ignores all of it
 
     # Again, after a new domain: what was typed in on the Mac stays.
     mac.settings.write_text(text.replace("AI_EXPLANATIONS=", "AI_EXPLANATIONS=1"))
     code, out = mac.setup(typed="\n")
+    text = text.replace(role_password, (mac.home / "role-password").read_text().strip())
     assert code == 0 and mac.settings.read_text() == text.replace("AI_EXPLANATIONS=", "AI_EXPLANATIONS=1")
     names = {line.split("=")[0] for line in (DEPLOY / "worker.env.example").read_text().splitlines()}
     assert {n for n in names if not n.startswith("#")} == set(values)
@@ -1477,14 +1622,15 @@ def test_the_worker_gets_the_settings_of_the_server_whatever_the_terminal_holds(
     assert SITE in lines[0] and "TRANG THẬT" in lines[0] and "tắt" in lines[1]
     got = dict(line.split("=", 1) for line in (mac.home / "worker-env").read_text().splitlines())
     url = got["DATABASE_URL"]
-    assert url.startswith(f"postgres://npa_app:{VALUES['APP_DB_PASSWORD']}@127.0.0.1:25432/npa?options=")
+    password = (mac.home / "role-password").read_text().strip()
+    assert url.startswith(f"postgres://npa_worker:{password}@127.0.0.1:25432/npa?options=")
     assert got["S3_ENDPOINT"] == "http://127.0.0.1:29000" and got["S3_PUBLIC_ENDPOINT"] == SITE
     assert (got["S3_BUCKET"], got["S3_ACCESS_KEY"]) == ("npa-files", VALUES["S3_ACCESS_KEY"])
     assert (got["S3_SECRET_KEY"], got["GEMINI_API_KEY"]) == (VALUES["S3_SECRET_KEY"], GEMINI)
     assert not got["AI_EXPLANATIONS"] and "dev" not in {v for k, v in got.items() if k != "HOME"}
     assert not {"DATABASE_OWNER_URL", "PGHOST", "PGOPTIONS", "AWS_ENDPOINT_URL", "HTTPS_PROXY"} & set(got)
     calls = mac.server.calls.read_text()
-    for secret in (*VALUES.values(), GEMINI):
+    for secret in (*VALUES.values(), GEMINI, password):
         assert secret not in mac.said + calls + (mac.home / "worker-args").read_text()
     worker_pid = (mac.home / "worker.pid").read_text().strip()
     assert f"caffeinate -i -w {worker_pid}\n" in calls
@@ -1604,10 +1750,10 @@ def test_the_worker_starts_only_with_code_that_knows_the_database_of_the_server(
     (mac.home / "version").write_text(mac.server.first)
     code, out = mac.server.run("worker.sh")
     assert code != 0 and "Máy Mac đang mới hơn" in out and "git switch" not in out
-    # A version that GitHub does not know.
+    # A version whose database the server cannot tell.
     (mac.home / "version").write_text("0" * 40)
     code, out = mac.server.run("worker.sh")
-    assert code != 0 and "chưa so được" in out
+    assert code != 0 and "chưa có bản nào chạy tốt" in out
     assert not (mac.home / "worker.pid").exists()
 
 
@@ -1640,6 +1786,84 @@ def test_a_running_worker_follows_the_updates_of_the_server(mac: Mac) -> None:
     assert "worker ended by itself" not in mac.said and "worker không được ghi vào" in mac.said
     assert "git switch main && git pull" in mac.said
     wait_for(lambda: mac.server.called("osascript"))
+
+
+FAST = '#!/bin/sh\n[ "$1" = 10 ] || exec /bin/sleep "$1"\n'  # no wait between two tries of the tunnel
+
+
+@pytest.fixture
+def quick(mac: Mac) -> Mac:
+    (mac.home / "bin/sleep").write_text(FAST)
+    assert mac.setup()[0] == 0
+    return mac
+
+
+def cut(mac: Mac, seen: str) -> None:
+    (mac.home / "cut").touch()
+    wait_for(lambda: "Mất kết nối" in mac.said)
+    (mac.home / "opened").unlink()
+    (mac.home / "cut").unlink()
+    if seen:
+        wait_for(lambda: seen in mac.said)
+
+
+def test_after_a_lost_connection_the_versions_are_compared_before_the_ports_open(quick: Mac) -> None:
+    """Without the ports the worker cannot take a job."""
+    quick.start(VERSION_EVERY="3600")
+    assert (quick.home / "opened").read_text().count("-L 127.0.0.1:") == 2
+    cut(quick, "Đã nối lại")
+    assert (quick.home / "opened").exists()
+    # The usual case: the lid is closed, a migration is merged and put on, the lid is opened.
+    (quick.home / "version").write_text(on_github(quick, f"{MIGRATIONS}/0099_zorb.sql"))
+    (quick.home / "said").write_text("")
+    cut(quick, "")
+    assert quick.ended() != 0 and "worker không được ghi vào" in quick.said and "Đã nối lại" not in quick.said
+    assert not (quick.home / "opened").exists()
+
+
+def test_without_github_the_worker_still_knows_whether_the_database_changed(quick: Mac) -> None:
+    quick.start()
+    page = on_github(quick, "DEV/frontend/a.ts")
+    migration = on_github(quick, f"{MIGRATIONS}/0099_zorb.sql")
+    quick.server.git("remote", "set-url", "origin", "/nowhere")
+    (quick.home / "version").write_text(page)
+    wait_for(lambda: f"chuyển sang bản {page[:7]}" in quick.said)
+    (quick.home / "version").write_text(migration)
+    assert quick.ended() != 0 and "git switch main && git pull" in quick.said
+
+
+@pytest.mark.parametrize("lost", [False, True])
+def test_a_worker_that_cannot_learn_the_version_says_so_and_stops(quick: Mac, lost: bool) -> None:
+    quick.start(UNSURE_FOR="4")
+    (quick.home / "silent").touch()
+    if lost:
+        cut(quick, "")
+    wait_for(lambda: "Chưa hỏi được máy chủ" in quick.said)
+    assert quick.process and quick.process.poll() is None  # one missed answer is not enough
+    assert quick.ended() != 0 and "không biết database" in quick.said
+    assert quick.said.count("Chưa hỏi được máy chủ") == 1 and (quick.home / "opened").exists() != lost
+
+
+def test_busy_ports_on_the_mac_are_named_with_a_way_to_find_who_has_them(quick: Mac) -> None:
+    (quick.home / "busy").touch()
+    code, out = quick.server.run("worker.sh")
+    assert code != 0 and "lsof" in out and not (quick.home / "worker.pid").exists()
+
+
+def test_a_killed_script_leaves_no_worker_and_no_tunnel(quick: Mac) -> None:
+    quick.start()
+    assert quick.process
+    quick.process.kill()
+    quick.process.wait()  # as the shell in the window does
+    quick.ended_soon()
+    [folder] = set(re.findall(r"ControlPath=(\S+)/s", quick.server.calls.read_text()))
+    wait_for(lambda: not Path(folder).exists())
+
+
+def test_worker_setup_says_when_the_server_does_not_tell_its_version(mac: Mac) -> None:
+    (mac.home / "version").write_text("ref: refs/heads/main")
+    code, out = mac.setup()
+    assert code != 0 and "XONG" not in out and "chmod" in out
 
 
 # ---- HUONG_DAN.md ----
