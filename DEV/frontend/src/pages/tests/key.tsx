@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { Empty, ErrorAlert, Icon, LiveInput, Loading } from '../../components/ui';
 import { useI18n } from '../../lib/i18n';
@@ -92,11 +92,6 @@ function DraftKey() {
 
   const unsaved = useUnsaved(test);
   const failed = unsaved.answers.filter((a) => a.failed).map((a) => a.number);
-  const here = useRef(false);
-  useEffect(() => {
-    here.current = true;
-    return () => { here.current = false; };
-  }, []);
 
   const commitAnswer = ({ id, number }: SectionQuestion) => {
     const text = drafts[id];
@@ -112,7 +107,7 @@ function DraftKey() {
         await testsApi.putKeyItems(test.id, { items: [{ id, number, answers }] }).then(
           () => ended(false),
           (error: unknown) => {
-            ended(!here.current); // on this step the error is on screen, after leaving it nobody has seen it
+            ended(true);
             throw error;
           },
         );
