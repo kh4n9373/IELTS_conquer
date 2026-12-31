@@ -14,9 +14,7 @@ class Applied:
     counts: dict[str, int] = field(
         default_factory=lambda: {"filled": 0, "flagged": 0, "kept": 0, "unmatched": 0}
     )
-    conflicts: list[int] = field(
-        default_factory=list
-    )  # reviewed, and the file says something else
+    conflicts: list[int] = field(default_factory=list)  # reviewed, and the file says something else
     notes: list[Row] = field(default_factory=list)  # what the teacher should know about a question, and why
     unmatched: list[int] = field(default_factory=list)  # numbers of the file that are no question here
 
