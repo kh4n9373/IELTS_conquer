@@ -32,7 +32,7 @@ PUT_BACK = "(kept) => Object.entries(JSON.parse(kept)).forEach((e) => localStora
 
 def reload(page: Page) -> None:
     """Chrome keeps what a private window stores only in the memory of one process. If that process dies, all
-    is gone at once (#323). It is put back one time: a page that lost its grades by itself loses them again."""
+    is gone at once (#323). It is put back one time: a page that lost its grades itself loses them again."""
     kept = page.evaluate("JSON.stringify(localStorage)")
     page.reload()
     if kept != "{}" and page.evaluate("localStorage.length") == 0:
