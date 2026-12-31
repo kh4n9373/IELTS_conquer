@@ -4,6 +4,13 @@ compose() { docker compose -f compose.yml "$@"; }
 die() { echo "DỪNG: $*" >&2; exit 1; }
 later() { echo "DỪNG: $*" >&2; exit 75; } # nothing is wrong, only not now: auto-update.sh tries again
 
+setting() { [ ! -f .env ] || sed -n "s/^$1=//p" .env; }
+# Whole file at once, so a full disk cannot leave half of it. No secret reaches a command line: printf is built in.
+save() (
+  umask 077
+  { [ ! -f .env ] || grep -v "^$1=" .env || true; printf '%s=%s\n' "$1" "$2"; } >.env.new && mv .env.new .env
+)
+
 # For what must not hang: the command and all it started end in time, and it cannot keep the lock.
 limited() { # limited <seconds> <command>
   if type timeout >/dev/null 2>&1; then set -- timeout -k 10 "$@"; else shift; fi # a Mac has none: only tests run this there
@@ -48,11 +55,14 @@ open_attempts() {
 # The images of a version stay on the server under another name, so going back needs no build and no Internet.
 rename() { local s; for s in migrate api web; do docker tag "panxg-$s:$1" "panxg-$s:$2" || return 1; done; }
 
+# A replacement that was killed leaves containers named <old id>_panxg-..., and Compose stumbles over them.
+clear_leftovers() {
+  docker ps -aq --filter label=com.docker.compose.project=panxg --filter 'name=^[0-9a-f]{12}_panxg-' | xargs -r docker rm -f >/dev/null
+}
 # Replaces the containers. .good names the running version, and only after it has passed every check.
 start() {
   rm -f .good
-  # A replacement that was killed leaves containers named <old id>_panxg-..., and Compose stumbles over them.
-  docker ps -aq --filter label=com.docker.compose.project=panxg --filter 'name=^[0-9a-f]{12}_panxg-' | xargs -r docker rm -f >/dev/null
+  clear_leftovers
   compose up -d --wait --wait-timeout 300
 }
 passed() { git rev-parse HEAD >.good; }

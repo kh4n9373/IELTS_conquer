@@ -35,6 +35,7 @@ from npa_api.authoring.application.structure import StructureBody
 from npa_api.authoring.domain.key_import import KeyLine
 from npa_api.authoring.domain.ocr import OcrError, OcrLine, OcrPage
 from npa_api.authoring.infrastructure.mineru import MAX_SCAN_PAGES, MineruOcrProvider
+from npa_api.shared.infrastructure.db import open_pool
 from npa_api.testing import url_for
 from npa_api.tutoring.application.ports import LlmError
 
@@ -103,6 +104,7 @@ class Outside:
 
     def __init__(self, h: Harness, result: Any = None) -> None:
         self.h = h
+        self.pool = h.db.app_pool
         self.clock = Clock(h.now)
         self.result = scanned("one", "two") if result is None else result
         self.fails: dict[str, Exception] = {}
@@ -139,7 +141,7 @@ class Outside:
         assert not self.connected, "a second connection"
         self.connected = True
         try:
-            with self.h.db.app_pool.connection() as conn:
+            with self.pool.connection() as conn:
                 real = conn.cursor
                 conn.cursor = lambda *a, **k: SpyCursor(real(*a, **k), self.sql)
                 try:
@@ -1294,3 +1296,53 @@ def test_a_scan_with_too_many_pages_fails_for_good_and_says_why(
     assert (readings(tmp_path), s.texts) == (0, [])
     shown = h.call(cookie, "GET", f"/api/tests/{s.test_id}").json
     assert shown["ocr"] == {"state": "failed", "errorCode": "scan_too_long"}
+
+
+# ---- the database role of the worker for a server ----
+
+
+def test_the_role_of_the_worker_reads_files_and_can_sign_nobody_in(h: Harness, cookie: str) -> None:
+    """deploy/worker-role.sql, which add-tunnel-user.sh runs on the server. It lists the functions of the
+    worker, so it changes when a migration changes one of them."""
+    with h.db.owner_pool.connection() as conn:
+        conn.execute((Path(__file__).parents[2] / "deploy/worker-role.sql").read_bytes())
+    pool = open_pool(url_for(h.db.name, "npa_worker"), max_size=2)
+    try:
+        for kind in KINDS:
+            s, out = seed(h, cookie, kind), outside(h, kind)
+            out.pool = pool
+            assert out.once(s.parser) and s.job["state"] == "done"
+        s, out = seed(h, cookie, "scan"), Outside(h)
+        out.pool, out.fails["ocr"] = pool, OcrError("bad_result")
+        assert out.once() and s.settled[:3] == ("queued", 1, "bad_result")
+        question = [{"number": 1, "questionType": "short_answer", "prompt": "Name it", "options": []}]
+        _, tid, _ = typed_test(h, "wk-role@test.local", question, [{"number": 1, "answers": ["x"]}])
+        call(h, "select app.explain_enqueue(%s)", tid)
+        reply = {"explanations": [{"number": 1, "correct": "Because x.", "options": [], "quotes": []}]}
+        for _ in range(2):  # whatever the reply is worth, the job is claimed and given back or done
+            worker.explain_once(pool, lambda _prompt, _schema: reply, Clock(h.now))
+        [job] = h.owner_rows("select * from explain_jobs where test_id = %s", (tid,))
+        assert job["attempts"] == 1 and job["state"] != "running"
+        with h.db.owner_pool.connection() as conn:
+            functions = conn.execute(
+                """select 'app.' || proname as name from pg_proc
+                   where pronamespace = 'app'::regnamespace
+                     and has_function_privilege('npa_worker', oid, 'execute')
+                     and not has_function_privilege('npa_teacher', oid, 'execute')"""
+            ).fetchall()
+        needed = {"app.ocr_claim", "app.ocr_finish", "app.explain_claim", "app.explain_finish"}
+        assert {row["name"] for row in functions} == needed
+        # Its own rights only: what a teacher may do comes with `set role`, which the policies look at.
+        with pool.connection() as conn, pytest.raises(psycopg.errors.InsufficientPrivilege):
+            conn.execute("select 1 from tests")
+        for call_ in ("login_lookup('a@test.local')", "session_create(gen_random_uuid(), 'x', now())"):
+            with pool.connection() as conn, pytest.raises(psycopg.errors.InsufficientPrivilege):
+                conn.execute(f"select app.{call_}".encode())
+        for role in ("npa_admin", "npa_student", "npa_app"):
+            with pool.connection() as conn, pytest.raises(psycopg.errors.InsufficientPrivilege):
+                conn.execute(f"set role {role}".encode())
+    finally:
+        pool.close()
+        with h.db.owner_pool.connection() as conn:
+            conn.execute("drop owned by npa_worker")
+            conn.execute("drop role npa_worker")

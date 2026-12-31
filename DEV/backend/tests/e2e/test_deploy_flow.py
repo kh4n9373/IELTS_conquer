@@ -71,7 +71,7 @@ class Copy:
         env_file.chmod(0o600)
         self.env = {k: v for k, v in os.environ.items() if k not in self.settings}
         self.env |= {"COMPOSE_PROJECT_NAME": PROJECT, "COMPOSE_ENV_FILES": str(env_file)}
-        self.code = self.class_id = ""
+        self.code = self.class_id = self.cookie = ""
 
     def run(
         self, *args: str, ok: bool = True, stdin: str = "", env: dict[str, str] | None = None
@@ -215,6 +215,7 @@ def test_a_whole_round_over_https(copy: Copy, browser: Browser) -> None:
     admin = signed_in(browser, ADMIN)
     [cookie] = [c for c in admin.context.cookies() if c["name"] == "npa_session"]
     assert cookie["secure"] and cookie["httpOnly"]
+    copy.cookie = cookie["value"]
     admin.get_by_label("Họ tên").fill("Cô Lan")
     admin.get_by_label("Email").fill(TEACHER)
     with admin.expect_response(lambda r: r.url.endswith("/api/admin/teachers") and r.status == 201):
@@ -270,6 +271,28 @@ def test_a_whole_round_over_https(copy: Copy, browser: Browser) -> None:
     student.get_by_role("alertdialog").get_by_role("button", name="Nộp bài").click()
     expect(student).to_have_url(re.compile(r"/results/"))
     expect(student.get_by_text(re.compile(r"\b1\s*/\s*1\b")).first).to_be_visible()
+
+
+def test_new_passwords_are_only_done_when_every_old_one_is_dead(copy: Copy) -> None:
+    """The proof in new-passwords.sh, as that script runs it, against the real database and file store."""
+    [proof] = re.findall(r"api python -c '(.*?)' <<<", (DEPLOY / "new-passwords.sh").read_text(), re.DOTALL)
+
+    def refused(*alive: str) -> str:
+        old = [value if name in alive else secrets.token_hex(24) for name, value in copy.secrets.items()]
+        done = copy.run("exec", "-T", "api", "python", "-c", proof, stdin="\n".join(old), ok=False)
+        assert (done.returncode == 0) == (not done.stderr), done.stderr
+        return done.stderr
+
+    assert not refused()
+    assert "npa_owner: mật khẩu cũ vẫn vào được" in refused("POSTGRES_PASSWORD")
+    assert "npa_app: mật khẩu cũ vẫn vào được" in refused("APP_DB_PASSWORD")
+    assert "kho file: khóa cũ vẫn dùng được" in refused("S3_ACCESS_KEY", "S3_SECRET_KEY")
+    copy.run("pause", "db")
+    try:
+        assert "npa_owner: không kiểm được" in refused()  # no answer proves nothing
+    finally:
+        copy.run("unpause", "db")
+    copy.wait_healthy()
 
 
 def test_a_pdf_uploaded_in_the_browser_is_shown_to_the_teacher(copy: Copy, browser: Browser) -> None:
@@ -538,6 +561,11 @@ def test_a_kept_drill_shows_a_graded_attempt_and_goes_away_on_request(
             ["docker", "port", "panxg-drill-web-1"], capture_output=True, text=True, check=True
         ).stdout
         assert all("-> 127.0.0.1:" in line for line in ports.splitlines()) and ports
+        # A session that was valid at the time of the backup, and still is on the running copy.
+        for site, answer in ((copy.url, 200), ("https://localhost:18443", 401)):
+            context = browser.new_context(ignore_https_errors=True)
+            context.add_cookies([{"name": "npa_session", "value": copy.cookie, "url": site}])
+            assert context.request.get(f"{site}/api/admin/teachers").status == answer
         page = new_page(browser)
         page.goto("https://localhost:18443/login")
         page.get_by_label("Email").fill(STUDENT)
