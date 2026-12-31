@@ -9,7 +9,7 @@ cd "$(dirname "$0")"
 [ "$(id -u)" = 0 ] || die "cần quyền root. Gõ: sudo -i, vào lại thư mục này rồi chạy lại."
 [ -f .env ] || die "máy này chưa cài trang, hoặc mất file deploy/.env."
 lock
-unset POSTGRES_PASSWORD APP_DB_PASSWORD S3_ACCESS_KEY S3_SECRET_KEY # of this terminal: they would win over .env
+unset POSTGRES_PASSWORD APP_DB_PASSWORD S3_ACCESS_KEY S3_SECRET_KEY READER_DB_PASSWORD # of this terminal: they would win over .env
 
 echo "Lệnh này gỡ khóa của worker, sao lưu, rồi đổi mật khẩu của database và kho file.
 Mọi người, kể cả bạn, phải đăng nhập lại. Trang ngắt khoảng một phút. Bài làm đã lưu và file đề không mất."
@@ -29,15 +29,18 @@ old=$(for name in POSTGRES_PASSWORD APP_DB_PASSWORD S3_ACCESS_KEY S3_SECRET_KEY;
 swap() {
   local again="Chạy lại: deploy/new-passwords.sh"
   rm -f .good # auto-update.sh leaves a site without it alone
-  compose stop web api || die "không dừng được trang. $again"
+  compose stop web api worker --timeout 10 || die "không dừng được trang. $again"
   for name in POSTGRES_PASSWORD APP_DB_PASSWORD S3_ACCESS_KEY S3_SECRET_KEY; do
     save $name "$(openssl rand -hex 24)" || die "không ghi được deploy/.env, trang đang tắt. Ổ đĩa đầy thì dọn bớt. $again"
   done
+  # Of the worker on this server. The start below gives it to the database.
+  [ -z "$(setting READER_DB_PASSWORD)" ] || save READER_DB_PASSWORD "$(openssl rand -hex 24)" ||
+    die "không ghi được deploy/.env, trang đang tắt. $again"
   # Through the socket inside the container, which asks for no password.
   sql >/dev/null <<SQL || die "chưa đổi được mật khẩu database, trang đang tắt. $again"
 alter role npa_owner password '$(setting POSTGRES_PASSWORD)';
 alter role npa_app password '$(setting APP_DB_PASSWORD)';
-select pg_terminate_backend(pid) from pg_stat_activity where usename = 'npa_app';
+select pg_terminate_backend(pid) from pg_stat_activity where usename in ('npa_app', 'npa_reader');
 SQL
   # Now that nobody can make another one.
   end_sessions || die "chưa hủy được các phiên đăng nhập, trang đang tắt. $again"
@@ -69,6 +72,6 @@ sys.exit("kho file: khóa cũ vẫn dùng được, hoặc không kiểm đượ
   echo "ĐẠT        Mật khẩu cũ của database và kho file không còn dùng được"
   ./smoke.sh || die "trang có mục KHÔNG ĐẠT ở trên. $again"
   passed
-  echo "XONG: đã đổi mật khẩu, mọi người phải đăng nhập lại. Muốn đọc file đề tiếp thì cài lại worker: mục 13 của HUONG_DAN.md."
+  echo "XONG: đã đổi mật khẩu, mọi người phải đăng nhập lại. Có dùng worker ở máy Mac thì cài lại: mục 13 của HUONG_DAN.md."
 }
 away swap

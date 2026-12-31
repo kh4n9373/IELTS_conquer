@@ -1,5 +1,7 @@
 # Worker ở máy Mac, nối tới máy chủ qua SSH
 
+> Từ issue #358, máy chủ tự đọc PDF có lớp chữ ([ADR 0006](0006-may-chu-tu-doc-pdf-co-lop-chu.md)). Worker ở máy Mac chỉ còn cần cho bản scan. Phần đường hầm dưới đây không đổi.
+
 MinerU chỉ chạy tốt trên Mac chip Apple ([ADR 0004](0004-doc-de-scan-bang-mineru-tren-may.md)), còn máy chủ là máy Linux nhỏ không có GPU. Vì vậy worker ở lại máy Mac của CEO, chạy bằng tay (`DEV/deploy/worker.sh`), và chạm tới database, kho file của máy chủ qua đường hầm SSH. Hai cổng đó không mở ra Internet.
 
 Khóa SSH của worker thuộc người dùng riêng `panxg-tunnel`. Các tùy chọn trong `authorized_keys` không đủ để giới hạn nó (đã thử trên sshd của Ubuntu 24.04): khóa nào được chuyển tiếp cổng thì cũng tạo được bao nhiêu file socket tùy ý trong `/tmp` bằng `-R`, và mở được bao nhiêu kết nối tùy ý tới database, kể cả khi không có mật khẩu. Máy chủ dùng chung với phần mềm khác nên không sửa `sshd_config`.

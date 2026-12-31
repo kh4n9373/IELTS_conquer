@@ -48,11 +48,14 @@ OCR_FOLDER = Path(__file__).resolve().parents[2] / "ocr"  # DEV/ocr
 def run_once(
     pool: Pool,
     store: FileStore,
-    provider: OcrProvider,
+    provider: OcrProvider | None,
     now: Clock,
     parser: Parser | None = None,
 ) -> bool:
-    """Handles at most one OCR job. Returns False when nothing was claimable."""
+    """Handles at most one OCR job. Returns False when nothing was claimable.
+
+    Without a `provider` scans and key files stay in the queue, untouched.
+    """
 
     @contextmanager
     def begin(job: Claim) -> Iterator[OcrWork]:
@@ -63,7 +66,7 @@ def run_once(
 
     started = now()
     with pool.connection() as conn:
-        job = claim_job(conn, started, started + LEASE)
+        job = claim_job(conn, started, started + LEASE, scans=provider is not None)
     if job is None:
         return False
     code: ErrorCode | None = None
@@ -93,7 +96,7 @@ def install_stop_handlers(stop: threading.Event) -> None:
 def run_loop(
     pool: Pool,
     store: FileStore,
-    provider: OcrProvider,
+    provider: OcrProvider | None,
     stop: threading.Event,
     now: Clock,
     parser: Parser | None = None,
@@ -164,9 +167,13 @@ def main() -> None:
     store = create_store()
     if store is None:
         sys.exit("Storage settings are incomplete")
-    provider = mineru_provider()
-    if not provider.check():
-        sys.exit("MinerU or its models are not installed: see 'Read scans on this machine' in DEV/README.md")
+    mineru = mineru_provider()
+    provider = mineru if mineru.check() else None
+    if provider is None:
+        log.warning(
+            "MinerU or its models are not installed, so only PDFs with a text layer are read, and scans and"
+            " key files wait: see 'Read scans on this machine' in DEV/README.md"
+        )
 
     explains = os.environ.get("AI_EXPLANATIONS") == "1"
     explain_log.info("AI explanations are %s (AI_EXPLANATIONS)", "on" if explains else "off")

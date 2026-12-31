@@ -63,7 +63,10 @@ clear_leftovers() {
 start() {
   rm -f .good
   clear_leftovers
-  compose up -d --wait --wait-timeout 300
+  # The worker finishes its file while the site still runs: `up` would wait for it with the API off.
+  compose stop worker >/dev/null 2>&1 || true # the version of compose.yml may have none
+  # Orphans: a worker of the version that rollback.sh takes back.
+  compose up -d --wait --wait-timeout 300 --remove-orphans
 }
 passed() { git rev-parse HEAD >.good; }
 

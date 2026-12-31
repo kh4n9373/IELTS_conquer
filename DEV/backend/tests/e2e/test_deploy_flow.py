@@ -775,6 +775,113 @@ def test_down_leaves_only_the_four_named_volumes(copy: Copy) -> None:
     assert set(mounts) == {f"{PROJECT}_{v}" for v in ("db-data", "minio-data", "caddy-data", "caddy-config")}
 
 
+# Answers at the address of the real one, so the worker runs as it is. It says what it got, never the key.
+GEMINI = """
+import json, ssl, time
+from http.server import BaseHTTPRequestHandler, HTTPServer
+class Gemini(BaseHTTPRequestHandler):
+    def do_POST(self):
+        body = self.rfile.read(int(self.headers["content-length"])).decode()
+        print("asked", self.path, bool(self.headers["x-goog-api-key"]), "%PDF" in body, flush=True)
+        time.sleep(6 if "Slow zorbs" in body else 0)
+        question = {"number": 1, "questionType": "short_answer", "options": []}
+        question["prompt"] = "Where do zorbs live?"
+        section = {"title": "Zorbs", "passagePages": [1], "questionPages": [2], "questions": [question]}
+        text = json.dumps({"sections": [section]})
+        reply = json.dumps({"candidates": [{"content": {"parts": [{"text": text}]}}]}).encode()
+        self.send_response(200)
+        self.send_header("content-length", str(len(reply)))
+        self.end_headers()
+        self.wfile.write(reply)
+server = HTTPServer(("", 443), Gemini)
+context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+context.load_cert_chain("/fake/cert.pem", "/fake/key.pem")
+server.socket = context.wrap_socket(server.socket, server_side=True)
+server.serve_forever()
+"""
+
+
+def fake_gemini(folder: Path) -> Path:
+    name = "generativelanguage.googleapis.com"
+    subprocess.run(
+        ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", f"/CN={name}",
+         "-addext", f"subjectAltName=DNS:{name}", "-keyout", folder / "key.pem", "-out", folder / "cert.pem"],
+        capture_output=True, check=True,
+    )  # fmt: skip
+    (folder / "key.pem").chmod(0o644)
+    (folder / "gemini.py").write_text(GEMINI)
+    mounted = {"volumes": [f"{folder}:/fake:ro"]}
+    gemini = {"image": f"{PROJECT}-api", "command": ["python", "/fake/gemini.py"],
+              "networks": {"default": {"aliases": [name]}}}  # fmt: skip
+    worker = {"environment": {"SSL_CERT_FILE": "/fake/cert.pem"}}
+    (folder / "fake.yml").write_text(json.dumps(
+        {"services": {"gemini": gemini | mounted, "worker": worker | mounted}}))  # fmt: skip
+    return folder / "fake.yml"
+
+
+def test_the_worker_reads_what_waited_once_it_has_a_key(
+    copy: Copy, browser: Browser, tmp_path_factory: pytest.TempPathFactory
+) -> None:
+    teacher = signed_in(browser, TEACHER)
+
+    def upload(title: str, text: str | None) -> str:
+        tid = new_test(teacher, "Từ đề PDF", title)
+        teacher.get_by_label("PDF đề thi").set_input_files(
+            {"name": "exam.pdf", "mimeType": "application/pdf", "buffer": make_pdf(2, text)}
+        )
+        teacher.get_by_role("button", name="Tải lên và xử lý").click()
+        expect(teacher.locator(".processing")).to_be_visible()
+        return str(tid)
+
+    def job(tid: str) -> str:
+        return copy.sql(
+            "select state, attempts from ocr_jobs j join test_assets a on a.id = j.asset_id"
+            f" where a.test_id = '{tid}'"
+        ).stdout.strip()
+
+    def wait_for(tid: str, state: str) -> None:
+        deadline = time.monotonic() + 60
+        while job(tid) != state:
+            assert time.monotonic() < deadline, f"{job(tid)}, not {state}: {copy.logs('worker', 'gemini')}"
+            time.sleep(0.3)
+
+    scan, typed = upload("Đề scan", None), upload("Đề có chữ", "Zorbs live in caves")
+    assert copy.state("worker") == "absent" and job(typed) == job(scan) == "queued|0"
+    # The key arrives. Nothing is uploaded again.
+    fake = str(fake_gemini(tmp_path_factory.mktemp("gemini")))
+    keys = {"GEMINI_API_KEY": "zorb-gemini-key", "READER_DB_PASSWORD": secrets.token_hex(24)}
+    copy.run("-f", fake, "up", "-d", "--wait", env=keys)
+    expect(teacher.get_by_text("Where do zorbs live?").first).to_be_visible(timeout=60_000)
+    assert (job(typed), job(scan)) == ("done|1", "queued|0")
+    teacher.goto(f"{copy.url}/tests/{scan}/structure")
+    expect(teacher.get_by_text("PDF này là bản scan nên trang chưa đọc được")).to_be_visible()
+
+    inspect = ["docker", "inspect", f"{PROJECT}-worker-1"]
+    host = json.loads(subprocess.check_output(inspect))[0]["HostConfig"]
+    assert (host["NanoCpus"], host["Memory"], host["PortBindings"]) == (500_000_000, 512 * 1024**2, {})
+
+    # A stop lets the file finish. One that is killed anyway leaves its file to the next worker.
+    slow = upload("Đề đọc lâu", "Slow zorbs live in caves")
+    wait_for(slow, "running|1")
+    copy.run("-f", fake, "stop", "worker", env=keys)
+    assert job(slow) == "done|1"
+    copy.run("-f", fake, "start", "worker", env=keys)
+    killed = upload("Đề bị cắt ngang", "Slow zorbs live in caves")
+    wait_for(killed, "running|1")
+    copy.run("-f", fake, "kill", "worker", env=keys)
+    copy.sql("update ocr_jobs set lease_until = now() - interval '1 second' where state = 'running'")
+    copy.run("-f", fake, "up", "-d", "--wait", env=keys)
+    wait_for(killed, "done|2")
+
+    logs = copy.run("-f", fake, "logs", "--no-color", env=keys).stdout
+    assert "asked /v1beta/models/gemini-2.5-flash:generateContent True False" in logs
+    assert " True True" not in logs, "a PDF was sent"
+    assert not any(value in logs for value in keys.values())
+    # Without the key the worker goes away, and the site stays.
+    copy.run("up", "-d", "--wait", "--remove-orphans")
+    assert copy.state("worker") == "absent" and copy.health()[0] == 200
+
+
 def test_the_images_hold_only_the_app(copy: Copy) -> None:
     # Only what the build copied: node_modules and .venv of this machine never match the allowlist.
     looked_for = "-name '.env*' -o -name exam -o -name ocr -o -name node_modules -o -name .git -o -name tests"

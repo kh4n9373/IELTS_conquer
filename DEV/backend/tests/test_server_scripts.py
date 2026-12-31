@@ -31,6 +31,8 @@ case "$*" in
     [ -z "${BUILD_FAILS:-}" ] || exit 1
     [ -z "${BUILD_TAKES:-}" ] || { sleep "$BUILD_TAKES"; echo "new images are latest" >>"$CALLS"; } ;;
   *" ps -q api") echo c1 ;;
+  *" ps -q --status running worker") [ -z "${READS:-}" ] || echo c2 ;;
+  *" exec -T api sh -c "*GEMINI_API_KEY*) [ -n "${HAS_KEY:-}" ] ;;
   *" up "*) sleep "${UP_TAKES:-0}"; [ -z "${UP_FAILS:-}" ] || exit 1 ;;
   *psql*)
     case "$*" in *"-d npa") cat >/dev/null ;; esac # SQL on stdin: read it all, as psql does
@@ -160,7 +162,7 @@ class Server:
             start_new_session=True,
         )  # fmt: skip
         os.close(keys)
-        seen, waiting = b"", dict(answers)
+        seen, waiting = b"", {"Khóa Gemini": "", **answers}
         while True:
             try:
                 data = os.read(screen, 4096)
@@ -246,6 +248,48 @@ def test_setup_without_mail_sets_nothing(server: Server) -> None:
     code, screen = server.at_a_terminal("setup.sh", {**answers, "Địa chỉ Gmail": ""})
     assert code == 0 and "ứng dụng" not in screen, screen
     assert not [name for name in server.settings if name.startswith("SMTP")]
+
+
+READING = {"Tên miền": "thi.test.local", "Client ID": "", "Địa chỉ Gmail": ""}
+
+
+def test_setup_takes_the_gemini_key_unseen_and_keeps_it(server: Server) -> None:
+    code, screen = server.at_a_terminal("setup.sh", {**READING, "Khóa Gemini": f" {GEMINI}\u00a0"})
+    assert code == 0, screen
+    settings = server.settings
+    assert settings["GEMINI_API_KEY"] == GEMINI
+    assert re.fullmatch("[0-9a-f]{48}", settings["READER_DB_PASSWORD"])
+    assert settings["READER_DB_PASSWORD"] not in {settings[name] for name in SECRETS}
+
+    def hidden(shown: str) -> bool:
+        seen = shown + server.calls.read_text() + (server.deploy / "last-run.log").read_text()
+        return GEMINI not in seen and settings["READER_DB_PASSWORD"] not in seen
+
+    assert hidden(screen)
+    # Enter at a terminal, or a script: everything stays.
+    code, screen = server.at_a_terminal("setup.sh", {**READING, "Tên miền": ""})
+    assert code == 0 and "giữ khóa đang có" in screen and hidden(screen), screen
+    assert server.settings == settings
+    code, out = server.run("setup.sh", typed="\n\n")
+    assert code == 0 and server.settings == settings and "Gemini" not in out, out
+
+
+def test_setup_without_a_gemini_key_sets_nothing_for_the_worker(server: Server) -> None:
+    code, screen = server.at_a_terminal("setup.sh", READING)
+    assert code == 0 and not {"GEMINI_API_KEY", "READER_DB_PASSWORD"} & set(server.settings), screen
+
+
+def test_setup_makes_the_password_of_the_worker_for_a_key_that_was_there_before(server: Server) -> None:
+    (server.deploy / ".env").write_text(f"GEMINI_API_KEY={GEMINI}\n")
+    code, out = server.run("setup.sh", typed="thi.test.local\n\n")
+    assert code == 0 and server.settings["GEMINI_API_KEY"] == GEMINI, out
+    assert len(server.settings["READER_DB_PASSWORD"]) == 48
+
+
+def test_setup_refuses_what_is_no_gemini_key_and_does_not_repeat_it(server: Server) -> None:
+    code, screen = server.at_a_terminal("setup.sh", {**READING, "Khóa Gemini": "zorb$key'"})
+    assert code != 0 and "không phải khóa Gemini" in screen and "zorb" not in screen
+    assert not server.called(" up ") and not (server.deploy / ".env").exists()
 
 
 @pytest.mark.parametrize(
@@ -626,7 +670,41 @@ def test_smoke_says_that_there_is_no_nightly_backup_but_does_not_fail_for_it(ser
     assert (without, said.count("KHÔNG ĐẠT")) == (code, out.count("KHÔNG ĐẠT"))
 
 
+@pytest.mark.parametrize(
+    ("world", "said"),
+    [
+        ({}, "thiếu GEMINI_API_KEY"),
+        ({"HAS_KEY": "1"}, "logs --tail 50 worker"),
+        ({"HAS_KEY": "1", "READS": "1"}, None),
+    ],
+)
+def test_smoke_says_why_no_file_is_read_but_does_not_fail_for_it(
+    server: Server, world: dict[str, str], said: str | None
+) -> None:
+    shutil.copy(DEPLOY / "smoke.sh", server.deploy)
+    code, out = server.run("smoke.sh", "https://thi.test.local", **world)
+    without, other = server.run("smoke.sh", "https://thi.test.local", HAS_KEY="1", READS="1")
+    notes = [line for line in out.splitlines() if line.startswith("CHÚ Ý")]
+    assert len(notes) == (1 if said else 0) and (not said or said in notes[0])
+    assert (code, out.count("KHÔNG ĐẠT")) == (without, other.count("KHÔNG ĐẠT"))
+
+
+def test_the_worker_finishes_its_file_while_the_site_still_runs(server: Server) -> None:
+    server.release("second")
+    assert server.run("update.sh")[0] == 0
+    calls = server.calls.read_text()
+    assert calls.index("backup.sh") < calls.index("stop worker") < calls.index(" up ")
+
+
 # ---- rollback.sh ----
+
+
+def test_rollback_to_a_version_without_a_worker_removes_the_container(server: Server) -> None:
+    """It would go on with the newer code against the older version."""
+    server.release("second")
+    assert server.run("update.sh")[0] == 0 and server.run("rollback.sh")[0] == 0
+    [up] = [line for line in server.calls.read_text().splitlines() if " up " in line]
+    assert "--remove-orphans" in up
 
 
 def test_rollback_goes_back_once(server: Server) -> None:
@@ -1453,7 +1531,7 @@ def test_new_passwords_replace_all_four_and_sign_everyone_out(
     steps = ["loginctl", "backup.sh", "stop web api", "update sessions set revoked_at", "--wait-timeout"]
     places = [calls.index(step) for step in steps]
     assert places == sorted(places) and "update password_resets set used_at" in calls
-    assert not tunnel_home.exists()
+    assert not tunnel_home.exists() and "READER_DB_PASSWORD" not in now
     assert (leaked.deploy / ".good").read_text().strip() == leaked.version
     for secret in (*(before[n] for n in SECRETS), *(now[n] for n in SECRETS)):
         assert secret not in calls + out
@@ -1490,6 +1568,18 @@ def test_new_passwords_that_stop_halfway_are_finished_by_the_same_command(
     assert not (server.deploy / ".good").exists()  # auto-update.sh keeps away from it
     code, out = server.run("new-passwords.sh", typed="doi\n")
     assert code == 0 and (server.deploy / ".good").exists(), out
+
+
+def test_new_passwords_replace_that_of_the_worker_on_the_server_too(leaked: Server, tmp_path: Path) -> None:
+    with (leaked.deploy / ".env").open("a") as env:
+        env.write(f"GEMINI_API_KEY={GEMINI}\nREADER_DB_PASSWORD={'e' * 48}\n")
+    code, out = leaked.run("new-passwords.sh", typed="doi\n", READER_DB_PASSWORD="f" * 48)
+    assert code == 0, out
+    now = leaked.settings
+    assert re.fullmatch("[0-9a-f]{48}", now["READER_DB_PASSWORD"]) and now["GEMINI_API_KEY"] == GEMINI
+    assert now["READER_DB_PASSWORD"] not in ("e" * 48, *(now[name] for name in SECRETS))
+    assert "'npa_reader'" in (tmp_path / "sql").read_text() and leaked.called("stop web api worker")
+    assert now["READER_DB_PASSWORD"] not in out + leaked.calls.read_text()
 
 
 def test_new_passwords_clear_what_a_killed_replacement_left_before_starting_anything(

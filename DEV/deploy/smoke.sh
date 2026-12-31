@@ -50,6 +50,14 @@ if [ -n "$(compose ps -q api 2>/dev/null)" ]; then
   if type systemctl >/dev/null 2>&1 && ! systemctl is-active -q panxg-backup.timer; then
     echo "CHÚ Ý      Máy chủ chưa tự sao lưu hằng đêm. Chạy một lần: deploy/setup.sh"
   fi
+  # Not failed checks either: the site works without a worker. A copy on localhost is a trial or a drill.
+  if [ "${ask[1]}" = -s ] && [ -z "$(compose ps -q --status running worker 2>/dev/null)" ]; then
+    if compose exec -T api sh -c '[ -n "$GEMINI_API_KEY" ]' </dev/null; then
+      echo "CHÚ Ý      Có GEMINI_API_KEY nhưng worker đọc PDF không chạy. Chạy deploy/setup.sh. Vẫn vậy thì xem: docker compose -f deploy/compose.yml logs --tail 50 worker"
+    else
+      echo "CHÚ Ý      Máy chủ chưa tự đọc PDF của giáo viên: thiếu GEMINI_API_KEY. Chạy deploy/setup.sh và dán khóa: mục 13 của HUONG_DAN.md"
+    fi
+  fi
   check "API nối bằng npa_app, không đọc được dòng nào khi chưa có danh tính" "ok" "$(compose exec -T api python - <<'PY' 2>&1 | tail -1
 import os
 import sys
