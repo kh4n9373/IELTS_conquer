@@ -11,7 +11,7 @@ from ...shared.application.files import FileStore
 from ...shared.domain.clock import Clock
 from ...shared.domain.errors import DomainError
 from ...shared.domain.identity import Identity
-from ..domain.answer_key import Correction, overlong, require_as_seen, require_questions
+from ..domain.answer_key import NO_PAGE, Correction, all_from, overlong, require_as_seen, require_questions
 from ..domain.asset import Asset
 from ..domain.key_import import KeyLine, parse_key_lines
 from .apply_drafts import apply_drafts
@@ -19,8 +19,6 @@ from .files import require_store
 from .ports import AssetStore, Begin, OcrQueue, ReadPdfLines, Row, TestStore, Work
 from .structure import SaveNumber
 from .tests import lock_draft
-
-NO_PAGE = -1  # approved together with other answers: no page meant this one
 
 
 def load_key(work: Work, test_id: UUID) -> Row:
@@ -138,10 +136,11 @@ class ReviewAnswers:
         seen: Mapping[int, list[str]],
         ids: Mapping[int, UUID],
         save: SaveNumber | None = None,
+        all_at: SaveNumber | None = None,
     ) -> Row:
         """Each number comes with the answers the teacher saw. With `save` the teacher approved this very
         answer, so one the same page sent earlier is not wanted any more: it never replaces the approved one,
-        and loses its review if it got here first."""
+        and loses its review if it got here first. `all_at`: when the page approved all of them at once."""
         with self.begin(identity) as work:
             lock_draft(work.tests, test_id)
             seen = by_question(work.tests, test_id, seen, ids)
@@ -157,14 +156,15 @@ class ReviewAnswers:
                     raise
                 # That the teacher wanted another answer stays on record, so this transaction is not undone.
                 decide(work.tests, test_id, seen, save, refused=True)
-                # An answer of this page from before that is not approved either. After an "approve all" the
-                # row does not say whose it is, but the page's own record does.
+                # An answer of this page from before that is not approved either. After an "approve all"
+                # elsewhere the row does not say whose it is, but the page's own record does.
                 ids = {number: i for i, number in work.tests.question_ids(test_id).items()}
                 mine = work.tests.decisions(test_id, save.page)
                 unwanted = []
                 for n in (n for n, answers in seen.items() if stored[n].answers != answers):
-                    by_all = (c := stored[n].correction) is not None and c.page == NO_PAGE
-                    at = mine.get(ids[n], -1) if by_all else stored[n].typed_at(save.page)
+                    c, at = stored[n].correction, stored[n].typed_at(save.page)
+                    if c is not None and c.page is not None and c.page < 0:
+                        at = max(mine.get(ids[n], -1), stored[n].typed_at(all_from(save.page)))
                     if 0 <= at < save.number:
                         unwanted.append(n)
                 if work.keys.clear_reviews(key.id, unwanted):
@@ -173,7 +173,21 @@ class ReviewAnswers:
             else:
                 if save is not None:
                     decide(work.tests, test_id, seen, save)
-                page, number = (NO_PAGE, 0) if save is None else (save.page, save.number)
+                page, number = NO_PAGE, 0
+                if at_once := save or all_at:
+                    page = at_once.page if save else all_from(at_once.page)
+                    number = at_once.number
+                # The approval takes the place of the mark of an import. A page that had not seen that import
+                # still must not replace it.
+                imported = {
+                    n: c.revision
+                    for n in seen
+                    if stored[n].origin != "manual" and (c := stored[n].correction) and c.page is None
+                }
+                if imported:
+                    ids = {n: i for i, n in work.tests.question_ids(test_id).items()}
+                    of_question = {ids[n]: revision for n, revision in imported.items()}
+                    work.tests.record_decisions(test_id, NO_PAGE, of_question)
                 approval = Correction(work.tests.next_key_revision(test_id), page, number)
                 work.keys.review(key.id, seen, identity.user_id, self.now())
                 work.keys.mark_approved(key.id, seen, approval)

@@ -220,7 +220,7 @@ export const testsApi = {
   putKeyItems: (id: string, body: { items: KeyAnswer[] } | { pasted: string }) =>
     api.put<SavedKey>(`${base(id)}/key/items`, { ...body, save: nextSave() }),
   /** Sends the answers on screen: the server refuses the review if the stored ones differ. */
-  reviewKey: (id: string, items: KeyAnswer[]) => api.post<SavedKey>(`${base(id)}/key/review`, { items }),
+  reviewKey: (id: string, items: KeyAnswer[]) => api.post<SavedKey>(`${base(id)}/key/review`, { items, all: nextSave() }),
   /** The same for one answer the teacher picked out. It also stands against one this page sent before. */
   reviewAnswer: (id: string, item: KeyAnswer) => api.post<SavedKey>(`${base(id)}/key/review`, { items: [item], save: nextSave() }),
   /** Published tests only: a new key version, and every finished attempt graded with it. */

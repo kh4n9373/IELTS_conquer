@@ -274,10 +274,10 @@ def test_the_revision_goes_up_with_each_correction_only(h: Harness, cookie: str,
 
 def approve(h: Harness, cookie: str, tid: str, answer: str, at: int | None, **more: Any) -> int:
     """One question approved on the key page: the page says when, and which question."""
-    page, number = more.pop("page", PAGE), more.pop("number", 1)
+    page, number, all_at_once = more.pop("page", PAGE), more.pop("number", 1), more.pop("all_at_once", False)
     body: Json = {"items": [{"number": number, "answers": [answer]} | more]}
     if at is not None:
-        body["save"] = {"page": page, "number": at}
+        body["all" if all_at_once else "save"] = {"page": page, "number": at}
     return h.call(cookie, "POST", f"/api/tests/{tid}/key/review", body).status
 
 
@@ -480,6 +480,89 @@ def test_an_approval_after_a_refused_one_is_not_undone_by_an_answer_sent_again(
     assert approve(h, cookie, tid, "A", None) == 200
     pick(h, cookie, tid, "A", 4, at=0, revision=revision + 1)
     assert state(h, cookie, tid) == {1: ("A", True, False)}
+
+
+@pytest.mark.parametrize("all_at_once", [False, True])
+@pytest.mark.parametrize("imported", [True, False])
+def test_an_answer_picked_after_this_page_approved_another_one(
+    h: Harness, cookie: str, tid: str, imported: bool, all_at_once: bool
+) -> None:
+    """The approval was still on its way when step 2 was opened, so the page read the key before it."""
+    if imported:
+        import_key(h, cookie, tid)
+    revision = key(h, cookie, tid)["keyRevision"]
+    approved = "B" if imported else "C"
+    assert approve(h, cookie, tid, approved, 1, all_at_once=all_at_once) == 200
+    assert "keptAnswers" not in pick(h, cookie, tid, "A", 2, at=1, revision=revision)
+    assert state(h, cookie, tid) == {1: ("A", True, False)}
+
+
+@pytest.mark.parametrize("all_at_once", [False, True])
+@pytest.mark.parametrize("page", [OTHER_PAGE, None])
+def test_an_answer_picked_while_another_page_approved_the_import(
+    h: Harness, cookie: str, tid: str, page: int | None, all_at_once: bool
+) -> None:
+    import_key(h, cookie, tid)
+    revision = key(h, cookie, tid)["keyRevision"]
+    at = None if page is None else 1
+    for _ in range(2):  # the second time the row no longer says that it is an import
+        assert approve(h, cookie, tid, "B", at, page=page, all_at_once=all_at_once) == 200
+    pick(h, cookie, tid, "A", 2, at=1, revision=revision)
+    assert state(h, cookie, tid) == {1: ("A", False, True)}
+
+
+@pytest.mark.parametrize("page", [PAGE, OTHER_PAGE])
+def test_an_older_pick_is_not_approved_after_all_were(h: Harness, cookie: str, tid: str, page: int) -> None:
+    """Approving all does not say that the older pick is unwanted: it is written, and waits for a review."""
+    import_key(h, cookie, tid)
+    revision = key(h, cookie, tid)["keyRevision"]
+    assert approve(h, cookie, tid, "B", 2, page=page, all_at_once=True) == 200
+    pick(h, cookie, tid, "A", 1, revision=revision)
+    assert state(h, cookie, tid) == {1: ("A", False, True)}
+
+
+@pytest.mark.parametrize("all_at_once", [False, True])
+def test_an_import_the_page_had_not_seen_stays_after_another_page_approved_it(
+    h: Harness, cookie: str, tid: str, all_at_once: bool
+) -> None:
+    revision = key(h, cookie, tid)["keyRevision"]
+    import_key(h, cookie, tid)
+    for at in (1, 2):
+        assert approve(h, cookie, tid, "B", at, page=OTHER_PAGE, all_at_once=all_at_once) == 200
+    pick(h, cookie, tid, "A", 2, at=1, revision=revision)
+    assert state(h, cookie, tid) == {1: ("B", False, False)}
+
+
+def test_an_answer_sent_again_does_not_take_over_the_approval_of_another_page(
+    h: Harness, cookie: str, tid: str
+) -> None:
+    """A was turned down here, then approved on another page. A refusal here does not take that back."""
+    pick(h, cookie, tid, "A", 1)
+    assert approve(h, cookie, tid, "C", 2) == 409
+    assert approve(h, cookie, tid, "A", 1, page=OTHER_PAGE) == 200
+    pick(h, cookie, tid, "A", 4, at=0, revision=key(h, cookie, tid)["keyRevision"])
+    assert approve(h, cookie, tid, "C", 5) == 409
+    assert state(h, cookie, tid) == {1: ("A", True, False)}
+
+
+def test_an_approval_after_a_refused_one_lets_the_answer_follow_its_options(
+    h: Harness, cookie: str, tid: str
+) -> None:
+    """The save of A was never confirmed, so it comes again with the options the teacher changed."""
+    pick(h, cookie, tid, "A", 1)
+    assert approve(h, cookie, tid, "C", 2) == 409
+    assert approve(h, cookie, tid, "A", 3) == 200
+    pick(h, cookie, tid, "A", 4, at=0, options=["pink", "blue", "green"])
+    assert state(h, cookie, tid) == {1: ("A", True, False)}
+
+
+def test_a_pick_from_before_an_approval_stays_out_when_another_page_wrote_since(
+    h: Harness, cookie: str, tid: str
+) -> None:
+    assert approve(h, cookie, tid, "C", 2) == 200
+    correct(h, cookie, tid, "B", 1, OTHER_PAGE)
+    pick(h, cookie, tid, "A", 1)
+    assert state(h, cookie, tid) == {1: ("B", False, False)}
 
 
 def test_a_page_keeps_its_own_order_when_another_one_wrote_in_between(

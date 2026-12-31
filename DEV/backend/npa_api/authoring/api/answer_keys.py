@@ -69,10 +69,11 @@ class TypedBody(Body):
 
 class ReviewBody(Body):
     """Each number comes with the answers the teacher saw, so a changed row is never approved.
-    `save` comes with one approved question, not with the button that approves all of them."""
+    `save` comes with one approved question, `all` with the button that approves all of them."""
 
     items: DraftItems
     save: SaveNumber | None = None
+    all: SaveNumber | None = None
 
 
 class CorrectionBody(CamelBody):
@@ -117,7 +118,7 @@ def put_key_items(id: UUID, body: TypedBody, use: UseCases, identity: IdentityDe
 @router.post("/api/tests/{id}/key/review")
 @access(TEACHER)
 def review_key(id: UUID, body: ReviewBody, use: UseCases, identity: IdentityDep) -> Any:
-    return use.review(identity, id, by_number(body.items), ids_of(body.items), body.save)
+    return use.review(identity, id, by_number(body.items), ids_of(body.items), body.save, body.all)
 
 
 @router.post("/api/tests/{id}/key/import")

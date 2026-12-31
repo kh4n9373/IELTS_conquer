@@ -5,7 +5,7 @@ from typing import Any
 from uuid import UUID
 
 from ...shared.domain.answers import lettered, typed_ahead
-from ..domain.answer_key import Correction, StoredAnswer, split_sent
+from ..domain.answer_key import NO_PAGE, Correction, StoredAnswer, split_sent
 from ..domain.structure import changed_questions, kept_questions
 from .ports import KeyStore, TestStore
 from .structure import QuestionBody, StructureBody
@@ -79,10 +79,17 @@ def write_structure(
         n: c
         for n, at in typing.items()
         if n not in late and n in stored
-        if (c := stored[n].correction) and not c.known_to(me, at.revision)
+        if (c := stored[n].correction) and not c.known_to(me, at.number, at.revision)
     }
+    approved = tests.decisions(test_id, NO_PAGE) if unseen else {}
+
+    def imported(n: int) -> bool:
+        """An import this page had not seen, also when another page has approved it since."""
+        was = approved.get(use[n], 0) if n in use and stored[n].origin != "manual" else 0
+        return unseen[n].page is None or typing[n].revision < was
+
     # An imported answer stays, and so does any answer against an empty one, but it waits for a review.
-    stands = {n for n, c in unseen.items() if n not in same and (c.page is None or not sent[n].answers)}
+    stands = {n for n in unseen if n not in same and (imported(n) or not sent[n].answers)}
     if key is not None:
         cleared += keys.clear_reviews(key.id, stands)
     if latest := {use[n]: max(last[n], at.number) for n, at in typing.items() if n in use}:
