@@ -112,6 +112,7 @@ services:
     environment:
       DATABASE_OWNER_URL: postgres://npa_owner:${POSTGRES_PASSWORD}@db:5432/npa
       APP_DB_PASSWORD: ${APP_DB_PASSWORD}
+      READER_DB_PASSWORD: ${READER_DB_PASSWORD:-}
 
   # One process on purpose: the request limits, the exam deadline sweep and the PDF lock live in it.
   api:
@@ -156,6 +157,32 @@ services:
       retries: 3
       start_period: 60s
       start_interval: 2s
+
+  # Reads the PDFs with a text layer that teachers upload. Scans stay in the queue: this image has no MinerU.
+  # Off until both settings are there. setup.sh asks for the key and makes the password.
+  worker:
+    <<: *service
+    image: ${COMPOSE_PROJECT_NAME}-api # of `api`, not a build of its own: rollback.sh puts that one back
+    pull_policy: never
+    command: ["npa-worker"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      minio-init: { condition: service_completed_successfully }
+    # A file that takes longer is read again when its lease is over.
+    stop_grace_period: 2m
+    deploy:
+      replicas: 0${GEMINI_API_KEY:+${READER_DB_PASSWORD:+1}}
+      resources:
+        limits: { cpus: "0.5", memory: 512m }
+    environment:
+      DATABASE_URL: postgres://npa_reader:${READER_DB_PASSWORD:-}@db:5432/npa
+      S3_ENDPOINT: http://minio:9000
+      S3_PUBLIC_ENDPOINT: ${PUBLIC_URL}
+      S3_BUCKET: npa-files
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY}
+      S3_SECRET_KEY: ${S3_SECRET_KEY}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-}
 
   web:
     <<: *service

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Installs the app on an Ubuntu server. Run it again to change the domain, the Google Client ID or
-# the Gmail account, or to start everything: it keeps the passwords and the data. Guide: HUONG_DAN.md
+# the Gmail account, the Gemini key, or to start everything: it keeps the passwords and the data. Guide: HUONG_DAN.md
 # On a new server, with the data of a lost one: ./setup.sh --restore <folder of one backup>
 set -euo pipefail
 backup=
@@ -26,7 +26,7 @@ google=${google:-$old_google}
 [[ -z $google || $google =~ ^[a-z0-9-]+\.apps\.googleusercontent\.com$ ]] ||
   die "Client ID không đúng: phải kết thúc bằng .apps.googleusercontent.com. Không dán Client secret vào đây."
 # Only at a terminal: a run with its answers on stdin keeps what is set.
-mail=
+mail='' gemini=''
 if [ -t 0 ]; then
   old_mail=$(setting SMTP_USER)
   read -rp "Địa chỉ Gmail để gửi link đặt mật khẩu (Enter để ${old_mail:+giữ }${old_mail:-bỏ qua}): " mail
@@ -40,6 +40,12 @@ if [ -t 0 ]; then
     [[ $mail_password =~ ^[a-z]{16}$ ]] ||
       die "đó không phải mật khẩu ứng dụng, nó có đúng 16 chữ cái. Không dùng mật khẩu đăng nhập Gmail. Xem mục 6 của HUONG_DAN.md."
   fi
+  keep="bỏ qua"
+  [ -z "$(setting GEMINI_API_KEY)" ] || keep="giữ khóa đang có"
+  IFS= read -rsp "Khóa Gemini để máy chủ tự đọc PDF của giáo viên (gõ không hiện gì, Enter để $keep): " gemini; echo
+  gemini=${gemini//$'\xc2\xa0'/}
+  gemini=${gemini//[[:space:]]/}
+  [[ -z $gemini || $gemini =~ ^[A-Za-z0-9._-]+$ ]] || die "đó không phải khóa Gemini. Xem mục 13 của HUONG_DAN.md."
 fi
 
 if ! type dig ss ufw curl openssl rsync unattended-upgrade >/dev/null 2>&1; then
@@ -147,6 +153,10 @@ export SITE_ADDRESS=$domain PUBLIC_URL=https://$domain GOOGLE_CLIENT_ID=$google
 for name in POSTGRES_PASSWORD APP_DB_PASSWORD S3_ACCESS_KEY S3_SECRET_KEY; do
   [ -n "$(setting $name)" ] || save $name "$(openssl rand -hex 24)"
 done
+# Of the worker, which starts when there is a key too.
+[ -z "$gemini" ] || export GEMINI_API_KEY="$gemini"
+[ -z "$gemini$(setting GEMINI_API_KEY)" ] || [ -n "$(setting READER_DB_PASSWORD)" ] ||
+  save READER_DB_PASSWORD "$(openssl rand -hex 24)"
 
 # Before the start, so a site that runs is a site that is backed up.
 schedule || die "chưa bật được sao lưu hằng đêm."
@@ -181,6 +191,7 @@ swap() {
   if [ -n "$mail" ]; then
     for name in SMTP_HOST SMTP_PORT SMTP_USER SMTP_PASSWORD; do save $name "${!name}"; done
   fi
+  [ -z "$gemini" ] || save GEMINI_API_KEY "$gemini"
   [ -z "$backup" ] || ./restore.sh "$backup" || die "chưa khôi phục được, xem lý do ở trên.
 Lần chạy trước đã khôi phục xong rồi mới dừng ở bước khác thì chạy: deploy/setup.sh"
   start || die "chưa chạy được. Xem mục \"Khi trang không mở được\" trong HUONG_DAN.md."

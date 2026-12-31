@@ -72,7 +72,7 @@ npm run dev:web                           # http://localhost:5173
 
 The API works without the settings that are empty in `.env.example`: uploads and the chat then answer 503, the [AI parts for students](#ai-switches) are off, and Google sign-in is hidden.
 
-To read uploaded files, and to write explanations when `AI_EXPLANATIONS=1`, set the `S3_*` and `GEMINI_API_KEY` values, [install MinerU](#read-scans-on-this-machine), load `.env` again and start storage and the worker. Without one of them the worker does not start, also when only explanations wait. **The worker sends the text of queued files and tests to Gemini and Groq, which costs money.**
+To read uploaded files, and to write explanations when `AI_EXPLANATIONS=1`, set the `S3_*` and `GEMINI_API_KEY` values, [install MinerU](#read-scans-on-this-machine), load `.env` again and start storage and the worker. Without the settings the worker does not start. Without MinerU it reads only PDFs with a text layer, and scans wait. **The worker sends the text of queued files and tests to Gemini and Groq, which costs money.**
 
 ```bash
 docker compose --env-file .env --profile storage up -d
@@ -81,7 +81,7 @@ docker compose --env-file .env --profile storage up -d
 
 ### Run it like a server
 
-`deploy/compose.yml` builds and runs the web pages, the API, PostgreSQL and file storage behind one HTTPS address. It has its own containers, volumes and ports, so it does not touch the development database. It needs Docker only, and runs no worker. The worker for a server is `deploy/worker.sh`, on a Mac: it reaches the server through SSH ([ADR 0005](../docs/adr/0005-worker-o-may-mac-qua-ssh.md)) and takes nothing from `DEV/.env`. How to set it up: section 13 of the guide below.
+`deploy/compose.yml` builds and runs the web pages, the API, PostgreSQL and file storage behind one HTTPS address. It has its own containers, volumes and ports, so it does not touch the development database. It needs Docker only. Its worker runs once `GEMINI_API_KEY` and `READER_DB_PASSWORD` are set, and reads only PDFs with a text layer ([ADR 0006](../docs/adr/0006-may-chu-tu-doc-pdf-co-lop-chu.md)). Scans need `deploy/worker.sh`, on a Mac: it reaches the server through SSH ([ADR 0005](../docs/adr/0005-worker-o-may-mac-qua-ssh.md)) and takes nothing from `DEV/.env`. How to set it up: section 13 of the guide below.
 
 **On a real server**, follow [deploy/HUONG_DAN.md](deploy/HUONG_DAN.md) (Vietnamese) instead: `setup.sh` installs, `update.sh` takes the newest `main` (`auto-update.sh` does it after every merge, once its timer is on), `rollback.sh` goes back one version, `backup.sh` runs every night, `restore-drill.sh` proves that a backup can be restored, `new-passwords.sh` replaces every password after a leak. The lines below are for trying it on this machine.
 
@@ -113,7 +113,7 @@ docker compose -f deploy/compose.yml exec api npa-password-link hocvien@example.
 
 ### Read scans on this machine
 
-Scanned files are read with [MinerU](https://github.com/opendatalab/MinerU): the file stays on this machine and reading is free. The page text of a test still goes to Gemini, which costs money. The worker does not start without MinerU; the API and the web app do not need it. Why: [ADR 0004](../docs/adr/0004-doc-de-scan-bang-mineru-tren-may.md).
+Scanned files are read with [MinerU](https://github.com/opendatalab/MinerU): the file stays on this machine and reading is free. The page text of a test still goes to Gemini, which costs money. Without MinerU the worker leaves scans in the queue and still reads PDFs with a text layer; the API and the web app do not need it. Why: [ADR 0004](../docs/adr/0004-doc-de-scan-bang-mineru-tren-may.md).
 
 It needs a Mac with Apple silicon, about 3 GB of disk and 6 GB of free memory. Install it once, from `DEV/`:
 

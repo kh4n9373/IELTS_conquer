@@ -171,9 +171,9 @@ class Outside:
         self.slow("parse")
         return PARSED
 
-    def once(self, parser: bool = True) -> bool:
+    def once(self, parser: bool = True, *, mineru: bool = True) -> bool:
         parse = self.parse if parser else None
-        return worker.run_once(self, self, self, self.clock, parser=parse)
+        return worker.run_once(self, self, self if mineru else None, self.clock, parser=parse)
 
 
 @dataclass(frozen=True)
@@ -1160,19 +1160,71 @@ def test_the_folder_of_the_reader_is_beside_the_backend() -> None:
     assert (worker.OCR_FOLDER / "models.sha256").is_file()
 
 
-def test_a_worker_without_mineru_stops_before_it_takes_a_job(
+def test_a_worker_without_mineru_reads_a_text_layer_and_leaves_the_rest(
     h: Harness,
     cookie: str,
     network: list[httpx.Request],
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
-    s = seed(h, cookie, "scan")
+    monkeypatch.delenv("AI_EXPLANATIONS")
+    scan, key, typed = (seed(h, cookie, kind) for kind in ("scan", "key", "text layer"))
     monkeypatch.setattr(worker, "mineru_provider", lambda: mineru(tmp_path, "broken"))
-    with pytest.raises(SystemExit) as caught:
+    real = worker.run_once
+
+    def until_idle(*args: Any) -> bool:
+        worked = real(*args)
+        if not worked:
+            os.kill(os.getpid(), signal.SIGTERM)
+        return worked
+
+    monkeypatch.setattr(worker, "run_once", until_idle)
+    with caplog.at_level(logging.INFO, logger="npa"):
         worker.main()
-    assert "'Read scans on this machine' in DEV/README.md" in str(caught.value.code)
-    assert (s.job["state"], s.job["attempts"], network) == ("queued", 0, [])
+    assert (typed.job["state"], typed.job["attempts"], typed.questions) == ("done", 1, [1, 2])
+    for s in (scan, key):
+        assert (s.job["state"], s.job["attempts"], s.job["lease_until"]) == ("queued", 0, None)
+    assert len(network) == 1
+    assert "Read scans on this machine" in caplog.records[0].getMessage()
+
+
+def test_a_scan_that_waited_is_read_by_the_worker_that_has_mineru(h: Harness, cookie: str) -> None:
+    """Older than the file with text, so it must not stand in its way either."""
+    scan, typed, light, full = seed(h, cookie, "scan"), seed(h, cookie, "text layer"), Outside(h), Outside(h)
+    assert [light.once(mineru=False), light.once(mineru=False)] == [True, False]
+    assert (typed.job["state"], scan.job["state"], light.readings) == ("done", "queued", 0)
+    assert full.once() and (scan.job["state"], scan.job["attempts"]) == ("done", 1)
+
+
+def test_an_interrupted_scan_and_a_file_of_unknown_kind_wait_for_mineru_too(h: Harness, cookie: str) -> None:
+    s, unknown, light = seed(h, cookie, "scan"), seed(h, cookie, "scan"), Outside(h)
+    h.owner_rows("update test_assets set has_text_layer = null where id = %s", (unknown.asset_id,))
+    h.owner_rows(
+        "update ocr_jobs set state = 'running', attempts = 1, lease_until = %s where asset_id = %s",
+        (h.now - timedelta(minutes=1), s.asset_id),
+    )
+    assert not light.once(mineru=False)
+    assert (s.job["state"], s.job["attempts"], unknown.job["attempts"]) == ("running", 1, 0)
+
+
+def test_a_worker_with_and_one_without_mineru_never_read_the_same_file(h: Harness, cookie: str) -> None:
+    s = seed(h, cookie, "text layer")
+    workers = [Outside(h), Outside(h)]
+    ready = threading.Barrier(2)
+    took: list[bool] = []
+
+    def work(out: Outside, mineru: bool) -> None:
+        out.during["app.ocr_claim"] = lambda: ready.wait(10)
+        took.append(out.once(mineru=mineru))
+
+    threads = [threading.Thread(target=work, args=pair) for pair in zip(workers, (True, False), strict=True)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(30)
+    assert sorted(took) == [False, True] and sum(len(out.parsed) for out in workers) == 1
+    assert (s.job["state"], s.job["attempts"], s.questions) == ("done", 1, [1, 2])
 
 
 @pytest.mark.parametrize("left_in_env", [{}, {"OCR_ENGINE": "paddle", "BAIDU_OCR_ACCESS_TOKEN": "x"}])
@@ -1346,3 +1398,49 @@ def test_the_role_of_the_worker_reads_files_and_can_sign_nobody_in(h: Harness, c
         with h.db.owner_pool.connection() as conn:
             conn.execute("drop owned by npa_worker")
             conn.execute("drop role npa_worker")
+
+
+def test_the_role_of_the_reader_on_the_server_reads_files_and_nothing_more(h: Harness, cookie: str) -> None:
+    """Made by a migration. `npa-migrate` gives it a password, and it cannot sign in without one."""
+    pool = open_pool(url_for(h.db.name, "npa_reader"), max_size=2)
+    try:
+        s, out = seed(h, cookie, "text layer"), Outside(h)
+        out.pool = pool
+        assert out.once(mineru=False) and s.job["state"] == "done"
+        s, out = seed(h, cookie, "text layer"), Outside(h)
+        out.pool, out.fails["parse"] = pool, OcrError("parse_failed")
+        assert out.once(mineru=False) and s.settled[:3] == ("queued", 1, "parse_failed")
+        functions = h.owner_rows(
+            """select oid::regprocedure::text as name from pg_proc
+               where pronamespace = 'app'::regnamespace
+                 and has_function_privilege('npa_reader', oid, 'execute')
+                 and not has_function_privilege('npa_teacher', oid, 'execute')"""
+        )
+        assert sorted(row["name"].split("(")[0] for row in functions) == ["app.ocr_claim", "app.ocr_finish"]
+        for refused in ("select 1 from tests", "set role npa_app", "set role npa_admin"):
+            with pool.connection() as conn, pytest.raises(psycopg.errors.InsufficientPrivilege):
+                conn.execute(refused.encode())
+    finally:
+        pool.close()
+
+
+def test_migrate_gives_the_reader_its_password_only_when_there_is_one(
+    h: Harness, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    [migrate] = entry_points(group="console_scripts", name="npa-migrate")
+
+    def has_password() -> bool:
+        [row] = h.owner_rows("select rolpassword is not null yes from pg_authid where rolname = 'npa_reader'")
+        return bool(row["yes"])
+
+    monkeypatch.setenv("DATABASE_OWNER_URL", h.db.url)
+    monkeypatch.delenv("APP_DB_PASSWORD", raising=False)
+    monkeypatch.setenv("READER_DB_PASSWORD", "")
+    try:
+        migrate.load()()
+        assert not has_password()
+        monkeypatch.setenv("READER_DB_PASSWORD", "zorb-password")
+        migrate.load()()
+        assert has_password() and "zorb" not in capsys.readouterr().out
+    finally:
+        h.owner_rows("alter role npa_reader password null")

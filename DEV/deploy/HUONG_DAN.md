@@ -92,6 +92,7 @@ Lệnh hỏi:
 - **Tên miền.**
 - **Google Client ID.** Chưa có thì bấm Enter, thêm sau ở mục 6.
 - **Địa chỉ Gmail để gửi link đặt mật khẩu.** Chưa có thì bấm Enter, thêm sau ở mục 6.
+- **Khóa Gemini để máy chủ tự đọc PDF.** Chưa có thì bấm Enter, thêm sau ở mục 13.
 - Có cài Docker không: bấm Enter.
 - **Có bật tường lửa không** (chỉ hỏi lần đầu, khi tường lửa của máy đang tắt). Máy chỉ chạy PANXG thì gõ `bat`. Máy còn chạy thứ khác, hoặc không chắc, thì bấm Enter: trang vẫn chạy. Luật tường lửa có sẵn không bị đổi; luật nào chặn cổng 80 hay 443 thì lệnh dừng và nêu ra.
 
@@ -100,7 +101,7 @@ Lệnh tự tạo mọi mật khẩu, tự cập nhật bảo mật và đồng 
 Mất kết nối giữa chừng, ở lệnh này cũng như `update.sh` và `rollback.sh`: vào lại máy chủ, gõ `cat /opt/panxg/DEV/deploy/last-run.log`. Dòng đầu ghi lệnh nào, chạy lúc nào. Có `XONG` hoặc `DỪNG:` ở cuối là đã chạy hết; chưa có thì chờ vài phút rồi xem lại. Không có file, hoặc file là của lần trước, thì lệnh đã dừng trước khi thay bản: chạy lại lệnh.
 
 - **Không tự sửa bốn mật khẩu trong `deploy/.env`.** Sửa là trang không mở được dữ liệu cũ. Cũng không xóa file này. Cần đổi vì bị lộ thì có lệnh ở mục 14.
-- **Để trống** `GEMINI_API_KEY`, `GROQ_API_KEY`, `AI_EXPLANATIONS`, `AI_CHAT`, `AI_REVIEW_CHAT`. Bản đầu không bật AI trên máy chủ.
+- **Để trống** `GROQ_API_KEY`, `AI_EXPLANATIONS`, `AI_CHAT`, `AI_REVIEW_CHAT`. Bản đầu không bật Lời giải thích và Chatbot. Có khóa Gemini thì máy chủ chỉ dùng nó để tách câu hỏi từ PDF (mục 13).
 
 Từ mục này trở đi, mỗi lần vào lại máy chủ, gõ `cd /opt/panxg/DEV` trước.
 
@@ -138,7 +139,7 @@ Nên tạo một Gmail riêng cho việc này: người nhận thấy địa ch�
    deploy/setup.sh
    ```
 
-   Enter hai lần để giữ tên miền và Google Client ID. Gõ địa chỉ Gmail, Enter. Dán 16 chữ cái, Enter: **màn hình không hiện gì là đúng**, dán cả khoảng trắng cũng được. Chờ tới dòng `XONG`.
+   Enter hai lần để giữ tên miền và Google Client ID. Gõ địa chỉ Gmail, Enter. Dán 16 chữ cái, Enter: **màn hình không hiện gì là đúng**, dán cả khoảng trắng cũng được. Câu hỏi khóa Gemini thì bấm Enter. Chờ tới dòng `XONG`.
 4. Gửi một thư thử. **Ở máy chủ**, thay bằng một địa chỉ email khác của bạn:
 
    ```bash
@@ -162,7 +163,7 @@ Khi thư không tới:
 - "Quên mật khẩu" gửi cho mỗi tài khoản **một thư mỗi giờ**, và cho tất cả tối đa **40 thư trong 6 giờ**. Nhờ vậy người lạ không làm đầy hộp thư của ai, không làm hỏng link vừa gửi, và không dùng hết số thư của Gmail: tài khoản giáo viên bạn tạo vẫn nhận được thư. Ai cần link ngay thì dùng mục 7.
 - Trong lúc chờ sửa, dùng link ở mục 7.
 
-Muốn tắt gửi email: `sed -i '/^SMTP_/d' deploy/.env` rồi chạy `deploy/setup.sh`, Enter ở cả ba câu hỏi. Rồi xóa mật khẩu ứng dụng ở trang của bước 2.
+Muốn tắt gửi email: `sed -i '/^SMTP_/d' deploy/.env` rồi chạy `deploy/setup.sh`, Enter ở mọi câu hỏi. Rồi xóa mật khẩu ứng dụng ở trang của bước 2.
 
 ### Đăng nhập bằng Google
 
@@ -173,7 +174,7 @@ Làm ở [Google Cloud Console](https://console.cloud.google.com/), bằng tài 
 3. Ở phần **Audience**, bấm **Publish app** để trạng thái là **In production**. Còn "Testing" thì chỉ người trong danh sách thử mới vào được.
 4. Vào **Clients**, tạo client loại **Web application**. Ở **Authorized JavaScript origins**, thêm đúng `https://TEN-MIEN`, không có dấu `/` ở cuối.
 5. Chép **Client ID** (kết thúc bằng `.apps.googleusercontent.com`). Không cần Client secret.
-6. **Ở máy chủ**, lúc không có ai thi (trang ngắt vài giây), chạy lại `deploy/setup.sh`: Enter để giữ tên miền, dán Client ID, rồi Enter để giữ phần Gmail.
+6. **Ở máy chủ**, lúc không có ai thi (trang ngắt vài giây), chạy lại `deploy/setup.sh`: Enter để giữ tên miền, dán Client ID, rồi Enter ở các câu sau để giữ nguyên.
 
 Google có thể cần vài phút tới vài giờ mới nhận. Thử bằng một tài khoản Google khác với tài khoản đã tạo project.
 
@@ -243,7 +244,7 @@ deploy/update.sh
 - Đang có học viên làm bài thì lệnh dừng và nêu số Lượt làm. Chờ họ nộp. Chỉ khi thật gấp mới dùng `deploy/update.sh --force`.
 - Dòng cuối là `XONG` thì mở trang xem lại. `DỪNG:` thì dòng đó nói trang đang chạy bản nào và làm gì tiếp.
 
-> **Máy chủ cài từ trước khi có sao lưu** (gõ `systemctl list-timers panxg-backup.timer` thấy `0 timers listed`): sau lần `deploy/update.sh` đầu tiên, chạy `deploy/setup.sh` **một lần** (Enter ba lần), rồi `deploy/backup.sh`, rồi làm mục 12. Lần cập nhật đó chạy bằng lệnh cũ, nên báo `XONG` mà **chưa có sao lưu nào**. Từ đó về sau `update.sh` tự cài và cập nhật lịch, cả lịch của tự cập nhật.
+> **Máy chủ cài từ trước khi có sao lưu** (gõ `systemctl list-timers panxg-backup.timer` thấy `0 timers listed`): sau lần `deploy/update.sh` đầu tiên, chạy `deploy/setup.sh` **một lần** (Enter ở mọi câu hỏi), rồi `deploy/backup.sh`, rồi làm mục 12. Lần cập nhật đó chạy bằng lệnh cũ, nên báo `XONG` mà **chưa có sao lưu nào**. Từ đó về sau `update.sh` tự cài và cập nhật lịch, cả lịch của tự cập nhật.
 
 Lệnh báo `ổ đĩa sắp đầy` thì xem cuối mục 11.
 
@@ -268,7 +269,7 @@ deploy/rollback.sh
 
 ```bash
 docker compose -f deploy/compose.yml ps -a                  # phần nào đang chạy
-docker compose -f deploy/compose.yml logs --tail 100 api    # thay api bằng web, db, minio, migrate, check-settings
+docker compose -f deploy/compose.yml logs --tail 100 api    # thay api bằng web, worker, db, minio, migrate, check-settings
 ```
 
 Trước khi gửi log cho người khác, đọc lại xem có tên hay email của học viên không.
@@ -284,7 +285,7 @@ Làm lần lượt, tới khi trang chạy lại:
    ```bash
    cd /opt/panxg/DEV
    df -h /            # cột Use% là 100% thì ổ đĩa đầy: xem dưới
-   deploy/setup.sh    # Enter ba lần. Tự kiểm tên miền, cổng, chứng chỉ rồi chạy lại mọi phần
+   deploy/setup.sh    # Enter ở mọi câu hỏi. Tự kiểm tên miền, cổng, chứng chỉ rồi chạy lại mọi phần
    ```
 
 4. `setup.sh` báo `DỪNG:` thì làm theo. Nó dừng ở phần nào chưa chạy được thì xem log của phần đó (mục 10): `check-settings` là sai cài đặt, `migrate` là lỗi database, `api` có dòng `Mail settings missing` hoặc `SMTP_…` là cài đặt email trong `deploy/.env` bị thiếu hay sai (chạy lại `setup.sh` và gõ lại địa chỉ Gmail), `web` là lỗi chứng chỉ hoặc tên miền.
@@ -374,11 +375,57 @@ Bài làm sau lần sao lưu cuối không lấy lại được. Mọi thứ tr�
    Lệnh hỏi như mục 4; dán lại Google Client ID, gõ lại Gmail và một mật khẩu ứng dụng mới (mục 6). Mọi tài khoản và mật khẩu của học viên như cũ, nhưng ai cũng phải đăng nhập lại. **Không** chạy `deploy/setup.sh` trơn trước lệnh này: máy đã có dữ liệu thì lệnh khôi phục từ chối. Khôi phục xong mà lệnh dừng ở bước sau (ví dụ chứng chỉ) thì sửa theo dòng `DỪNG:` rồi chạy `deploy/setup.sh`, không kèm `--restore`.
 4. Vào trang, xem một bài đã chấm. Rồi ở Mac chạy lại `deploy/pull-backup.sh --install root@IP-MOI`.
 
-## 13. Đọc file đề PDF bằng máy Mac
+## 13. Đọc file đề PDF
 
-Phần đọc file PDF của đề (gọi là worker) chạy ở **máy Mac của bạn**, không chạy trên máy chủ, vì bộ đọc bản scan cần Mac chip Apple. Nó lấy file và ghi câu hỏi qua một đường nối SSH riêng.
+Phần đọc file PDF của đề gọi là **worker**. Có hai loại PDF:
 
-> **Phần chữ của đề được gửi cho Gemini (Google) để tách câu hỏi**, kể cả khi không bật Lời giải thích. Bản thân file PDF thì không gửi đi đâu ngoài máy Mac này. Đề nào không được phép gửi ra ngoài thì đừng tải PDF lên: hãy soạn tay từng câu.
+| Loại PDF | Ai đọc |
+|---|---|
+| **Có sẵn chữ** (bôi đen và chép được chữ) | Máy chủ tự đọc, khi đã có khóa Gemini. Không cần máy Mac. |
+| **Bản scan** (chụp hoặc quét từ giấy), và file đáp án là bản scan | Máy chủ chưa đọc được. File nằm chờ, tới khi bạn chạy worker trên máy Mac. |
+
+> **Phần chữ của đề được gửi cho Gemini (Google) để tách câu hỏi.** Bản thân file PDF thì không gửi. Đề nào không được phép gửi ra ngoài thì đừng tải PDF lên: hãy soạn tay từng câu.
+
+### Bật worker trên máy chủ
+
+1. Tạo một khóa Gemini ở [Google AI Studio](https://aistudio.google.com/apikey). Mỗi đề tốn một ít tiền của khóa đó.
+2. **Ở máy chủ**, lúc không có ai thi (trang ngắt vài giây):
+
+   ```bash
+   cd /opt/panxg/DEV
+   deploy/setup.sh
+   ```
+
+   Enter để giữ tên miền, Google Client ID và Gmail. Tới câu hỏi khóa Gemini thì dán khóa, Enter: **màn hình không hiện gì là đúng**. Chờ tới dòng `XONG`.
+
+Xong. File có sẵn chữ đang chờ từ trước được đọc ngay, không phải tải lại. Lần sau chạy `setup.sh` thì bấm Enter là giữ khóa cũ; dán khóa mới là đổi khóa.
+
+Chưa có khóa thì trang vẫn chạy và vẫn tự cập nhật bình thường, chỉ là không có ai đọc PDF. `setup.sh` và `update.sh` nhắc bằng dòng `CHÚ Ý … thiếu GEMINI_API_KEY`.
+
+### Xem và tắt worker trên máy chủ
+
+**Ở máy chủ:**
+
+```bash
+docker compose -f deploy/compose.yml ps worker                 # có dòng Up là đang chạy; không có dòng nào là đang tắt
+docker compose -f deploy/compose.yml logs --tail 50 worker     # các lỗi gần đây
+```
+
+- Log có dòng `MinerU or its models are not installed`: bình thường, vì máy chủ không đọc bản scan.
+- `parse_failed` hoặc `auth_failed` nhiều lần liền: thường là khóa Gemini sai. Tạo khóa mới rồi chạy lại `deploy/setup.sh`.
+- `quota_exceeded`: khóa hết hạn mức. Worker tự thử lại sau 1 giờ, tối đa ba lần cho mỗi file.
+- Lúc cập nhật, worker được đọc nốt file tối đa 2 phút. Không kịp thì file đó được đọc lại sau khoảng 15 phút.
+
+Tắt hẳn: xóa khóa rồi chạy lại `setup.sh`, Enter ở mọi câu hỏi. File tải lên sau đó nằm chờ, không mất:
+
+```bash
+sed -i '/^GEMINI_API_KEY=/d' deploy/.env
+deploy/setup.sh
+```
+
+### Đọc bản scan bằng máy Mac
+
+Phần còn lại của mục 13 **chỉ cần khi bạn muốn đọc bản scan**. Bộ đọc bản scan cần Mac chip Apple. Worker trên Mac lấy file và ghi câu hỏi qua một đường nối SSH riêng. Nó đọc được cả hai loại PDF, và chạy cùng lúc với worker trên máy chủ được: mỗi file chỉ một bên đọc.
 
 ### Cài một lần
 
@@ -423,7 +470,7 @@ Lệnh `--setup` làm ba việc:
 
 Chạy lại lệnh khi đổi tên miền, đổi máy chủ hoặc khôi phục sang máy chủ mới. Khóa Gemini đã nhập được giữ lại: bấm Enter.
 
-### Chạy
+### Chạy worker trên máy Mac
 
 **Ở máy Mac, trong thư mục `DEV`:**
 
@@ -454,10 +501,10 @@ Worker ghi thẳng vào database, nên code trên Mac phải hiểu đúng datab
 - `Chưa hỏi được máy chủ đang chạy bản nào`: worker tự hỏi lại. Quá 5 phút vẫn không được thì nó dừng, vì không biết database có đổi không. Xem `deploy/auto-update.sh --status` ở máy chủ rồi chạy lại worker.
 - Code trên Mac chưa được merge, hoặc đang sửa dở: worker không chạy với trang thật.
 
-### Khi worker không chạy
+### Khi không có worker nào chạy
 
 - **Học viên không bị ảnh hưởng:** thi, nộp, chấm, xem điểm và nhận xét vẫn bình thường.
-- **Giáo viên tải PDF lên** thì file nằm chờ, không mất. Chờ quá 15 phút, trang báo "Hệ thống đọc đề đang chưa chạy" và chỉ cách tự soạn đề. Riêng file đang đọc dở lúc worker dừng thì trang vẫn hiện là đang đọc. Bật worker lên là các file được đọc lần lượt.
+- **Giáo viên tải PDF lên** thì file nằm chờ, không mất. Chờ quá 15 phút, trang báo "Hệ thống đọc đề đang chưa chạy" và chỉ cách tự soạn đề. Bản scan thì trang báo ngay "PDF này là bản scan nên trang chưa đọc được". Riêng file đang đọc dở lúc worker dừng thì trang vẫn hiện là đang đọc. Bật worker lên là các file được đọc lần lượt.
 - Trang báo **"Chưa xử lý được PDF này"** là đã thử ba lần không được. Giáo viên bấm "Thử lại", hoặc tự thêm câu hỏi.
 
 ### Lệnh báo lỗi
@@ -472,9 +519,9 @@ Worker ghi thẳng vào database, nên code trên Mac phải hiểu đúng datab
 - `cổng 25432 hoặc 29000 … đang bận`: worker đang chạy ở cửa sổ khác, hoặc bạn đang diễn tập khôi phục trên máy Mac này. Hai việc đó không chạy cùng lúc được.
 - `máy chủ không cho worker biết nó đang chạy bản nào`: làm theo các dòng mà lệnh in ra.
 
-### Gỡ bỏ
+### Gỡ worker của máy Mac
 
-**Ở máy chủ**, lệnh này xóa người dùng `panxg-tunnel`, khóa của nó và quyền của worker trong database, không đụng tới thứ khác. Trang vẫn chạy:
+**Ở máy chủ**, lệnh này xóa người dùng `panxg-tunnel`, khóa của nó và quyền của worker đó trong database, không đụng tới thứ khác. Trang và worker trên máy chủ vẫn chạy:
 
 ```bash
 /opt/panxg/DEV/deploy/add-tunnel-user.sh --remove
@@ -532,7 +579,7 @@ Làm ngay, lần lượt từ trên xuống. Không cần máy Mac cũ. Học vi
    Gõ `doi` khi lệnh hỏi. Lệnh gỡ khóa của worker, sao lưu một bản, đổi mật khẩu của database và kho file, hủy mọi phiên đăng nhập và mọi link đặt mật khẩu, rồi thử lại xem mật khẩu cũ đã hết dùng được chưa. Trang ngắt khoảng một phút, và ai cũng phải đăng nhập lại. Bài đã lưu còn nguyên.
 
    Dòng cuối phải là `XONG`. Dòng `DỪNG:`, mất kết nối hay mất điện giữa chừng thì **gõ lại đúng lệnh đó**. Không sửa tay file `deploy/.env`.
-6. **Xóa khóa AI:** mở [Google AI Studio](https://aistudio.google.com/apikey), xóa khóa Gemini đang dùng. Có dùng Groq thì xóa cả khóa ở [Groq](https://console.groq.com/keys). Khóa còn thì người khác tiêu tiền của bạn được. Chưa cần tạo khóa mới.
+6. **Xóa khóa AI:** mở [Google AI Studio](https://aistudio.google.com/apikey), xóa khóa Gemini đang dùng. Có dùng Groq thì xóa cả khóa ở [Groq](https://console.groq.com/keys). Khóa còn thì người khác tiêu tiền của bạn được. Máy chủ ngừng đọc PDF cho tới khi có khóa mới: tạo khóa rồi chạy `deploy/setup.sh` (mục 13).
 7. **Các tài khoản đã đăng nhập trên máy Mac đó:** đổi mật khẩu và đăng xuất mọi thiết bị.
    - **GitHub:** ở [Sessions](https://github.com/settings/sessions) bấm *Revoke* máy đó, ở [SSH keys](https://github.com/settings/keys) xóa khóa của máy đó, ở [Tokens](https://github.com/settings/tokens) xóa mọi token, ở [Applications](https://github.com/settings/applications) thu hồi các ứng dụng. Rồi xem `main` có thay đổi nào không phải của bạn không.
    - **Google:** ở [Thiết bị](https://myaccount.google.com/device-activity) đăng xuất máy đó. Xóa [mật khẩu ứng dụng](https://myaccount.google.com/apppasswords) của Gmail gửi thư, rồi làm lại phần Gmail ở mục 6.
