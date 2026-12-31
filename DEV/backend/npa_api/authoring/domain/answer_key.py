@@ -41,19 +41,21 @@ class AnswerKey:
 
 @dataclass(frozen=True)
 class Correction:
-    """An answer changed outside the Questions step. `revision` counts these changes of one test.
-    `page` and `number`: which open page typed it, and when in that page's own count. None: a file import,
-    or a page too old to say."""
+    """Who typed or imported the stored answer. `page` and `number`: which open page, and when in that page's
+    own count. None: a file import, or a page too old to say. `revision` counts the changes made outside the
+    Questions step, 0 for one made in it.
+
+    Two decisions of one page about a question: the later one stands, whatever arrives last. Between two pages
+    nobody knows which is newer: the last to arrive is written. It waits for a review if its page had not
+    seen the other."""
 
     revision: int
     page: int | None = None
     number: int | None = None
 
-    def known_to(self, page: int, number: int, revision: int) -> bool:
-        """Whether an answer typed on `page` at `number`, which had read the key at `revision`, came later."""
-        if self.page == page and self.number is not None:
-            return number >= self.number
-        return revision >= self.revision
+    def known_to(self, page: int, revision: int) -> bool:
+        """Whether a page that had read the key at `revision` knew this answer."""
+        return self.page == page or revision >= self.revision
 
 
 @dataclass(frozen=True)
@@ -64,6 +66,11 @@ class StoredAnswer:
     origin: Origin | Literal["import"]
     reviewed: bool
     correction: Correction | None = None
+
+    def typed_at(self, page: int) -> int:
+        """When this page typed it, -1 if it did not."""
+        c = self.correction
+        return c.number if c is not None and c.page == page and c.number is not None else -1
 
 
 def require_questions(numbers: Collection[int], questions: Collection[int]) -> None:

@@ -23,10 +23,14 @@ class PostgresKeyRows:
 
     def items(self, version_id: UUID) -> list[Row]:
         return self.tx.execute(
-            """select question_number as number, answers, origin, flagged, note,
-                      reviewed_at is not null as reviewed, reviewed_at as "reviewedAt",
-                      source_page as "sourcePage", source_bbox as "sourceBbox"
-               from keys.answer_key_items where version_id = %s order by question_number""",
+            """select i.question_number as number, q.id as "questionId",
+                      i.answers, i.origin, i.flagged, i.note,
+                      i.reviewed_at is not null as reviewed, i.reviewed_at as "reviewedAt",
+                      i.source_page as "sourcePage", i.source_bbox as "sourceBbox"
+               from keys.answer_key_items i
+               join keys.answer_key_versions v on v.id = i.version_id
+               left join questions q on q.test_id = v.test_id and q.number = i.question_number
+               where i.version_id = %s order by i.question_number""",
             (version_id,),
         ).fetchall()
 

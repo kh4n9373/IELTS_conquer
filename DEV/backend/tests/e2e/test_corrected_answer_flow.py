@@ -1,4 +1,4 @@
-"""#260, #255 in a real browser: an answer corrected in step 3 is never undone by an older one of step 2."""
+"""#260, #255, #261 in a real browser: an answer corrected in step 3 is never undone by an older one."""
 
 import re
 from collections.abc import Iterator
@@ -28,6 +28,7 @@ from test_late_save_flow import (
 from test_m1 import WEB_URL
 from test_m1 import servers as servers  # noqa: PLC0414
 from test_m3_room import api
+from test_manual_flow import shot
 
 ITEMS = re.compile(r"/key/items$")
 KEY = re.compile(r"/api/tests/[^/]+/key$")
@@ -398,3 +399,176 @@ def test_step_2_learns_a_correction_while_the_old_answer_is_selected(teacher: Pa
         teacher.keyboard.type("oak")
     expect(typed(teacher)).to_have_value("oak")
     assert answers(teacher, tid)[3] == (["oak"], True, False)
+
+
+# ---- #261: slow saves of step 3, approving what step 3 shows, and questions that moved ----
+
+
+def fill_and_leave(page: Page, number: int, answer: str) -> None:
+    box = page.get_by_label(f"Đáp án câu {number}")
+    box.fill(answer)
+    box.press("Tab")
+
+
+def approve(page: Page, number: int) -> Locator:
+    button = page.get_by_role("button", name=re.compile(f"^Duyệt câu {number}$"))
+    button.click()
+    return button
+
+
+def approve_all(page: Page) -> None:
+    page.get_by_role("button", name="Duyệt các câu không gắn cờ").click()
+
+
+def slow_pick(page: Page, tid: str) -> Route:
+    """A is picked for question 2 and is on its way. Step 3 still shows B, not approved."""
+    held: list[Route] = []
+    page.goto(f"{WEB_URL}/tests/{tid}/structure")
+    page.route(STRUCTURE, lambda route: held.append(route), times=1)
+    pick(page, WRONG)
+    wait_for(page, lambda: held)
+    leave(page)
+    expect(page.get_by_label("Đáp án câu 2")).to_have_value("B")
+    return held[0]
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize("approved", [False, True])
+def test_the_first_of_two_corrections_lands_last(teacher: Page, tid: str, approved: bool) -> None:
+    held: list[Route] = []
+    teacher.goto(f"{WEB_URL}/tests/{tid}/key")
+    teacher.route(ITEMS, lambda route: held.append(route), times=1)
+    fill_and_leave(teacher, 3, "fern")
+    wait_for(teacher, lambda: held)
+    correct_question(teacher, 3, "ash")
+    if approved:  # possible once the teacher comes back to the step
+        reopen(teacher)
+        leave(teacher)
+        approve(teacher, 3)
+        wait_for(teacher, lambda: answers(teacher, tid)[3][1])
+    land(teacher, held[0])
+    expect(teacher.get_by_label("Đáp án câu 3")).to_have_value("ash")
+    assert answers(teacher, tid)[3] == (["ash"], approved, False)
+
+
+@pytest.mark.e2e
+def test_a_slow_correction_lands_after_a_newer_answer_of_step_2(teacher: Page, tid: str) -> None:
+    held: list[Route] = []
+    teacher.goto(f"{WEB_URL}/tests/{tid}/key")
+    teacher.route(ITEMS, lambda route: held.append(route), times=1)
+    fill_and_leave(teacher, 3, "fern")
+    wait_for(teacher, lambda: held)
+    reopen(teacher)
+    with confirmed_save(teacher):
+        typed(teacher).fill("ash")
+    land(teacher, held[0])
+    assert answers(teacher, tid)[3] == (["ash"], True, False)
+    leave(teacher)
+    expect(teacher.get_by_label("Đáp án câu 3")).to_have_value("ash")
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize("how", ["typed again", "approved", "typed again and approved"])
+def test_the_answer_step_3_shows_beats_a_slow_save_of_step_2(teacher: Page, tid: str, how: str) -> None:
+    held = slow_pick(teacher, tid)
+    if how != "approved":
+        teacher.get_by_label("Đáp án câu 2").select_text()
+        teacher.keyboard.type("B")
+        save_by_leaving(teacher)
+    if how != "typed again":
+        approve(teacher, 2)
+        wait_for(teacher, lambda: answers(teacher, tid)[2][1])
+    now = (["B"], how != "typed again", False)
+    assert answers(teacher, tid)[2] == now
+    land(teacher, held)
+    assert answers(teacher, tid)[2] == now
+    expect(teacher.get_by_label("Đáp án câu 2")).to_have_value("B")
+    reopen(teacher)
+    expect_right_answer(teacher)
+    assert answers(teacher, tid)[2] == now
+
+
+@pytest.mark.e2e
+def test_approving_an_answer_after_the_other_one_landed_approves_neither(teacher: Page, tid: str) -> None:
+    """The page has not heard of it: the answer to the save and the new key are both still on their way."""
+    keys: list[Route] = []
+    held: list[Route] = []
+    teacher.goto(f"{WEB_URL}/tests/{tid}/structure")
+    teacher.route(STRUCTURE, lambda route: held.append(route), times=1)
+    pick(teacher, WRONG)
+    wait_for(teacher, lambda: held)
+    teacher.route(KEY, lambda route: keys.append(route))
+    leave(teacher)
+    response = held[0].fetch()
+    expect(teacher.get_by_label("Đáp án câu 2")).to_have_value("B")
+    assert answers(teacher, tid)[2] == (["A"], True, False)
+    approve(teacher, 2)
+    expect(teacher.get_by_role("alert")).to_have_text("Đáp án vừa thay đổi. Hãy xem lại rồi duyệt.")
+    assert answers(teacher, tid)[2] == (["A"], False, False)
+    held[0].fulfill(response=response)
+    teacher.unroute(KEY)  # this also lets the held ones go
+    expect(teacher.get_by_label("Đáp án câu 2")).to_have_value("A")
+    assert answers(teacher, tid)[2] == (["A"], False, False)
+
+
+@pytest.mark.e2e
+def test_approving_all_leaves_out_an_answer_still_being_saved(teacher: Page, tid: str) -> None:
+    held = slow_pick(teacher, tid)
+    correct_question(teacher, 3, "ash")
+    approve_all(teacher)
+    alert = teacher.get_by_role("alert")
+    expect(alert).to_contain_text("Chưa duyệt câu 2: bạn vừa nhập đáp án khác ở bước Câu hỏi")
+    wait_for(teacher, lambda: answers(teacher, tid)[3][1])
+    shot(teacher, "261-skipped")
+    assert answers(teacher, tid)[2] == (["B"], False, False)
+    approve(teacher, 2)
+    expect(alert).to_have_count(0)
+    wait_for(teacher, lambda: answers(teacher, tid)[2][1])
+    land(teacher, held)
+    assert answers(teacher, tid)[2] == (["B"], True, False)
+
+
+@pytest.mark.e2e
+def test_approving_all_never_drops_a_slow_correction(teacher: Page, tid: str) -> None:
+    held: list[Route] = []
+    teacher.goto(f"{WEB_URL}/tests/{tid}/key")
+    teacher.route(ITEMS, lambda route: held.append(route), times=1)
+    fill_and_leave(teacher, 2, "A")
+    wait_for(teacher, lambda: held)
+    reopen(teacher)
+    leave(teacher)
+    approve_all(teacher)
+    wait_for(teacher, lambda: answers(teacher, tid)[2] == (["B"], True, False))
+    land(teacher, held[0])
+    assert answers(teacher, tid)[2] == (["A"], False, False)
+
+
+@pytest.mark.e2e
+def test_an_answer_follows_a_question_that_moved_without_the_page_knowing(teacher: Page, tid: str) -> None:
+    """Question 1 was deleted, but the answer to that save was lost: step 3 still lists three questions."""
+    teacher.goto(f"{WEB_URL}/tests/{tid}/structure")
+    with lost_save(teacher, arrives=True):
+        question(teacher, 1).get_by_role("button", name="Xóa câu").click()
+    leave(teacher)
+    # The new key has none for question 1. Until it is there, the page shows the one from before.
+    expect(teacher.get_by_label("Đáp án câu 1")).to_have_value("")
+    assert [teacher.get_by_label(f"Đáp án câu {n}").input_value() for n in (2, 3)] == ["B", "moss"]
+    fill_and_leave(teacher, 1, "TRUE")
+    expect(teacher.get_by_role("alert")).to_contain_text("Câu này không còn trong đề")
+    expect(teacher.get_by_label("Đáp án câu 3")).to_have_count(0)
+    shot(teacher, "261-gone")
+    assert answers(teacher, tid) == {1: (["B"], False, False), 2: (["moss"], True, False)}
+    approve(teacher, 1)
+    wait_for(teacher, lambda: answers(teacher, tid)[1][1])
+
+
+@pytest.mark.e2e
+def test_the_table_is_renumbered_after_a_correction_of_a_moved_question(teacher: Page, tid: str) -> None:
+    teacher.goto(f"{WEB_URL}/tests/{tid}/structure")
+    with lost_save(teacher, arrives=True):
+        question(teacher, 1).get_by_role("button", name="Xóa câu").click()
+    leave(teacher)
+    correct_question(teacher, 3, "ash")
+    expect(teacher.get_by_label("Đáp án câu 3")).to_have_count(0)
+    expect(teacher.get_by_label("Đáp án câu 2")).to_have_value("ash")
+    assert answers(teacher, tid) == {1: (["B"], False, False), 2: (["ash"], False, False)}

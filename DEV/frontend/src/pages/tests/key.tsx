@@ -3,9 +3,10 @@ import { useState } from 'react';
 import { Link } from 'react-router';
 import { Empty, ErrorAlert, Icon, LiveInput, Loading } from '../../components/ui';
 import { useI18n } from '../../lib/i18n';
-import { testsApi, type KeyItem } from '../../lib/tests-api';
-import { useTest } from './editor';
+import { testsApi, type KeyItem, type SectionQuestion } from '../../lib/tests-api';
+import { detailKey, useTest } from './editor';
 import { PublishedKey } from './key-published';
+import { unconfirmedAnswers } from './structure';
 
 const keyQuery = (id: string) => ['test', id, 'key'] as const;
 const readinessQuery = (id: string) => ['test', id, 'readiness'] as const;
@@ -26,52 +27,68 @@ function DraftKey() {
   const refresh = () => {
     client.invalidateQueries({ queryKey: keyQuery(test.id) });
     client.invalidateQueries({ queryKey: readinessQuery(test.id) });
+    // A question may be gone or have another number: the page can have missed the answer to a save of step 2.
+    // Not a refetch of the query: one that fails would put an error in place of this page.
+    const updated = () => client.getQueryState(detailKey(test.id))?.dataUpdatedAt;
+    const before = updated();
+    testsApi.get(test.id).then((fresh) => { if (updated() === before) client.setQueryData(detailKey(test.id), fresh); }, () => {});
   };
   const action = useMutation({
     mutationFn: async (run: () => Promise<unknown>) => run(),
     // Also after a refusal, so a changed answer is on screen before the teacher tries again.
     onSettled: () => refresh(),
   });
-  const run = (work: () => Promise<unknown>) => action.mutate(work);
+  const [skipped, setSkipped] = useState<number[]>([]);
+  const run = (work: () => Promise<unknown>) => {
+    setSkipped([]);
+    action.mutate(work);
+  };
 
-  const items = new Map<number, KeyItem>((key.data?.items ?? []).map((i) => [i.number, i]));
+  const items = new Map<string, KeyItem>((key.data?.items ?? []).map((i) => [i.questionId, i]));
   const questions = test.sections.flatMap((s) => s.questions).sort((a, b) => a.number - b.number);
-  const filled = (n: number) => (items.get(n)?.answers.length ?? 0) > 0;
+  const filled = (id: string) => (items.get(id)?.answers.length ?? 0) > 0;
   // A flagged row needs another look even if it was reviewed before, and publishing stays blocked.
-  const isDone = (n: number) => Boolean(items.get(n)?.reviewed && !items.get(n)?.flagged && filled(n));
-  const reviewed = questions.filter((q) => isDone(q.number)).length;
-  const reviewable = questions.filter((q) => filled(q.number) && !items.get(q.number)?.reviewed && !items.get(q.number)?.flagged).map((q) => q.number);
-  const reviewShown = (numbers: number[]) =>
-    run(() => testsApi.reviewKey(test.id, numbers.map((number) => ({ number, answers: items.get(number)?.answers ?? [] }))));
+  const isDone = (id: string) => Boolean(items.get(id)?.reviewed && !items.get(id)?.flagged && filled(id));
+  const reviewed = questions.filter((q) => isDone(q.id)).length;
+  const reviewable = questions.filter((q) => filled(q.id) && !items.get(q.id)?.reviewed && !items.get(q.id)?.flagged);
+  const shown = ({ id, number }: SectionQuestion) => ({ id, number, answers: items.get(id)?.answers ?? [] });
+  // Approving all at once does not say that an answer just typed in step 2 is no longer wanted.
+  const reviewClean = () => {
+    const typed = unconfirmedAnswers(test.id);
+    const differs = (q: SectionQuestion) => typed.has(q.id) && typed.get(q.id)!.join('; ') !== shown(q).answers.join('; ');
+    const same = reviewable.filter((q) => !differs(q));
+    if (same.length > 0) run(() => testsApi.reviewKey(test.id, same.map(shown)));
+    setSkipped(reviewable.filter(differs).map((q) => q.number));
+  };
 
-  // What a row's box shows while it differs from the stored answer. Review always approves the stored
-  // answer, so it stays off while any box differs or is being saved.
-  const [drafts, setDrafts] = useState<Record<number, string>>({});
+  // What was typed in a row's box and is not saved, by question id: a number can move to another question.
+  // Review always approves the stored answer, so it stays off while there is any or one is being saved.
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(0);
-  const setDraft = (number: number, text: string | null) =>
+  const setDraft = (id: string, text: string | null) =>
     setDrafts((d) => {
-      const { [number]: _gone, ...rest } = d;
-      return text === null ? rest : { ...rest, [number]: text };
+      const { [id]: _gone, ...rest } = d;
+      return text === null ? rest : { ...rest, [id]: text };
     });
-  const unsettled = saving > 0 || Object.keys(drafts).length > 0;
+  const unsettled = saving > 0 || questions.some((q) => q.id in drafts);
 
-  const commitAnswer = (number: number) => {
-    const text = drafts[number];
+  const commitAnswer = ({ id, number }: SectionQuestion) => {
+    const text = drafts[id];
     if (text === undefined) return; // only looked at: the box may show an older answer than the stored one
     const answers = toAnswers(text);
-    // An empty box or an unchanged answer goes back to what is stored. Answers cannot be cleared.
-    // While a save runs, what is stored is about to change: going back to it is an answer like any other.
-    if (answers.length === 0 || (saving === 0 && answers.join('; ') === (items.get(number)?.answers ?? []).join('; '))) return setDraft(number, null);
+    // An empty box goes back to what is stored. Answers cannot be cleared.
+    // The answer already shown is sent like any other: another one, sent before, may still be on its way.
+    if (answers.length === 0) return setDraft(id, null);
     setSaving((n) => n + 1);
     run(async () => {
       try {
-        await testsApi.putKeyItems(test.id, { items: [{ number, answers }] });
+        await testsApi.putKeyItems(test.id, { items: [{ id, number, answers }] });
         await client.invalidateQueries({ queryKey: keyQuery(test.id) });
       } finally {
         setSaving((n) => n - 1);
         // An answer typed since this one was sent stays.
         setDrafts((d) => {
-          const { [number]: now, ...rest } = d;
+          const { [id]: now, ...rest } = d;
           return now === text ? rest : d;
         });
       }
@@ -83,11 +100,12 @@ function DraftKey() {
     <section className="panel" aria-label={t.tests.key.area}>
         <div className="panel-head">
           <strong className="big">{t.tests.key.reviewed(reviewed, questions.length)}</strong>
-          <button type="button" disabled={reviewable.length === 0 || action.isPending || unsettled} onClick={() => reviewShown(reviewable)}>
+          <button type="button" disabled={reviewable.length === 0 || action.isPending || unsettled} onClick={reviewClean}>
             {t.tests.key.reviewClean}
           </button>
         </div>
         <ErrorAlert error={key.error ?? action.error} />
+        {skipped.length > 0 && <p className="alert" role="alert"><span>{t.tests.key.skipped(skipped)}</span></p>}
         {questions.length === 0 && <Empty title={t.tests.key.area}>{t.tests.key.empty}</Empty>}
         {questions.length > 0 && (
           <div className="table-scroll">
@@ -103,21 +121,21 @@ function DraftKey() {
               </thead>
               <tbody>
                 {questions.map((q) => {
-                  const item = items.get(q.number);
-                  const has = filled(q.number);
-                  const done = isDone(q.number);
+                  const item = items.get(q.id);
+                  const has = filled(q.id);
+                  const done = isDone(q.id);
                   const status = done ? t.tests.key.done : !has ? t.tests.key.missing : item?.flagged ? t.tests.key.check : t.tests.key.review;
                   const value = (item?.answers ?? []).join('; ');
                   return (
-                    <tr key={q.number} className={!has || item?.flagged ? 'is-flag' : undefined}>
+                    <tr key={q.id} className={!has || item?.flagged ? 'is-flag' : undefined}>
                       <th scope="row">{q.number}</th>
                       <td className="muted">{t.tests.questionTypes[q.questionType]}{q.wordLimit ? ` (${q.wordLimit})` : ''}</td>
                       <td>
                         <LiveInput
                           aria-label={t.tests.key.answerFor(q.number)}
-                          value={drafts[q.number] ?? value}
-                          onEdit={(text) => setDraft(q.number, text)}
-                          onLeave={() => commitAnswer(q.number)}
+                          value={drafts[q.id] ?? value}
+                          onEdit={(text) => setDraft(q.id, text)}
+                          onLeave={() => commitAnswer(q)}
                         />
                       </td>
                       <td className="muted">
@@ -131,7 +149,7 @@ function DraftKey() {
                           aria-label={t.tests.key.reviewLabel(q.number)}
                           aria-pressed={done}
                           disabled={!has || done || action.isPending || unsettled}
-                          onClick={() => reviewShown([q.number])}
+                          onClick={() => run(() => testsApi.reviewAnswer(test.id, shown(q)))}
                         >
                           {status}
                         </button>

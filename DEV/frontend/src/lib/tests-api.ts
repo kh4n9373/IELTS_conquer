@@ -80,6 +80,8 @@ export type TestDetail = TestSummary & {
 
 export type KeyItem = {
   number: number;
+  /** Its question. The number can be newer than the ones of the questions this page has. */
+  questionId: string;
   answers: string[];
   origin: 'manual' | 'text_layer' | 'scan' | 'import';
   /** Why the AI was unsure, for imported answers. */
@@ -102,6 +104,8 @@ export type KeyData = {
   scan: JobState | null;
   source: KeySource | null;
 };
+/** An answer of the key page. `id` is its question, which may have another number by the time this arrives. */
+export type KeyAnswer = { id: string; number: number; answers: string[] };
 /** Save responses carry no file identity, so they must never replace the data from `getKey`. */
 export type SavedKey = Pick<KeyData, 'version' | 'approvedAt' | 'items'>;
 export type ImportCounts = { filled: number; flagged: number; kept: number; unmatched: number; conflicts: number[] };
@@ -201,10 +205,12 @@ export const testsApi = {
   archive: (id: string) => api.post<TestSummary>(`${base(id)}/archive`),
   // Answer routes. Only the key editor may call these: preview must never import them.
   getKey: (id: string) => api.get<KeyData>(`${base(id)}/key`),
-  putKeyItems: (id: string, body: { items: { number: number; answers: string[] }[] } | { pasted: string }) =>
+  putKeyItems: (id: string, body: { items: KeyAnswer[] } | { pasted: string }) =>
     api.put<SavedKey>(`${base(id)}/key/items`, { ...body, save: nextSave() }),
   /** Sends the answers on screen: the server refuses the review if the stored ones differ. */
-  reviewKey: (id: string, items: { number: number; answers: string[] }[]) => api.post<SavedKey>(`${base(id)}/key/review`, { items }),
+  reviewKey: (id: string, items: KeyAnswer[]) => api.post<SavedKey>(`${base(id)}/key/review`, { items }),
+  /** The same for one answer the teacher picked out. It also stands against one this page sent before. */
+  reviewAnswer: (id: string, item: KeyAnswer) => api.post<SavedKey>(`${base(id)}/key/review`, { items: [item], save: nextSave() }),
   /** Published tests only: a new key version, and every finished attempt graded with it. */
   correctKey: (id: string, baseVersion: number, items: { number: number; answers: string[] }[]) =>
     api.post<CorrectionResult>(`${base(id)}/key/corrections`, { baseVersion, items }),
