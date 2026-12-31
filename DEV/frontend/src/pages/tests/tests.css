@@ -84,6 +84,50 @@ fieldset:disabled .type-option { opacity: 1; cursor: default; }
 .key-crop[hidden] { display: none; }
 .key-crop canvas { display: block; max-width: 100%; }
 
+/* Key from a file */
+.key-file { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px; background: var(--paper); border: 1px solid var(--line); }
+.key-file > div:first-child { flex: 1 1 300px; min-width: 0; }
+.key-file strong { display: block; font-size: 1.0625rem; font-weight: 800; overflow-wrap: anywhere; }
+.key-file .muted { font-size: 0.875rem; }
+.key-file.is-bad { background: var(--pen-soft); border-color: var(--pen); }
+.key-file.is-bad strong { color: var(--pen); }
+.key-file.is-bad p { max-width: 72ch; margin: 4px 0 0; font-size: 0.9375rem; }
+.key-file-bar { flex-basis: 100%; height: 6px; overflow: hidden; background: var(--paper-2); }
+.key-file-bar i { display: block; width: 35%; height: 100%; background: var(--mark); animation: key-file-bar 1.4s ease-in-out infinite alternate; }
+@keyframes key-file-bar { to { transform: translateX(186%); } }
+@media (prefers-reduced-motion: reduce) { .key-file-bar i { animation: none; } }
+.key-sum { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border: 1px solid var(--ink); }
+.key-sum > div { padding: 12px 14px; border-left: 1px solid var(--line-strong); }
+.key-sum > div:first-child { color: #fff; background: var(--ink); border-left: 0; }
+.key-sum b { display: block; font-size: 2rem; font-weight: 900; line-height: 1.1; letter-spacing: -0.03em; }
+.key-sum span { display: block; font-size: 0.875rem; font-weight: 700; }
+.key-sum small { display: block; font-size: 0.875rem; overflow-wrap: anywhere; }
+.key-sum .is-look { background: var(--pen-soft); }
+.key-sum .is-look b { color: var(--pen); }
+.key-draft .key-note, .key-draft .key-kept { display: block; font-weight: 600; }
+.key-draft .key-note { color: var(--pen); }
+.key-draft .key-kept { color: var(--text); }
+@media (max-width: 640px) {
+  .key-sum { grid-template-columns: 1fr 1fr; }
+  .key-sum > div:nth-child(3) { border-left: 0; }
+  .key-sum > div:nth-child(n + 3) { border-top: 1px solid var(--line-strong); }
+  .key-file > div:first-child { flex-basis: 100%; }
+  .key-file .row-actions, .key-file .row-actions > *, .panel-head .row-actions, .panel-head .row-actions > * { width: 100%; }
+  /* Each question is a block, so the reason and the button are seen without scrolling sideways. */
+  .key-draft { display: block; min-width: 0; }
+  .key-draft tbody { display: block; }
+  .key-draft thead { display: none; }
+  .key-draft tbody tr { display: grid; grid-template-columns: 34px minmax(0, 1fr) 104px; gap: 4px 8px; align-items: center; padding: 10px 6px; border-bottom: 1px solid var(--line); }
+  .key-draft tbody tr > * { min-width: 0; padding: 0; border: 0; }
+  .key-draft th { grid-area: 1 / 1; font-size: 1.125rem; }
+  .key-draft td:nth-child(2) { grid-area: 1 / 2 / 2 / 4; }
+  .key-draft td:nth-child(3) { grid-area: 2 / 1 / 3 / 3; }
+  .key-draft td:nth-child(4) { grid-area: 3 / 1 / 4 / 4; }
+  .key-draft td:nth-child(4):empty { display: none; }
+  .key-draft td:nth-child(5) { grid-area: 2 / 3; }
+  .key-draft input[type='text'], .key-draft button.review { width: 100%; min-width: 0; }
+}
+
 /* Publish */
 .publish { border-top: 8px solid var(--ink); padding: clamp(16px, 3vw, 24px); }
 .publish.is-blocked { border-top-color: var(--mark); }
@@ -127,6 +171,7 @@ button.secondary-link, .button-link.secondary-link { color: var(--text); backgro
 .mq-answer { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: end; }
 .mq-answer .small input { width: 90px; }
 .file-button { position: relative; overflow: hidden; cursor: pointer; }
+.file-button:focus-within { outline: 2px solid var(--pen); outline-offset: 2px; }
 .file-button input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
 .pdf-upload, .processing { display: grid; gap: 14px; max-width: 720px; }
 .processing h2, .pdf-upload h2 { margin: 0; }

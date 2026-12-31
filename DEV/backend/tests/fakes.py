@@ -3,6 +3,8 @@
 import hashlib
 import io
 import struct
+import zipfile
+from collections.abc import Sequence
 from pathlib import Path
 
 from PIL import Image
@@ -151,3 +153,35 @@ class FakeGoogle:
             raise GoogleError
         email, _, name = rest.partition(":")
         return GoogleIdentity(email=email, name=name, picture=f"https://pic.test/{email.lower()}.png")
+
+
+W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+
+
+def docx_table(*rows: Sequence[str]) -> str:
+    cells = ("".join(f"<w:tc><w:tcPr/>{docx_line(c)}</w:tc>" for c in row) for row in rows)
+    return "<w:tbl><w:tblPr/>" + "".join(f"<w:tr>{c}</w:tr>" for c in cells) + "</w:tbl>"
+
+
+def docx_line(text: str, props: str = "") -> str:
+    return f"<w:p><w:pPr>{props}</w:pPr><w:r><w:t>{text}</w:t></w:r></w:p>" if text else "<w:p/>"
+
+
+def make_docx(*body: str, prolog: str = "", extra: dict[str, bytes] | None = None) -> bytes:
+    """A small Word file. `body`: a line of text, or XML from `docx_line` and `docx_table`."""
+    inner = "".join(b if b.startswith("<") else docx_line(b) for b in body)
+    document = f'<?xml version="1.0"?>{prolog}<w:document xmlns:w="{W}"><w:body>{inner}</w:body></w:document>'
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("[Content_Types].xml", "<Types/>")
+        z.writestr("word/document.xml", document)
+        for name, data in (extra or {}).items():
+            z.writestr(name, data)
+    return out.getvalue()
+
+
+def make_key_pdf(*rows: Sequence[tuple[int, str]]) -> bytes:
+    """Rows of (x, text), top down."""
+    y = range(180, 0, -20)
+    drawn = [f"1 0 0 1 {x} {y[n]} Tm ({text}) Tj" for n, row in enumerate(rows) for x, text in row]
+    return make_pdf(text=") Tj " + " ".join(drawn) + " (")

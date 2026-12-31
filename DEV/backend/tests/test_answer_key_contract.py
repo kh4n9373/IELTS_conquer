@@ -540,8 +540,10 @@ def test_a_file_never_replaces_what_the_teacher_typed_or_reviewed(
             key_file(h, tid, *lines)
             counts = {"filled": 4, "flagged": 4, "kept": 5, "unmatched": 1}
             res = post(h, me, tid, "import")
+            notes, others = res.json.pop("notes"), res.json.pop("unmatchedNumbers")
             assert answer(res) == (200, {**counts, "conflicts": [7, 9, 13]})
-            assert list(res.json) == ["filled", "flagged", "kept", "unmatched", "conflicts"]
+            assert [n["number"] for n in notes if n["reason"] == "conflict"] == [7, 9, 13]
+            assert len(others) == 1
             assert audit(h, tid)[2:] == [("key.import", None, counts)]
         else:
             key_file(h, tid, layer=False)
@@ -595,7 +597,9 @@ def test_a_file_with_nothing_usable_starts_no_key(
     read, scanned = new_test(h, me.cookie), new_test(h, me.cookie)
     key_file(h, read, line)
     key_file(h, scanned, layer=False)
-    assert answer(post(h, me, read, "import")) == (200, counts | {"conflicts": []})
+    res = post(h, me, read, "import")
+    assert (res.json.pop("notes"), res.json.pop("unmatchedNumbers")) == ([], [11] * counts["unmatched"])
+    assert answer(res) == (200, counts | {"conflicts": []})
     done = scan(h, me, scanned, line)
     assert (done["state"], done["error_code"]) == (state, "no_answers_found" if state == "failed" else None)
     assert (versions(h, read), versions(h, scanned)) == (counts["filled"], counts["filled"])
@@ -747,7 +751,15 @@ def test_the_import_decides_on_the_key_as_it_is_after_the_reading(
     res = post(h, me, tid, "import")
     assert answer(res) == (
         200,
-        {"filled": 0, "flagged": 0, "kept": 1, "unmatched": 0, "conflicts": [1]},
+        {
+            "filled": 0,
+            "flagged": 0,
+            "kept": 1,
+            "unmatched": 0,
+            "conflicts": [1],
+            "notes": [{"number": 1, "reason": "conflict", "file": ["moss"]}],
+            "unmatchedNumbers": [],
+        },
     )
     assert items(h, tid)[1]["answers"] == ["old"]
 

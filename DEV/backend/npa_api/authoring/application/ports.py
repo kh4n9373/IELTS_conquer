@@ -166,7 +166,7 @@ class KeyStore(Protocol):
 
 @dataclass(frozen=True)
 class PdfInfo:
-    page_count: int
+    page_count: int | None  # None: a Word file
     has_text_layer: bool
     sha256: str
 
