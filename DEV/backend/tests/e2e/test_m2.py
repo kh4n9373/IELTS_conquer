@@ -39,10 +39,11 @@ def create_pdf_test(page: Page, title: str, pdf: bytes, *sections: dict[str, Any
         {"name": "exam.pdf", "mimeType": "application/pdf", "buffer": pdf}
     )
     page.get_by_role("button", name="Tải lên và xử lý").click()
-    expect(page.get_by_text("Đang đọc đề và tách câu hỏi")).to_be_visible()
+    waiting = page.locator(".processing")  # a scan says something else than a file with text
+    expect(waiting).to_be_visible()
     run = page.request.post(f"{WEB_URL}/api/e2e/run-worker", data={"structure": {"sections": list(sections)}})
     assert run.ok and run.json()["worked"]
-    expect(page.get_by_text("Đang đọc đề và tách câu hỏi")).to_have_count(0, timeout=15_000)
+    expect(waiting).to_have_count(0, timeout=15_000)
     found = re.search(r"/tests/([0-9a-f-]{36})/structure$", page.url)
     assert found is not None
     return found.group(1)
@@ -220,10 +221,10 @@ def test_jpeg2000_and_jbig2_pages_are_drawn(servers: None) -> None:
                 {"name": "jbig2.pdf", "mimeType": "application/pdf", "buffer": make_jbig2_pdf()}
             )
         # The old screen stays until the page asks again, so its question and picture prove nothing yet.
-        processing = teacher.get_by_text("Đang đọc đề và tách câu hỏi")
-        expect(processing).to_be_visible()
+        waiting = teacher.get_by_text("PDF này là bản scan nên trang chưa đọc được")
+        expect(waiting).to_be_visible()
         assert teacher.request.post(f"{WEB_URL}/api/e2e/run-worker", data={"structure": {"sections": []}}).ok
-        expect(processing).to_have_count(0, timeout=15_000)  # the page asks every 5 seconds
+        expect(waiting).to_have_count(0, timeout=15_000)  # the page asks every 5 seconds
         expect(teacher.get_by_role("group", name="Câu hỏi 1")).to_be_visible()
         expect(teacher.get_by_text("Trang 1 / 1")).to_be_visible()
         teacher.wait_for_function(f"({DARK_PIXELS})() > 1000", timeout=15_000)
