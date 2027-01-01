@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 from npa_api.app import build_app
 from npa_api.identity.application.ports import Mail
 from npa_api.identity.domain.passwords import hash_password
-from npa_api.testing import TestDb, create_test_db
+from npa_api.testing import TestDb, create_test_db, destroy_test_template
 
 PASSWORD = "correct-horse-battery"
 PASSWORD_HASH = hash_password(PASSWORD)
@@ -78,6 +78,12 @@ class Harness:
         with self.db.owner_pool.connection() as conn:
             result = conn.execute(sql.encode() if not params else sql, params or None)
             return result.fetchall() if result.description else []
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _cleanup_test_template() -> Iterator[None]:
+    yield
+    destroy_test_template()
 
 
 @pytest.fixture(scope="module")

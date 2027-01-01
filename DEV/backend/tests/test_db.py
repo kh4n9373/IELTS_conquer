@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 
+from npa_api import testing
 from npa_api.shared.domain.identity import Identity
 from npa_api.shared.infrastructure import db as database
 from npa_api.testing import TestDb
@@ -86,3 +87,35 @@ def test_failed_migration_names_its_file_and_leaves_nothing(
                       exists (select 1 from schema_migrations where name = '9999_broken.sql') as recorded"""
         ).fetchone()
     assert row == {"half": None, "recorded": False}
+
+
+def test_create_test_db_reuses_worker_template_and_cleans_up(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("PYTEST_XDIST_WORKER", "gwtest")
+    testing.destroy_test_template()
+    migrations_run = 0
+    real_migrate = testing.migrate
+
+    def counted_migrate(url: str) -> None:
+        nonlocal migrations_run
+        migrations_run += 1
+        real_migrate(url)
+
+    monkeypatch.setattr(testing, "migrate", counted_migrate)
+    first = testing.create_test_db()
+    second = testing.create_test_db()
+    try:
+        assert first.name.startswith("npa_test_gwtest_")
+        assert second.name.startswith("npa_test_gwtest_")
+        assert first.name != second.name
+        assert migrations_run == 1
+    finally:
+        first.destroy()
+        second.destroy()
+        testing.destroy_test_template()
+    with testing.psycopg.connect(testing.ADMIN_URL, autocommit=True) as admin:
+        left = admin.execute(
+            "select datname from pg_database where datname like 'npa_tpl_gwtest_%'"
+        ).fetchall()
+    assert left == []

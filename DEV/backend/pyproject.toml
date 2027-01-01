@@ -31,6 +31,7 @@ dev = [
   "mypy>=1.13",
   "playwright>=1.49",
   "pytest>=8.3",
+  "pytest-xdist>=3.9.0",
   "ruff>=0.8",
 ]
 
@@ -44,7 +45,7 @@ packages = ["npa_api"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["tests/live"]
-addopts = "-m 'not e2e and not pilot and not live and not mineru and not deploy'"
+addopts = "-n auto --maxprocesses=8 --dist worksteal -m 'not e2e and not pilot and not live and not mineru and not deploy'"
 markers = [
   "e2e: browser flow, needs Chrome and the web dev server",
   "deploy: builds and runs the server containers with Docker, needs Chrome and about 5 minutes",
