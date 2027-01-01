@@ -8,7 +8,7 @@ import { detailKey, useTest } from './editor';
 import { KeyFileNote, KeyFilePanel, PickKeyFile, useKeyFile } from './key-file';
 import { PublishedKey } from './key-published';
 import { unconfirmedAnswers } from './structure';
-import { forgetAnswers, savingAnswer, useUnsaved } from './unsaved';
+import { forgetAnswers, savingAnswer, unsavedAnswers, useUnsaved } from './unsaved';
 
 const keyQuery = (id: string) => ['test', id, 'key'] as const;
 const readinessQuery = (id: string) => ['test', id, 'readiness'] as const;
@@ -89,7 +89,12 @@ function DraftKey() {
       const { [id]: _gone, ...rest } = d;
       return text === null ? rest : { ...rest, [id]: text };
     });
-  const keyFile = useKeyFile(test.id, keyQuery(test.id), () => [...Object.keys(drafts), ...unconfirmedAnswers(test.id).keys()], refresh);
+  const keyFile = useKeyFile(
+    test.id,
+    keyQuery(test.id),
+    () => [...new Set([...Object.keys(drafts), ...unconfirmedAnswers(test.id).keys(), ...unsavedAnswers(test.id)])],
+    refresh,
+  );
   const unsettled = saving > 0 || keyFile.read.isPending || questions.some((q) => q.id in drafts);
 
   const unsaved = useUnsaved(test);

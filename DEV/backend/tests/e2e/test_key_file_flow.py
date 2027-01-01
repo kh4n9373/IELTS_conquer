@@ -161,6 +161,40 @@ def test_an_answer_not_saved_yet_is_never_replaced(teacher: Page, tid: str) -> N
 
 
 @pytest.mark.e2e
+def test_a_failed_step_3_save_is_never_replaced_by_a_file(teacher: Page, tid: str) -> None:
+    teacher.goto(f"{WEB_URL}/tests/{tid}/key")
+    teacher.route("**/key/items", lambda route: route.abort(), times=1)
+    teacher.get_by_label("Đáp án câu 3").fill("moss")
+    teacher.get_by_label("Đáp án câu 3").press("Tab")
+    expect(teacher.get_by_text("Đáp án bạn vừa sửa ở bước 3 cho câu 3 chưa lưu được")).to_be_visible()
+    choose(teacher, "dap-an.docx", make_docx("1. TRUE", "3. copper"))
+    teacher.get_by_role("button", name=READ).click()
+    expect(teacher.get_by_text("câu đã điền từ file")).to_be_visible()
+    assert key(teacher, tid) == {1: (["TRUE"], False, False)}
+    expect(teacher.get_by_text("Đáp án bạn vừa sửa ở bước 3 cho câu 3 chưa lưu được")).to_be_visible()
+
+
+@pytest.mark.e2e
+def test_picking_after_another_tab_approves_a_file_answer(teacher: Page, tid: str) -> None:
+    """P1 of #357: once step 2 has seen an imported answer, approving it elsewhere does not drop a pick."""
+    teacher.goto(f"{WEB_URL}/tests/{tid}/key")
+    choose(teacher, "dap-an.docx", make_docx("5. B"))
+    teacher.get_by_role("button", name=READ).click()
+    expect(teacher.get_by_text("câu đã điền từ file")).to_be_visible()
+    teacher.get_by_role("link", name="2. Câu hỏi").click()
+    q5 = teacher.get_by_role("group", name="Câu hỏi 5", exact=True)
+    expect(q5.get_by_role("button", name="Chọn B là đáp án đúng")).to_have_attribute("aria-pressed", "true")
+    other = teacher.context.new_page()
+    other.goto(f"{WEB_URL}/tests/{tid}/key")
+    other.get_by_role("button", name="Duyệt câu 5").click()
+    expect(other.get_by_role("button", name="Duyệt câu 5")).to_have_attribute("aria-pressed", "true")
+    other.close()
+    q5.get_by_role("button", name="Chọn A là đáp án đúng").click()
+    expect_saved(teacher)
+    assert key(teacher, tid)[5] == (["A"], False, True)
+
+
+@pytest.mark.e2e
 def test_a_printed_pdf(teacher: Page, tid: str) -> None:
     cells = "".join(
         f"<tr><td>{n}<td>{a}" for n, a in [(1, "TRUE"), (2, "NOT GIVEN"), (3, "copper wire"), ("5-6", "B, D")]

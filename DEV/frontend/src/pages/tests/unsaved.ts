@@ -30,6 +30,9 @@ export function savingAnswer(testId: string, question: { id: string; number: num
 export const forgetAnswers = (testId: string, ids: string[]) =>
   change(testId, { answers: (work.get(testId) ?? NONE).answers.filter((a) => !ids.includes(a.id)) });
 
+/** Questions with a step 3 save still on its way or failed. */
+export const unsavedAnswers = (testId: string) => (work.get(testId) ?? NONE).answers.map((a) => a.id);
+
 /** `late` comes a moment later, so a normal save shows nothing. */
 export function useUnsaved(test: TestDetail): Work & { any: boolean; late: boolean } {
   const { questions, answers: typed } = useSyncExternalStore((told) => { listeners.add(told); return () => listeners.delete(told); }, () => work.get(test.id) ?? NONE);
