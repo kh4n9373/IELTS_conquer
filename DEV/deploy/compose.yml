@@ -159,9 +159,10 @@ services:
       start_interval: 2s
 
   # Reads the PDFs with a text layer that teachers upload. Scans stay in the queue: this image has no MinerU.
-  # Off until both settings are there. setup.sh asks for the key and makes the password.
+  # Off unless profile `worker` is enabled by lib.sh (when both settings are set). setup.sh asks for the key and makes the password.
   worker:
     <<: *service
+    profiles: ["worker"]
     image: ${COMPOSE_PROJECT_NAME}-api # of `api`, not a build of its own: rollback.sh puts that one back
     pull_policy: never
     command: ["npa-worker"]
@@ -171,7 +172,6 @@ services:
     # A file that takes longer is read again when its lease is over.
     stop_grace_period: 2m
     deploy:
-      replicas: 0${GEMINI_API_KEY:+${READER_DB_PASSWORD:+1}}
       resources:
         limits: { cpus: "0.5", memory: 512m }
     environment:

@@ -2069,3 +2069,247 @@ def test_no_command_for_the_mac_has_a_comment() -> None:
         elif where == "máy mac":
             blocks.append(part[2])
     assert len(blocks) >= 3 and not [b for b in blocks if "#" in b]
+
+
+# ---- #365: Docker Compose 5.3.1 and worker profile ----
+
+# Stand-in for Docker Compose 5.3.1: fails `up --wait` with `panxg is missing dependency worker` when
+# `worker` is active with `replicas: 0`, and leaves an inactive-profile worker on `up --remove-orphans`.
+COMPOSE_5_3_1 = r"""#!/usr/bin/env python3
+import os, re, sys
+from pathlib import Path
+
+args = sys.argv[1:]
+with open(os.environ["CALLS"], "a") as f:
+    f.write("docker " + " ".join(args) + "\n")
+
+if not args or args[0] != "compose":
+    if args[:2] == ["volume", "inspect"]:
+        sys.exit(1)
+    sys.exit(0)
+
+# Parse compose options before the subcommand.
+i, compose_file, project = 1, "compose.yml", os.environ.get("COMPOSE_PROJECT_NAME", "panxg")
+profiles = {p for p in os.environ.get("COMPOSE_PROFILES", "").split(",") if p}
+while i < len(args) and args[i].startswith("-"):
+    if args[i] == "-f":
+        compose_file, i = args[i + 1], i + 2
+    elif args[i] == "-p":
+        project, i = args[i + 1], i + 2
+    elif args[i] == "--profile":
+        profiles.add(args[i + 1])
+        i += 2
+    else:
+        i += 1
+sub, rest = (args[i], args[i + 1:]) if i < len(args) else ("", [])
+state_file = Path(os.environ["WORKER_STATE"] + f".{project}")
+
+
+def env_val(name: str) -> str:
+    if name in os.environ:
+        return os.environ[name]
+    env_file = os.environ.get("COMPOSE_ENV_FILES", ".env")
+    if env_file != "/dev/null" and Path(env_file).is_file():
+        for line in Path(env_file).read_text().splitlines():
+            if line.startswith(f"{name}="):
+                return line.split("=", 1)[1]
+    return ""
+
+
+def worker_block() -> str:
+    text = Path(compose_file).read_text() if Path(compose_file).is_file() else ""
+    m = re.search(r"^  worker:\n((?:    .*\n|\n)*)", text, re.MULTILINE)
+    return m.group(1) if m else ""
+
+
+block = worker_block()
+has_worker = bool(block)
+has_profile = bool(re.search(r"^\s+profiles:\s*\[.*worker.*\]", block, re.MULTILINE))
+worker_active = has_worker and (not has_profile or "worker" in profiles)
+
+if sub == "up":
+    # Non-option args after `up` are explicit service names (e.g. `db minio`).
+    explicit = []
+    j = 0
+    while j < len(rest):
+        if rest[j] in ("--wait-timeout",):
+            j += 2
+        elif rest[j].startswith("-"):
+            j += 1
+        else:
+            explicit.append(rest[j])
+            j += 1
+    if "--wait" in rest and not explicit and worker_active:
+        m = re.search(r"^\s+replicas:\s*(\S+)", block, re.MULTILINE)
+        if m:
+            raw = m.group(1)
+            both = bool(env_val("GEMINI_API_KEY") and env_val("READER_DB_PASSWORD"))
+            replicas = 0 if (raw == "0" or (raw.startswith("0${") and not both)) else 1
+            if replicas == 0:
+                print(f"{project} is missing dependency worker", file=sys.stderr)
+                sys.exit(1)
+    if not explicit:
+        if worker_active:
+            state_file.write_text("running")
+        elif not has_worker and "--remove-orphans" in rest and state_file.exists():
+            state_file.unlink()
+elif sub == "stop" and "worker" in rest:
+    if state_file.exists():
+        state_file.write_text("stopped")
+elif sub == "rm" and "worker" in rest:
+    if state_file.exists():
+        state_file.unlink()
+elif sub == "down":
+    if state_file.exists():
+        state_file.unlink()
+elif sub == "ps":
+    if "api" in rest:
+        print("c1")
+    elif "worker" in rest and state_file.exists() and state_file.read_text() == "running":
+        print("c2")
+elif sub == "exec":
+    if "psql" in rest:
+        if "-c" in rest:
+            sql = rest[rest.index("-c") + 1]
+            if "json_build_object" in sql:
+                print('{"test_assets" : 0}')
+            elif "select sha256" in sql:
+                pass
+            else:
+                print("0")
+        else:
+            sys.stdin.read()
+    elif "python" in rest:
+        print("0 file đúng")
+"""
+
+
+def make_restore_backup(folder: Path) -> Path:
+    copy = folder / "20261231T000000Z"
+    copy.mkdir(parents=True)
+    (copy / "db.dump").write_text("dump")
+    (copy / "roles.sql").write_text("CREATE ROLE npa_app;\n")
+    (copy / "manifest.json").write_text(
+        '{\n  "created_at": "2026-12-31T00:00:00Z",\n  "commit": "abc1234",\n'
+        '  "counts": {"test_assets" : 0}\n}\n'
+    )
+    sums = [
+        f"{hashlib.sha256((copy / name).read_bytes()).hexdigest()}  {name}\n"
+        for name in ("db.dump", "roles.sql", "manifest.json")
+    ]
+    (copy / "SHA256SUMS").write_text("".join(sums))
+    return copy
+
+
+def compose_531_server(tmp_path: Path) -> tuple[Server, Path]:
+    srv = Server(tmp_path)
+    docker = tmp_path / "bin" / "docker"
+    docker.write_text(COMPOSE_5_3_1)
+    docker.chmod(0o755)
+    # Put real restore.sh and restore-drill.sh + RLS-printing smoke.sh into origin so git stays clean.
+    shutil.copy(DEPLOY / "restore.sh", srv.origin / "DEV" / "deploy" / "restore.sh")
+    shutil.copy(DEPLOY / "restore-drill.sh", srv.origin / "DEV" / "deploy" / "restore-drill.sh")
+    (srv.origin / "DEV" / "deploy" / "smoke.sh").write_text(
+        "#!/bin/sh\necho 'ĐẠT        API nối bằng npa_app, không đọc được dòng nào khi chưa có danh tính'\n"
+    )
+    (srv.origin / "DEV" / "deploy" / "smoke.sh").chmod(0o755)
+    srv.git("add", "-A", at=srv.origin)
+    srv.git("commit", "-qm", "real restore scripts", at=srv.origin)
+    srv.git("pull", "-q", "origin", "main")
+    srv.first = srv.version
+    (srv.deploy / ".good").write_text(srv.first)
+    state = tmp_path / "worker-state"
+    srv.env["WORKER_STATE"] = str(state)
+    return srv, state
+
+
+def worker_state(state: Path, project: str = "panxg") -> str:
+    p = Path(f"{state}.{project}")
+    return p.read_text() if p.exists() else "absent"
+
+
+def test_compose_531_reproduces_zero_replicas_failure(tmp_path: Path) -> None:
+    """Proves the Compose 5.3.1 stand-in catches the old `replicas: 0` bug."""
+    srv, _ = compose_531_server(tmp_path)
+    old_compose = (DEPLOY / "compose.yml").read_text().replace(
+        '    profiles: ["worker"]\n', ""
+    ).replace(
+        "    deploy:\n      resources:",
+        "    deploy:\n      replicas: 0${GEMINI_API_KEY:+${READER_DB_PASSWORD:+1}}\n      resources:",
+    )
+    srv.release(old_compose, "DEV/deploy/compose.yml")
+    code, out = srv.run("update.sh")
+    assert code != 0 and "panxg is missing dependency worker" in out and "bản mới không khỏe" in out
+
+
+def test_compose_531_without_gemini_key_succeeds_across_all_deploy_scripts(tmp_path: Path) -> None:
+    """AC 1: setup.sh, update.sh, rollback.sh, restore.sh and restore-drill.sh succeed with no worker."""
+    srv, state = compose_531_server(tmp_path)
+    backup = make_restore_backup(tmp_path / "backups")
+
+    code, out = srv.run("setup.sh", typed="thi.test.local\n\n")
+    assert code == 0 and worker_state(state) == "absent", out
+
+    srv.release("second")
+    code, out = srv.run("update.sh")
+    assert code == 0 and worker_state(state) == "absent", out
+
+    code, out = srv.run("rollback.sh")
+    assert code == 0 and worker_state(state) == "absent", out
+
+    code, out = srv.run("restore.sh", str(backup))
+    assert code == 0 and worker_state(state) == "absent", out
+
+    # Even when the live server's .env has a Gemini key, restore-drill.sh must not start a worker.
+    (srv.deploy / ".env").write_text(
+        (srv.deploy / ".env").read_text() + "GEMINI_API_KEY=live-key\nREADER_DB_PASSWORD=" + "e5" * 24 + "\n"
+    )
+    code, out = srv.run("restore-drill.sh", str(backup))
+    assert code == 0 and "ĐẠT:" in out and worker_state(state, "panxg-drill") == "absent", out
+
+
+def test_compose_531_with_gemini_key_runs_worker_across_install_upgrade_and_restore(
+    tmp_path: Path,
+) -> None:
+    """AC 2: with GEMINI_API_KEY, worker runs on setup, upgrade from old worker, rollback and restore."""
+    srv, state = compose_531_server(tmp_path)
+    backup = make_restore_backup(tmp_path / "backups")
+
+    code, out = srv.at_a_terminal(
+        "setup.sh",
+        {"Tên miền": "thi.test.local", "Google Client ID": "", "Gmail": "", "Khóa Gemini": "AIza-test-key"},
+    )
+    assert code == 0 and worker_state(state) == "running", out
+
+    # Upgrade while an older version's worker is already running.
+    srv.release("second")
+    code, out = srv.run("update.sh")
+    assert code == 0 and worker_state(state) == "running", out
+
+    code, out = srv.run("rollback.sh")
+    assert code == 0 and worker_state(state) == "running", out
+
+    code, out = srv.run("restore.sh", str(backup))
+    assert code == 0 and worker_state(state) == "running", out
+
+
+@pytest.mark.parametrize("command", ["setup.sh", "update.sh"])
+def test_compose_531_removing_gemini_key_removes_old_worker(tmp_path: Path, command: str) -> None:
+    """AC 3: removing GEMINI_API_KEY and running setup.sh or update.sh stops and removes the old worker."""
+    srv, state = compose_531_server(tmp_path)
+    code, out = srv.at_a_terminal(
+        "setup.sh",
+        {"Tên miền": "thi.test.local", "Google Client ID": "", "Gmail": "", "Khóa Gemini": "AIza-test-key"},
+    )
+    assert code == 0 and worker_state(state) == "running", out
+
+    # Remove GEMINI_API_KEY from deploy/.env, as HUONG_DAN.md instructs.
+    env_path = srv.deploy / ".env"
+    kept = [line for line in env_path.read_text().splitlines() if not line.startswith("GEMINI_API_KEY=")]
+    env_path.write_text("\n".join(kept) + "\n")
+    if command == "update.sh":
+        srv.release("second")
+        code, out = srv.run("update.sh")
+    else:
+        code, out = srv.run("setup.sh", typed="\n\n")
+    assert code == 0 and worker_state(state) == "absent", out

@@ -849,7 +849,11 @@ def test_the_worker_reads_what_waited_once_it_has_a_key(
     assert copy.state("worker") == "absent" and job(typed) == job(scan) == "queued|0"
     # The key arrives. Nothing is uploaded again.
     fake = str(fake_gemini(tmp_path_factory.mktemp("gemini")))
-    keys = {"GEMINI_API_KEY": "zorb-gemini-key", "READER_DB_PASSWORD": secrets.token_hex(24)}
+    keys = {
+        "GEMINI_API_KEY": "zorb-gemini-key",
+        "READER_DB_PASSWORD": secrets.token_hex(24),
+        "COMPOSE_PROFILES": "worker",
+    }
     copy.run("-f", fake, "up", "-d", "--wait", env=keys)
     expect(teacher.get_by_text("Where do zorbs live?").first).to_be_visible(timeout=60_000)
     assert (job(typed), job(scan)) == ("done|1", "queued|0")
@@ -886,6 +890,8 @@ def test_the_worker_reads_what_waited_once_it_has_a_key(
     assert " True True" not in logs, "a PDF was sent"
     assert not any(value in logs for value in keys.values())
     # Without the key the worker goes away, and the site stays.
+    copy.run("stop", "worker")
+    copy.run("rm", "-f", "worker")
     copy.run("up", "-d", "--wait", "--remove-orphans")
     assert copy.state("worker") == "absent" and copy.health()[0] == 200
 

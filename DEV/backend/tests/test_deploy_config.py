@@ -53,7 +53,9 @@ def compose() -> Any:
 
 def test_it_shares_no_name_with_the_development_containers(compose: Any) -> None:
     assert compose["name"] == "panxg"
-    assert set(compose["services"]) == LONG_RUNNING | ONE_SHOT
+    assert set(compose["services"]) == (LONG_RUNNING - {"worker"}) | ONE_SHOT
+    with_worker = json.loads(config({**SETTINGS, "COMPOSE_PROFILES": "worker"}).stdout)
+    assert set(with_worker["services"]) == LONG_RUNNING | ONE_SHOT
     assert {v["name"] for v in compose["volumes"].values()} == {
         "panxg_db-data", "panxg_minio-data", "panxg_caddy-data", "panxg_caddy-config"}  # fmt: skip
 
@@ -113,22 +115,19 @@ def test_the_mail_settings_reach_only_the_api_and_are_empty_unless_set(compose: 
 READER = {"GEMINI_API_KEY": "zorb-key", "READER_DB_PASSWORD": "e5" * 24}
 
 
-def test_the_worker_runs_only_when_it_has_its_key_and_its_password(compose: Any) -> None:
-    """The live server gets this version before anyone has typed in a key: nothing may fail for that."""
-
-    def copies(settings: dict[str, str]) -> int:
-        services = json.loads(config(SETTINGS | settings).stdout)["services"]
-        return int(services["worker"]["deploy"]["replicas"])
-
-    assert compose["services"]["worker"]["deploy"]["replicas"] == 0
-    assert [copies({name: value}) for name, value in READER.items()] == [0, 0]
-    assert copies(READER) == 1
+def test_the_worker_is_behind_a_profile_with_no_zero_replicas(compose: Any) -> None:
+    """Compose 5.3.1 fails `up --wait` when any active service has `replicas: 0` (#365)."""
+    assert "worker" not in compose["services"]
+    for name, service in compose["services"].items():
+        assert (service.get("deploy") or {}).get("replicas") != 0, name
+    with_profile = json.loads(config(SETTINGS | READER | {"COMPOSE_PROFILES": "worker"}).stdout)["services"]
+    assert "worker" in with_profile
+    assert (with_profile["worker"].get("deploy") or {}).get("replicas") != 0
 
 
 def test_the_worker_gets_only_what_it_needs_and_cannot_take_the_whole_server() -> None:
-    services = json.loads(config(SETTINGS | READER | {"GROQ_API_KEY": "x", "SMTP_PASSWORD": "x"}).stdout)[
-        "services"
-    ]
+    extra = {"COMPOSE_PROFILES": "worker", "GROQ_API_KEY": "x", "SMTP_PASSWORD": "x"}
+    services = json.loads(config(SETTINGS | READER | extra).stdout)["services"]
     worker = services["worker"]
     assert set(worker["environment"]) == {
         "DATABASE_URL", "S3_ENDPOINT", "S3_PUBLIC_ENDPOINT", "S3_BUCKET", "S3_ACCESS_KEY", "S3_SECRET_KEY",
@@ -147,7 +146,7 @@ def test_the_worker_gets_only_what_it_needs_and_cannot_take_the_whole_server() -
 def test_the_drill_copy_reads_no_file() -> None:
     """Its database holds the files that waited at the time of the backup: reading them costs money."""
     [line] = re.findall(r"^unset .*$", (DEPLOY / "restore-drill.sh").read_text("utf-8"), re.MULTILINE)
-    assert {"GEMINI_API_KEY", "READER_DB_PASSWORD"} <= set(line.split())
+    assert {"GEMINI_API_KEY", "READER_DB_PASSWORD", "COMPOSE_PROFILES"} <= set(line.split())
 
 
 def test_the_drill_copy_cannot_mail_anyone() -> None:

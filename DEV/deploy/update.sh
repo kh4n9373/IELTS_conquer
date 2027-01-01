@@ -60,7 +60,7 @@ swap() {
   fi
   back="Quay lại bản chạy tốt gần nhất: deploy/rollback.sh"
   [ -f .previous ] || back="Chưa có bản nào từng chạy tốt để quay lại. Xem mục \"Khi trang không mở được\" trong HUONG_DAN.md."
-  start || die "bản mới không khỏe. $back"
+  (. ./lib.sh && start) || die "bản mới không khỏe. $back"
   ./smoke.sh || die "bản mới có mục KHÔNG ĐẠT ở trên. $back"
   passed
   (. ./lib.sh && schedule) || echo "$unscheduled" # from the disk: the lib.sh read above is of the old version
