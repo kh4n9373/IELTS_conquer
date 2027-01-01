@@ -76,6 +76,12 @@ class ReviewBody(Body):
     all: SaveNumber | None = None
 
 
+class ImportBody(Body):
+    """`keep`: the questions whose answer was typed on this page and is not known to be saved."""
+
+    keep: Annotated[list[Annotated[UUID, Field(strict=False)]], Field(max_length=MAX_QUESTIONS)] = []
+
+
 class CorrectionBody(CamelBody):
     base_version: Annotated[int, Field(ge=1)]
     items: KeyItems
@@ -123,8 +129,8 @@ def review_key(id: UUID, body: ReviewBody, use: UseCases, identity: IdentityDep)
 
 @router.post("/api/tests/{id}/key/import")
 @access(TEACHER)
-def import_key(id: UUID, use: UseCases, identity: IdentityDep) -> Any:
-    return use.import_file(identity, id)
+def import_key(id: UUID, use: UseCases, identity: IdentityDep, body: ImportBody | None = None) -> Any:
+    return use.import_file(identity, id, () if body is None else body.keep)
 
 
 @router.post("/api/tests/{id}/key/scan", status_code=202)

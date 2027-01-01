@@ -5,6 +5,7 @@ import { Empty, ErrorAlert, Icon, LiveInput, Loading } from '../../components/ui
 import { useI18n } from '../../lib/i18n';
 import { testsApi, type KeyItem, type SectionQuestion } from '../../lib/tests-api';
 import { detailKey, useTest } from './editor';
+import { KeyFileNote, KeyFilePanel, PickKeyFile, useKeyFile } from './key-file';
 import { PublishedKey } from './key-published';
 import { unconfirmedAnswers } from './structure';
 import { forgetAnswers, savingAnswer, useUnsaved } from './unsaved';
@@ -88,7 +89,8 @@ function DraftKey() {
       const { [id]: _gone, ...rest } = d;
       return text === null ? rest : { ...rest, [id]: text };
     });
-  const unsettled = saving > 0 || questions.some((q) => q.id in drafts);
+  const keyFile = useKeyFile(test.id, keyQuery(test.id), () => [...Object.keys(drafts), ...unconfirmedAnswers(test.id).keys()], refresh);
+  const unsettled = saving > 0 || keyFile.read.isPending || questions.some((q) => q.id in drafts);
 
   const unsaved = useUnsaved(test);
   const failed = unsaved.answers.filter((a) => a.failed).map((a) => a.number);
@@ -128,10 +130,18 @@ function DraftKey() {
     <section className="panel" aria-label={t.tests.key.area} onPointerDownCapture={notePress} onKeyDownCapture={() => { pressed.current = null; }}>
         <div className="panel-head">
           <strong className="big">{t.tests.key.reviewed(reviewed, questions.length)}</strong>
-          <button type="button" disabled={reviewable.length === 0 || action.isPending || unsettled} onClick={reviewClean}>
-            {t.tests.key.reviewClean}
-          </button>
+          <div className="row-actions">
+            {questions.length > 0 && !keyFile.file && !keyFile.result && <PickKeyFile from={keyFile}>{t.tests.key.file.choose}</PickKeyFile>}
+            <button type="button" disabled={reviewable.length === 0 || action.isPending || unsettled} onClick={reviewClean}>
+              {t.tests.key.reviewClean}
+            </button>
+          </div>
         </div>
+        <KeyFilePanel
+          from={keyFile}
+          flagged={questions.filter((q) => filled(q.id) && items.get(q.id)?.flagged).map((q) => q.number)}
+          missing={questions.filter((q) => !filled(q.id)).map((q) => q.number)}
+        />
         <ErrorAlert error={key.error ?? action.error} />
         {unsaved.questions && unsaved.late && <p className="alert" role="status"><span>{t.tests.unsaved.questions}</span></p>}
         {failed.length > 0 && <p className="alert" role="status"><span>{t.tests.unsaved.answers(failed)}</span></p>}
@@ -139,7 +149,7 @@ function DraftKey() {
         {questions.length === 0 && <Empty title={t.tests.key.area}>{t.tests.key.empty}</Empty>}
         {questions.length > 0 && (
           <div className="table-scroll">
-            <table className="key-table">
+            <table className="key-table key-draft">
               <thead>
                 <tr>
                   <th scope="col">{t.tests.key.no}</th>
@@ -170,8 +180,9 @@ function DraftKey() {
                         />
                       </td>
                       <td className="muted">
-                        {item && has ? `${t.tests.key.origin[item.origin]}${item.sourcePage ? `, ${t.tests.key.page(item.sourcePage)}` : ''}` : ''}
+                        {item && has ? `${item.origin === 'text_layer' && !item.sourcePage ? t.tests.key.fromFile : t.tests.key.origin[item.origin]}${item.sourcePage ? `, ${t.tests.key.page(item.sourcePage)}` : ''}` : ''}
                         {item?.note && item.flagged && <span className="key-note"> · {t.tests.key.aiNote}: {item.note}</span>}
+                        <KeyFileNote note={keyFile.result?.notes.get(q.id)} question={q} item={item} />
                       </td>
                       <td>
                         <button

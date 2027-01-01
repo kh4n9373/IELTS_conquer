@@ -92,7 +92,7 @@ export type KeyItem = {
   /** [x0, y0, x1, y1] as fractions of the displayed page, origin top-left. */
   sourceBbox: number[] | null;
 };
-export type KeySourceInfo = { kind: 'key_source'; pageCount: number; hasTextLayer: boolean };
+export type KeySourceInfo = { kind: 'key_source'; pageCount: number | null; hasTextLayer: boolean };
 /** `revision` identifies the stored file. It is opaque and unrelated to where the file is kept. */
 export type KeySource = KeySourceInfo & { revision: string };
 export type KeyData = {
@@ -108,7 +108,9 @@ export type KeyData = {
 export type KeyAnswer = { id: string; number: number; answers: string[] };
 /** Save responses carry no file identity, so they must never replace the data from `getKey`. */
 export type SavedKey = Pick<KeyData, 'version' | 'approvedAt' | 'items'>;
-export type ImportCounts = { filled: number; flagged: number; kept: number; unmatched: number; conflicts: number[] };
+export type ImportCounts = { filled: number; flagged: number; kept: number; unmatched: number; conflicts: number[]; notes: KeyNote[]; unmatchedNumbers: number[] };
+/** What a file import says about one question. `file`: what the file has for it. */
+export type KeyNote = { number: number; reason: 'unfit' | 'too_long' | 'unsure' | 'blank' | 'kept' | 'conflict'; file: string[] };
 
 export type CorrectionResult = { version: number; regraded: number; scoreChanged: number };
 /** `band` is there only for tests with a band table. */
@@ -229,7 +231,9 @@ export const testsApi = {
   keyHistory: (id: string) => api.get<KeyHistory>(`${base(id)}/key/history`),
   keySourceUrl: (id: string, revision: string) =>
     api.get<{ url: string; expiresIn: number }>(`${base(id)}/key-source-url?revision=${encodeURIComponent(revision)}`),
-  uploadKeySource: (id: string, file: File) => api.upload<KeySourceInfo>(`${base(id)}/key-source`, file),
-  importKey: (id: string) => api.post<ImportCounts>(`${base(id)}/key/import`),
+  /** Refused, with nothing changed, when no answers can be read from the file. */
+  uploadKeySource: (id: string, file: File) => api.upload<KeySourceInfo>(`${base(id)}/key-source?read=true`, file),
+  /** `keep`: questions whose typed answer may not be saved yet. */
+  importKey: (id: string, keep: string[]) => api.post<ImportCounts>(`${base(id)}/key/import`, { keep }),
   scanKey: (id: string) => api.post<JobState>(`${base(id)}/key/scan`),
 };

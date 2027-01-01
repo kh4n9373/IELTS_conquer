@@ -9,7 +9,12 @@ from ..application.files import FileStore
 if TYPE_CHECKING:
     from mypy_boto3_s3.client import S3Client
 
+DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 S3_NAMES = ("S3_ENDPOINT", "S3_PUBLIC_ENDPOINT", "S3_BUCKET", "S3_ACCESS_KEY", "S3_SECRET_KEY")
+
+
+def content_type(key: str) -> str:
+    return DOCX_TYPE if key.endswith(".docx") else "application/pdf"
 
 
 class S3FileStore:
@@ -40,7 +45,7 @@ class S3FileStore:
         self._signer = client(public_endpoint)
 
     def put(self, key: str, path: Path) -> None:
-        self._io.upload_file(str(path), self.bucket, key, ExtraArgs={"ContentType": "application/pdf"})
+        self._io.upload_file(str(path), self.bucket, key, ExtraArgs={"ContentType": content_type(key)})
 
     def get(self, key: str, path: Path) -> None:
         self._io.download_file(self.bucket, key, str(path))
@@ -52,7 +57,7 @@ class S3FileStore:
         params: dict[str, Any] = {
             "Bucket": self.bucket,
             "Key": key,
-            "ResponseContentType": "application/pdf",
+            "ResponseContentType": content_type(key),
             "ResponseContentDisposition": "inline",
         }
         return self._signer.generate_presigned_url("get_object", Params=params, ExpiresIn=seconds)

@@ -412,7 +412,12 @@ docker compose -f deploy/compose.yml logs --tail 50 worker     # các lỗi gầ
 ```
 
 - Log có dòng `MinerU or its models are not installed`: bình thường, vì máy chủ không đọc bản scan.
-- `parse_failed` hoặc `auth_failed` nhiều lần liền: thường là khóa Gemini sai. Tạo khóa mới rồi chạy lại `deploy/setup.sh`.
+- Dòng `Gemini did not answer: …, model …` cho biết vì sao Gemini không tách được câu hỏi:
+  - `HTTP 400`, `401`, `402` hoặc `403`: thường là khóa sai hoặc hết tiền. Tạo khóa mới rồi chạy lại `deploy/setup.sh`.
+  - `HTTP 404`: Google không cho khóa này dùng model đó nữa. Chọn [model khác](https://ai.google.dev/gemini-api/docs/models), ghi dòng `GEMINI_MODEL=<tên model>` trong `deploy/.env` rồi chạy lại `deploy/setup.sh`. Không có dòng này thì worker dùng `gemini-3.5-flash-lite`.
+  - `HTTP 5xx` hoặc tên lỗi như `ConnectError`: Google hoặc mạng đang lỗi, chờ rồi thử lại.
+- Thử khóa và model ngay: `deploy/smoke.sh`. Lệnh gửi cho Gemini một câu ngắn, không có dữ liệu của trang. Không được thì có dòng `CHÚ Ý` kèm cách sửa. `setup.sh` và `update.sh` cũng tự thử.
+- Chữa xong thì đề đã báo "Chưa xử lý được PDF này" phải bấm "Thử lại".
 - `quota_exceeded`: khóa hết hạn mức. Worker tự thử lại sau 1 giờ, tối đa ba lần cho mỗi file.
 - Lúc cập nhật, worker được đọc nốt file tối đa 2 phút. Không kịp thì file đó được đọc lại sau khoảng 15 phút.
 
@@ -510,7 +515,10 @@ Worker ghi thẳng vào database, nên code trên Mac phải hiểu đúng datab
 ### Lệnh báo lỗi
 
 - `DỪNG:` thì làm theo dòng đó.
-- Nhiều dòng `OCR job …: parse_failed` hoặc `auth_failed` liền nhau: thường là khóa Gemini sai. Tạo khóa mới, chạy lại lệnh `--setup`, rồi chạy lại worker.
+- Dòng `Gemini did not answer: …, model …` cho biết vì sao Gemini không tách được câu hỏi:
+  - `HTTP 400`, `401`, `402` hoặc `403`: thường là khóa sai hoặc hết tiền. Tạo khóa mới, chạy lại lệnh `--setup`, rồi chạy lại worker.
+  - `HTTP 404`: Google không cho khóa này dùng model đó nữa. Chọn [model khác](https://ai.google.dev/gemini-api/docs/models), ghi dòng `GEMINI_MODEL=<tên model>` trong `deploy/worker.env` trên máy Mac rồi chạy lại worker. Không có dòng này thì worker dùng `gemini-3.5-flash-lite`.
+  - `HTTP 5xx` hoặc tên lỗi như `ConnectError`: Google hoặc mạng đang lỗi, chờ rồi thử lại.
 - `quota_exceeded`: khóa Gemini hết hạn mức. Worker tự thử lại sau 1 giờ, tối đa ba lần cho mỗi file.
 - `không nối được tới máy chủ`: thử `ssh root@IP`. Vào được thì chạy lại lệnh `--setup`.
 - `Host key verification failed` hoặc `REMOTE HOST IDENTIFICATION HAS CHANGED`: máy trả lời ở IP đó không phải máy chủ đã biết.

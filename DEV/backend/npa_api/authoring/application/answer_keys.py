@@ -215,7 +215,8 @@ class ImportKey:
     store: FileStore | None  # None: no file storage is set up
     pdf_lines: ReadPdfLines
 
-    def __call__(self, identity: Identity, test_id: UUID) -> Row:
+    def __call__(self, identity: Identity, test_id: UUID, keep: Collection[UUID] = ()) -> Row:
+        """`keep`: questions with a typed answer that may still be on its way here."""
         with self.begin(identity) as work:
             lock_draft(work.tests, test_id)
             asset = key_source(work.assets, test_id)
@@ -225,9 +226,15 @@ class ImportKey:
         with self.begin(identity) as work:
             lock_draft(work.tests, test_id)
             key_source(work.assets, test_id).require_revision(asset.id)
-            counts, conflicts = apply_drafts(work.tests, work.keys, test_id, drafts, "text_layer")
-            work.audit(action="key.import", entity="test", entity_id=test_id, after=counts)
-        return {**counts, "conflicts": conflicts}
+            typed = {n for i, n in work.tests.question_ids(test_id).items() if i in keep}
+            done = apply_drafts(work.tests, work.keys, test_id, drafts, "text_layer", typed)
+            work.audit(action="key.import", entity="test", entity_id=test_id, after=done.counts)
+        return {
+            **done.counts,
+            "conflicts": done.conflicts,
+            "notes": done.notes,
+            "unmatchedNumbers": done.unmatched,
+        }
 
 
 @dataclass(frozen=True)

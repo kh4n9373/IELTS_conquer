@@ -226,7 +226,9 @@ def test_text_layer_import_never_calls_provider(h: Harness, t: dict[str, Any]) -
     put_key(h, t, tid, make_pdf(1, text="1. TRUE 2. FALSE"))
     res = post(h, t, tid, "import")
     assert res.status == 200
-    assert res.json == {"filled": 2, "flagged": 0, "kept": 0, "unmatched": 0, "conflicts": []}
+    notes: list[Any] = []
+    counts = {"filled": 2, "flagged": 0, "kept": 0, "unmatched": 0, "conflicts": []}
+    assert res.json == {**counts, "unmatchedNumbers": [], "notes": notes}
     assert jobs(h, tid) == []
 
 
@@ -245,7 +247,12 @@ def test_import_counts_flagged_unmatched_and_empty(h: Harness, t: dict[str, Any]
     put_key(h, t, tid, make_pdf(1, text="1. maybe 2. TRUE 99. Z"))
     res = post(h, t, tid, "import")
     # 99 is no question here, so every answer read from that line is suspect.
-    assert res.json == {"filled": 2, "flagged": 2, "kept": 0, "unmatched": 1, "conflicts": []}
+    notes = [
+        {"number": 1, "reason": "unsure", "file": ["maybe"]},
+        {"number": 2, "reason": "unsure", "file": ["TRUE"]},
+    ]
+    counts = {"filled": 2, "flagged": 2, "kept": 0, "unmatched": 1, "conflicts": []}
+    assert res.json == {**counts, "unmatchedNumbers": [99], "notes": notes}
     rows = stored(h, tid)
     assert (rows[1]["answers"], rows[1]["flagged"]) == (["maybe"], True)
     assert rows[2]["flagged"] is True
@@ -259,7 +266,12 @@ def test_import_keeps_manual_and_reviewed(h: Harness, t: dict[str, Any]) -> None
     review(h, t, tid, [2])
     put_key(h, t, tid, make_pdf(1, text="1. TRUE 2. TRUE 3. TRUE"))
     res = post(h, t, tid, "import")
-    assert res.json == {"filled": 1, "flagged": 0, "kept": 2, "unmatched": 0, "conflicts": [2]}
+    notes = [
+        {"number": 1, "reason": "kept", "file": ["TRUE"]},
+        {"number": 2, "reason": "conflict", "file": ["TRUE"]},
+    ]
+    counts = {"filled": 1, "flagged": 0, "kept": 2, "unmatched": 0, "conflicts": [2]}
+    assert res.json == {**counts, "unmatchedNumbers": [], "notes": notes}
     rows = stored(h, tid)
     assert (rows[1]["answers"], rows[2]["answers"]) == (["F"], ["F"])
     assert rows[2]["reviewed_at"] is not None
@@ -293,7 +305,9 @@ def test_retyped_identical_value_becomes_manual_and_survives_import(h: Harness, 
     assert stored(h, tid)[1]["origin"] == "manual"
     put_key(h, t, tid, make_pdf(1, text="1. FALSE"))
     res = post(h, t, tid, "import")
-    assert res.json == {"filled": 0, "flagged": 0, "kept": 1, "unmatched": 0, "conflicts": []}
+    notes = [{"number": 1, "reason": "kept", "file": ["FALSE"]}]
+    counts = {"filled": 0, "flagged": 0, "kept": 1, "unmatched": 0, "conflicts": []}
+    assert res.json == {**counts, "unmatchedNumbers": [], "notes": notes}
     row = stored(h, tid)[1]
     assert (row["answers"], row["origin"]) == (["TRUE"], "manual")
 
@@ -317,7 +331,9 @@ def test_empty_reimport_flags_old_draft(h: Harness, t: dict[str, Any]) -> None:
     post(h, t, tid, "import")
     put_key(h, t, tid, make_pdf(1, text="1."))
     res = post(h, t, tid, "import")
-    assert res.json == {"filled": 0, "flagged": 1, "kept": 0, "unmatched": 0, "conflicts": []}
+    notes = [{"number": 1, "reason": "blank", "file": []}]
+    counts = {"filled": 0, "flagged": 1, "kept": 0, "unmatched": 0, "conflicts": []}
+    assert res.json == {**counts, "unmatchedNumbers": [], "notes": notes}
     row = stored(h, tid)[1]
     assert (row["answers"], row["flagged"], row["reviewed_at"]) == (["TRUE"], True, None)
     assert row["source_page"] == 1
