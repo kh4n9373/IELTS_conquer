@@ -1270,6 +1270,10 @@ export const en: Copy = {
       open: 'View work',
       openFor: (name: string, n: number) => `View work by ${name}, attempt ${n}`,
     },
+    unsaved: {
+      questions: 'Your last changes in step 2 (Questions) are not saved yet, so the questions and answers here may not be the newest. If this message does not go away, open step 2 again to save them.',
+      answers: (n: number[]) => `The answer you just typed in step 3 for question ${n.join(', ')} was not saved. Type it again in step 3.`,
+    },
     publish: {
       blocked: 'Not ready to publish',
       ready: 'Ready to publish',

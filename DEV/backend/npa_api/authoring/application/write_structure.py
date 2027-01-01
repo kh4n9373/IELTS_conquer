@@ -5,7 +5,7 @@ from typing import Any
 from uuid import UUID
 
 from ...shared.domain.answers import lettered, typed_ahead
-from ..domain.answer_key import Correction, StoredAnswer, split_sent
+from ..domain.answer_key import NO_PAGE, Correction, StoredAnswer, split_sent
 from ..domain.structure import changed_questions, kept_questions
 from .ports import KeyStore, TestStore
 from .structure import QuestionBody, StructureBody
@@ -69,22 +69,38 @@ def write_structure(
 
     # Typed before a later decision of this page. If that one was the same answer, both count.
     late = {n for n, at in typing.items() if last[n] > at.number and not (n in same and wrote[n] == last[n])}
+    # Typed before this page asked to approve another answer, and was refused. Nothing decided since.
+    refusals = tests.decisions(test_id, me, refused=True) if typing else {}
+    refused = {
+        n for n, at in typing.items() if n in use and refusals.get(use[n], -1) > max(last[n], at.number)
+    }
     # Typed by a page that had not seen the stored answer.
     unseen = {
         n: c
         for n, at in typing.items()
         if n not in late and n in stored
-        if (c := stored[n].correction) and not c.known_to(me, at.revision)
+        if (c := stored[n].correction) and not c.known_to(me, at.number, at.revision)
     }
+    approved = tests.decisions(test_id, NO_PAGE) if unseen else {}
+
+    def imported(n: int) -> bool:
+        """An import this page had not seen, also when another page has approved it since."""
+        was = approved.get(use[n], 0) if n in use and stored[n].origin != "manual" else 0
+        return unseen[n].page is None or typing[n].revision < was
+
     # An imported answer stays, and so does any answer against an empty one, but it waits for a review.
-    stands = {n for n, c in unseen.items() if n not in same and (c.page is None or not sent[n].answers)}
+    stands = {n for n in unseen if n not in same and (imported(n) or not sent[n].answers)}
+    # Turned down here, then decided on by another page: the answer stays that page's.
+    others = {
+        n for n in refused & same - unseen.keys() if (c := stored[n].correction) and c.page is not None
+    }
     if key is not None:
         cleared += keys.clear_reviews(key.id, stands)
     if latest := {use[n]: max(last[n], at.number) for n, at in typing.items() if n in use}:
         tests.record_decisions(test_id, me, latest)
 
     def to_store(q: QuestionBody) -> bool:
-        if q.number in stands or q.number in late:
+        if q.number in stands | late | others:
             return False
         if q.answerFrom is None:
             return q.number not in stored or q.answers != stored[q.number].answers
@@ -105,7 +121,7 @@ def write_structure(
             if n in guessed and answers != stored[n].answers:
                 keys.flag(key.id, n)
         # The teacher typed these beside their questions, so they need no second review in step 3.
-        own = [n for n in typed if sent[n].answerFrom in (None, "typing") and n not in guessed]
+        own = [n for n in typed if sent[n].answerFrom in (None, "typing") and n not in guessed | refused]
         keys.review_typed(key.id, teacher_id, own)
         keys.delete(key.id, emptied)
     now = {} if key is None else {n: item.answers for n, item in keys.answers(key.id).items()}

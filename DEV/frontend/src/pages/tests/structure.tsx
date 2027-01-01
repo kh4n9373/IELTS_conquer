@@ -8,6 +8,7 @@ import { useI18n } from '../../lib/i18n';
 import { GROUP_OF, nextSave, pageCount, QUESTION_TYPES, testsApi, type KeyItem, type QuestionType, type Section, type StructureSection, type TestDetail, type TypedAt } from '../../lib/tests-api';
 import { detailKey, useTest } from './editor';
 import { ImportPanel } from './import';
+import { markQuestions } from './unsaved';
 
 /** [2, 3, 5] becomes "2-3, 5". */
 export function formatPages(pages: number[]): string {
@@ -51,11 +52,16 @@ const choiceAnswer = (type: QuestionType, answer: string) => (type === 'multiple
 type DraftQ = { uid: number; number: number; type: QuestionType; prompt: string; options: string[]; answer: string; wordLimit: number | null; group?: number | null; typedAt?: TypedAt };
 type DraftSection = { uid: number; title: string; body: string; passage: string; pages: string; minutes: number | null; unitsPrimary: string[]; unitsSecondary: string[]; qs: DraftQ[] };
 
-let uidSeq = 0;
-const next = () => ++uidSeq;
+/** The page's own number for a question. Not used again after a reload, which keeps the same page. */
+const next = () => nextSave().number;
 /** Edits not saved yet, per test, so moving to another step and back keeps them.
  * shortcut: lost on a page reload, move to sessionStorage if that bites. */
 const unsaved = new Map<string, DraftSection[]>();
+function keepUnsaved(testId: string, list: DraftSection[] | null) {
+  if (list) unsaved.set(testId, list);
+  else unsaved.delete(testId);
+  markQuestions(testId, list !== null);
+}
 /** What the server last had for each question here, by uid. A save marks as reviewed only what differs from it.
  * `answers` is null from sending a typed answer until the last save is confirmed: a failed save may still have arrived.
  * `typedAt` is of the last answer the server has decided on: the same one is never sent as typed again. */
@@ -88,7 +94,7 @@ function fromServer(sections: Section[], items: KeyItem[]): DraftSection[] {
     unitsPrimary: s.unitsPrimary,
     unitsSecondary: s.unitsSecondary,
     qs: withGroups(s.questions.map((q) => {
-      const answers = items.find((i) => i.number === q.number)?.answers ?? [];
+      const answers = items.find((i) => i.questionId === q.id)?.answers ?? [];
       const draft: DraftQ = { uid: next(), number: q.number, type: q.questionType, prompt: q.prompt, options: q.options, wordLimit: q.wordLimit, answer: answerText(q.questionType, answers) };
       stored.set(draft.uid, { id: q.id, answers: JSON.stringify(keyAnswers(draft)), typed: false });
       return draft;
@@ -341,7 +347,7 @@ function QuestionsEditor({ sections, items, revision, tab, onReload }: { section
       });
       client.setQueryData(detailKey(test.id), (old: typeof test | undefined) => (old ? { ...old, sections: saved.sections } : old));
       client.invalidateQueries({ queryKey: ['test', test.id] });
-      if (unsaved.get(test.id) === list) unsaved.delete(test.id);
+      if (unsaved.get(test.id) === list) keepUnsaved(test.id, null);
       if (latest.current === list) setDirty(false);
       // An answer changed since this save was sent stays.
       if (kept.size > 0) setDrafts((now) => now.map((d) => ({ ...d, qs: d.qs.map((q) => {
@@ -354,7 +360,7 @@ function QuestionsEditor({ sections, items, revision, tab, onReload }: { section
   // Every edit is saved a moment after typing stops; a failed save waits for the next edit.
   useEffect(() => {
     if (!dirty || locked) return;
-    unsaved.set(test.id, drafts);
+    keepUnsaved(test.id, drafts);
     if (save.isPending || (save.isError && save.variables === drafts)) return;
     const timer = setTimeout(() => save.mutate(drafts), 800);
     return () => clearTimeout(timer);
@@ -401,7 +407,7 @@ function QuestionsEditor({ sections, items, revision, tab, onReload }: { section
   // Pending edits are saved first, so the append lands after what is on screen.
   const beforeImport = async () => !dirty || (await save.mutateAsync(drafts).then(() => true, () => false));
   const imported = (fresh: TestDetail) => {
-    unsaved.delete(test.id);
+    keepUnsaved(test.id, null);
     client.setQueryData(detailKey(test.id), fresh);
     void client.invalidateQueries({ queryKey: ['test', test.id, 'key'] });
     onReload?.(drafts.length);

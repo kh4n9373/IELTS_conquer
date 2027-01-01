@@ -11,7 +11,7 @@ from ...shared.application.files import FileStore
 from ...shared.domain.clock import Clock
 from ...shared.domain.errors import DomainError
 from ...shared.domain.identity import Identity
-from ..domain.answer_key import Correction, overlong, require_as_seen, require_questions
+from ..domain.answer_key import NO_PAGE, Correction, all_from, overlong, require_as_seen, require_questions
 from ..domain.asset import Asset
 from ..domain.key_import import KeyLine, parse_key_lines
 from .apply_drafts import apply_drafts
@@ -56,13 +56,15 @@ def by_question(
     return found
 
 
-def decide(tests: TestStore, test_id: UUID, numbers: Collection[int], save: SaveNumber) -> set[int]:
+def decide(
+    tests: TestStore, test_id: UUID, numbers: Collection[int], save: SaveNumber, refused: bool = False
+) -> set[int]:
     """Records that this page decided on these questions. Returns the ones it decided on again since."""
     ids = {number: i for i, number in tests.question_ids(test_id).items()}
-    before = tests.decisions(test_id, save.page)
+    before = tests.decisions(test_id, save.page, refused)
     later = {n for n in numbers if before.get(ids[n], -1) >= save.number}
     if new := {ids[n]: save.number for n in numbers if n not in later}:
-        tests.record_decisions(test_id, save.page, new)
+        tests.record_decisions(test_id, save.page, new, refused)
     return later
 
 
@@ -134,10 +136,11 @@ class ReviewAnswers:
         seen: Mapping[int, list[str]],
         ids: Mapping[int, UUID],
         save: SaveNumber | None = None,
+        all_at: SaveNumber | None = None,
     ) -> Row:
         """Each number comes with the answers the teacher saw. With `save` the teacher approved this very
         answer, so one the same page sent earlier is not wanted any more: it never replaces the approved one,
-        and loses its review if it got here first."""
+        and loses its review if it got here first. `all_at`: when the page approved all of them at once."""
         with self.begin(identity) as work:
             lock_draft(work.tests, test_id)
             seen = by_question(work.tests, test_id, seen, ids)
@@ -146,24 +149,52 @@ class ReviewAnswers:
                 raise DomainError("invalid_input")
             require_no_scan(work.ocr_jobs, test_id)
             stored = work.keys.answers(key.id)
-            unwanted = [
-                n
-                for n, answers in seen.items()
-                if save is not None and n in stored and stored[n].answers != answers
-                if 0 <= stored[n].typed_at(save.page) < save.number
-            ]
-            if not unwanted:
+            try:
                 require_as_seen(stored, seen)
-                work.keys.review(key.id, seen, identity.user_id, self.now())
+            except DomainError as refused:
+                if save is None or refused.code != "key_changed":
+                    raise
+                # That the teacher wanted another answer stays on record, so this transaction is not undone.
+                decide(work.tests, test_id, seen, save, refused=True)
+                # An answer of this page from before that is not approved either. After an "approve all"
+                # elsewhere the row does not say whose it is, but the page's own record does.
+                ids = {number: i for i, number in work.tests.question_ids(test_id).items()}
+                mine = work.tests.decisions(test_id, save.page)
+                unwanted = []
+                for n in (n for n, answers in seen.items() if stored[n].answers != answers):
+                    c, at = stored[n].correction, stored[n].typed_at(save.page)
+                    if c is not None and c.page is not None and c.page < 0:
+                        at = max(mine.get(ids[n], -1), stored[n].typed_at(all_from(save.page)))
+                    if 0 <= at < save.number:
+                        unwanted.append(n)
+                if work.keys.clear_reviews(key.id, unwanted):
+                    after = {"questions": sorted(unwanted), "reviewsCleared": len(unwanted)}
+                    work.audit(action="key.review", entity="test", entity_id=test_id, after=after)
+            else:
                 if save is not None:
                     decide(work.tests, test_id, seen, save)
+                page, number = NO_PAGE, 0
+                if at_once := save or all_at:
+                    page = at_once.page if save else all_from(at_once.page)
+                    number = at_once.number
+                # The approval takes the place of the mark of an import. A page that had not seen that import
+                # still must not replace it.
+                imported = {
+                    n: c.revision
+                    for n in seen
+                    if stored[n].origin != "manual" and (c := stored[n].correction) and c.page is None
+                }
+                if imported:
+                    ids = {n: i for i, n in work.tests.question_ids(test_id).items()}
+                    of_question = {ids[n]: revision for n, revision in imported.items()}
+                    work.tests.record_decisions(test_id, NO_PAGE, of_question)
+                approval = Correction(work.tests.next_key_revision(test_id), page, number)
+                work.keys.review(key.id, seen, identity.user_id, self.now())
+                work.keys.mark_approved(key.id, seen, approval)
                 after = {"questions": sorted(seen), "count": len(seen)}
                 work.audit(action="key.review", entity="test", entity_id=test_id, after=after)
                 return load_key(work, test_id)
-            if work.keys.clear_reviews(key.id, unwanted):
-                after = {"questions": sorted(unwanted), "reviewsCleared": len(unwanted)}
-                work.audit(action="key.review", entity="test", entity_id=test_id, after=after)
-        raise DomainError("key_changed")  # outside the transaction, which keeps the lost reviews
+        raise DomainError("key_changed")
 
 
 def read_key_lines(store: FileStore | None, pdf_lines: ReadPdfLines, storage_key: str) -> list[KeyLine]:

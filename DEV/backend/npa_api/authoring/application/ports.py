@@ -65,11 +65,15 @@ class TestStore(Protocol):
 
     def renumbered(self, test_id: UUID) -> bool: ...
 
-    def decisions(self, test_id: UUID, page: int) -> dict[UUID, int]:
-        """When this page last typed or approved an answer, in its own count, by question."""
+    def decisions(self, test_id: UUID, page: int, refused: bool = False) -> dict[UUID, int]:
+        """When this page last typed or approved an answer, in its own count, by question. `refused`: when it
+        last asked for an approval that was refused. An answer from before that is written, not approved.
+        For NO_PAGE: the key revision of the imported answer that was approved."""
         ...
 
-    def record_decisions(self, test_id: UUID, page: int, numbers: Mapping[UUID, int]) -> None: ...
+    def record_decisions(
+        self, test_id: UUID, page: int, numbers: Mapping[UUID, int], refused: bool = False
+    ) -> None: ...
 
     def accept_save(self, test_id: UUID, page: int, number: int) -> bool:
         """Remembers this save of an open page. False: that page already had this one or a newer one saved."""
@@ -82,7 +86,7 @@ class TestStore(Protocol):
         ...
 
     def next_key_revision(self, test_id: UUID) -> int:
-        """For a change of the key made outside the Questions step."""
+        """For a change or an approval of the key made outside the Questions step."""
         ...
 
     def last(self, test_id: UUID) -> LastNumbers: ...
@@ -130,6 +134,10 @@ class KeyStore(Protocol):
 
     def review(self, version_id: UUID, numbers: Collection[int], by: UUID, at: datetime) -> None:
         """Also takes their flags away."""
+        ...
+
+    def mark_approved(self, version_id: UUID, numbers: Collection[int], approval: Correction) -> None:
+        """A page that has not seen this approval did not know the answer."""
         ...
 
     def review_typed(self, version_id: UUID, teacher_id: UUID, numbers: Collection[int]) -> None: ...

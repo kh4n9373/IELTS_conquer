@@ -39,11 +39,20 @@ class AnswerKey:
             raise DomainError("key_changed")
 
 
+NO_PAGE = -1  # `Correction.page` after an approval that does not say from which page
+
+
+def all_from(page: int) -> int:
+    """`Correction.page` after that page approved all answers at once: it did not mean this one, so an older
+    pick of the same page may still be wanted. Below NO_PAGE, where no real page is."""
+    return -2 - page
+
+
 @dataclass(frozen=True)
 class Correction:
-    """Who typed or imported the stored answer. `page` and `number`: which open page, and when in that page's
-    own count. None: a file import, or a page too old to say. `revision` counts the changes made outside the
-    Questions step, 0 for one made in it.
+    """Who typed, imported or last approved the stored answer. `page` and `number`: which open page, and when
+    in that page's own count. None: a file import, or a page too old to say. `revision` counts the changes and
+    approvals made outside the Questions step, 0 for an answer typed in it.
 
     Two decisions of one page about a question: the later one stands, whatever arrives last. Between two pages
     nobody knows which is newer: the last to arrive is written. It waits for a review if its page had not
@@ -53,8 +62,11 @@ class Correction:
     page: int | None = None
     number: int | None = None
 
-    def known_to(self, page: int, revision: int) -> bool:
-        """Whether a page that had read the key at `revision` knew this answer."""
+    def known_to(self, page: int, at: int, revision: int) -> bool:
+        """Whether the teacher knew this answer when typing another one `at` that moment of `page`, which had
+        read the key at `revision`."""
+        if self.page == all_from(page) and self.number is not None and at >= self.number:
+            return True
         return self.page == page or revision >= self.revision
 
 
