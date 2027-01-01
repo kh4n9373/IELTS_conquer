@@ -15,7 +15,9 @@ from ..application.classes import (
     RemoveStudent,
     RemoveTeacher,
     RenameClass,
+    UpdateMemberPermissions,
 )
+from ..domain.permissions import StudentPermissionCode
 
 router = APIRouter(route_class=GuardedRoute)
 TEACHER: tuple[Role, ...] = ("teacher",)
@@ -30,6 +32,7 @@ class ClassUseCases:
     rename: RenameClass
     archive: ArchiveClass
     remove_student: RemoveStudent
+    update_member_permissions: UpdateMemberPermissions
     add_teacher: AddTeacher
     remove_teacher: RemoveTeacher
     queries: ClassQueries
@@ -49,6 +52,10 @@ class ClassBody(Body):
 
 class AddTeacherBody(Body):
     email: EmailField
+
+
+class UpdateMemberPermissionsBody(Body):
+    permissions: list[StudentPermissionCode]
 
 
 @router.get("/api/classes")
@@ -86,6 +93,18 @@ def archive_class(id: UUID, use: UseCases, identity: IdentityDep) -> None:
 @access(TEACHER)
 def remove_member(id: UUID, studentId: UUID, use: UseCases, identity: IdentityDep) -> None:
     use.remove_student(identity, id, studentId)
+
+
+@router.patch("/api/classes/{id}/members/{studentId}/permissions")
+@access(TEACHER_OR_ADMIN)
+def update_member_permissions(
+    id: UUID,
+    studentId: UUID,
+    body: UpdateMemberPermissionsBody,
+    use: UseCases,
+    identity: IdentityDep,
+) -> Any:
+    return use.update_member_permissions(identity, id, studentId, list(body.permissions))
 
 
 @router.get("/api/classes/{id}/teachers")

@@ -8,13 +8,14 @@ from ..application.ports import Row
 
 COLUMNS = 'id, name, status, created_at as "createdAt"'
 TEACHER_COLUMNS = 'c.id, c.name, c.status, c.created_at as "createdAt", ct.role as "myRole"'
+STUDENT_COLUMNS = 'c.id, c.name, c.status, c.created_at as "createdAt", cm.permissions as "myPermissions"'
 
 
 class PostgresClasses:
     def __init__(self, tx: Conn) -> None:
         self.tx = tx
 
-    def all(self, *, include_role: bool = False) -> list[Row]:
+    def all(self, *, include_role: bool = False, include_permissions: bool = False) -> list[Row]:
         if include_role:
             return self.tx.execute(
                 f"""select {TEACHER_COLUMNS}
@@ -22,9 +23,20 @@ class PostgresClasses:
                     join class_teachers ct on ct.class_id = c.id and ct.teacher_id = app.user_id()
                     order by c.created_at desc"""  # noqa: S608
             ).fetchall()
+        if include_permissions:
+            return self.tx.execute(
+                f"""select {STUDENT_COLUMNS}
+                    from classes c
+                    join class_members cm on cm.class_id = c.id
+                      and cm.student_id = app.user_id()
+                      and cm.removed_at is null
+                    order by c.created_at desc"""  # noqa: S608
+            ).fetchall()
         return self.tx.execute(f"select {COLUMNS} from classes order by created_at desc").fetchall()  # noqa: S608
 
-    def find(self, class_id: UUID, *, include_role: bool = False) -> Row | None:
+    def find(
+        self, class_id: UUID, *, include_role: bool = False, include_permissions: bool = False
+    ) -> Row | None:
         if include_role:
             return self.tx.execute(
                 f"""select {TEACHER_COLUMNS}
@@ -33,7 +45,32 @@ class PostgresClasses:
                     where c.id = %s""",  # noqa: S608
                 (class_id,),
             ).fetchone()
+        if include_permissions:
+            return self.tx.execute(
+                f"""select {STUDENT_COLUMNS}
+                    from classes c
+                    join class_members cm on cm.class_id = c.id
+                      and cm.student_id = app.user_id()
+                      and cm.removed_at is null
+                    where c.id = %s""",  # noqa: S608
+                (class_id,),
+            ).fetchone()
         return self.tx.execute(f"select {COLUMNS} from classes where id = %s", (class_id,)).fetchone()  # noqa: S608
+
+    def find_for_invite(self, class_id: UUID) -> Row | None:
+        return self.tx.execute(
+            """select c.teacher_id,
+                      c.status,
+                      u.status as owner_status,
+                      'members.invite' = any(cm.permissions) as can_invite
+               from classes c
+               join class_members cm on cm.class_id = c.id
+                 and cm.student_id = app.user_id()
+                 and cm.removed_at is null
+               join users u on u.id = c.teacher_id
+               where c.id = %s""",
+            (class_id,),
+        ).fetchone()
 
     def create(self, teacher_id: UUID, name: str) -> Row:
         [row] = self.tx.execute(
@@ -43,8 +80,18 @@ class PostgresClasses:
         return row
 
     def lock(self, class_id: UUID) -> Row | None:
+        # Lateral FOR UPDATE lets co_teachers see an archived class as 'archived' (409)
+        # while still taking the row lock and reading the latest committed name/status.
         return self.tx.execute(
-            "select teacher_id, name, status from classes where id = %s for update", (class_id,)
+            """select c.teacher_id,
+                      coalesce(l.name, c.name) as name,
+                      case when l.id is null then 'archived' else l.status end as status
+               from classes c
+               left join lateral (
+                 select id, name, status from classes where id = c.id for update
+               ) l on true
+               where c.id = %s""",
+            (class_id,),
         ).fetchone()
 
     def rename(self, class_id: UUID, name: str) -> Row:
@@ -59,7 +106,8 @@ class PostgresClasses:
 
     def members(self, class_id: UUID) -> list[Row]:
         return self.tx.execute(
-            """select u.id, u.email, u.display_name as "displayName", m.joined_at as "joinedAt"
+            """select u.id, u.email, u.display_name as "displayName",
+                      m.joined_at as "joinedAt", m.permissions
                from class_members m join users u on u.id = m.student_id
                where m.class_id = %s and m.removed_at is null order by m.joined_at""",
             (class_id,),
@@ -67,11 +115,25 @@ class PostgresClasses:
 
     def remove_member(self, class_id: UUID, student_id: UUID, now: datetime) -> bool:
         result = self.tx.execute(
-            """update class_members set removed_at = %s
+            """update class_members set removed_at = %s, permissions = '{}'
                where class_id = %s and student_id = %s and removed_at is null""",
             (now, class_id, student_id),
         )
         return result.rowcount > 0
+
+    def update_member_permissions(
+        self, class_id: UUID, student_id: UUID, permissions: list[str]
+    ) -> list[str] | None:
+        row = self.tx.execute(
+            """update class_members set permissions = %s
+               where class_id = %s and student_id = %s and removed_at is null
+               returning permissions""",
+            (permissions, class_id, student_id),
+        ).fetchone()
+        if row is None:
+            return None
+        updated: list[str] = list(row["permissions"])
+        return updated
 
     def teachers(self, class_id: UUID) -> list[Row]:
         return self.tx.execute(

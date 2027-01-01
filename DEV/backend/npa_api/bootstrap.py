@@ -37,11 +37,13 @@ from .classroom.application.classes import (
     RemoveStudent,
     RemoveTeacher,
     RenameClass,
+    UpdateMemberPermissions,
 )
 from .classroom.application.invites import (
     CreateInvite,
     DisableInvite,
     JoinClass,
+    ListInvites,
     PreviewInvite,
     RegisterStudent,
 )
@@ -209,11 +211,13 @@ def classroom_use_cases(pool: Pool, now: Clock) -> tuple[ClassUseCases, InviteUs
             rename=RenameClass(begin),
             archive=ArchiveClass(begin),
             remove_student=RemoveStudent(begin, now),
+            update_member_permissions=UpdateMemberPermissions(begin),
             add_teacher=AddTeacher(begin),
             remove_teacher=RemoveTeacher(begin),
             queries=ClassQueries(begin, now),
         ),
         InviteUseCases(
+            list=ListInvites(begin, now),
             create=CreateInvite(begin, now),
             disable=DisableInvite(begin, now),
             preview=PreviewInvite(begin_system, now),

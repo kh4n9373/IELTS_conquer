@@ -55,10 +55,12 @@ GET /api/classes/{id}: teacher student
 PATCH /api/classes/{id}: teacher
 POST /api/classes/{id}/archive: teacher admin
 DELETE /api/classes/{id}/members/{studentId}: teacher
+PATCH /api/classes/{id}/members/{studentId}/permissions: teacher admin
 GET /api/classes/{id}/teachers: teacher student admin
 POST /api/classes/{id}/teachers: teacher admin
 DELETE /api/classes/{id}/teachers/{teacherId}: teacher admin
-POST /api/classes/{id}/invites: teacher
+GET /api/classes/{id}/invites: teacher student
+POST /api/classes/{id}/invites: teacher student
 POST /api/invites/{id}/disable: teacher
 GET /api/invites/{code}: public, 20 per ip
 POST /api/invites/{code}/register: public, 20 per ip
