@@ -1,6 +1,7 @@
 """Migrations and the per-transaction identity: the branches no feature test reaches."""
 
 import shutil
+import threading
 import traceback
 import uuid
 from pathlib import Path
@@ -119,3 +120,46 @@ def test_create_test_db_reuses_worker_template_and_cleans_up(
             "select datname from pg_database where datname like 'npa_tpl_gwtest_%'"
         ).fetchall()
     assert left == []
+
+
+def test_ensure_template_serializes_migrations_across_workers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("PYTEST_XDIST_WORKER", "gwlock")
+    testing.destroy_test_template()
+    migrated = threading.Event()
+    real_migrate = testing.migrate
+
+    def tracked_migrate(url: str) -> None:
+        migrated.set()
+        real_migrate(url)
+
+    monkeypatch.setattr(testing, "migrate", tracked_migrate)
+    created: list[TestDb] = []
+    errors: list[BaseException] = []
+
+    def worker() -> None:
+        try:
+            created.append(testing.create_test_db())
+        except BaseException as err:
+            errors.append(err)
+
+    with testing.psycopg.connect(testing.ADMIN_URL, autocommit=True) as holder:
+        holder.execute("select pg_advisory_lock(%s)", (testing.TEMPLATE_LOCK,))
+        thread = threading.Thread(target=worker)
+        thread.start()
+        try:
+            assert not migrated.wait(0.15), "migration ran while another worker held TEMPLATE_LOCK"
+        finally:
+            holder.execute("select pg_advisory_unlock(%s)", (testing.TEMPLATE_LOCK,))
+            thread.join(timeout=15)
+
+    try:
+        assert not thread.is_alive()
+        assert errors == []
+        assert migrated.is_set()
+        assert len(created) == 1
+    finally:
+        for db in created:
+            db.destroy()
+        testing.destroy_test_template()

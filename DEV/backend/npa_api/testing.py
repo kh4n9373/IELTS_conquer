@@ -14,6 +14,8 @@ import psycopg
 from .shared.infrastructure.db import Pool, migrate, open_pool
 
 ADMIN_URL = os.environ.get("TEST_DATABASE_URL", "postgres://npa_owner@127.0.0.1:54329/postgres")
+# Arbitrary constant: serializes cluster-wide role creation across concurrent xdist workers.
+TEMPLATE_LOCK = 727402
 _template_name: str | None = None
 
 
@@ -77,13 +79,14 @@ def _ensure_template() -> str:
     if _template_name is None:
         tpl = f"npa_tpl_{_worker_tag()}_{secrets.token_hex(4)}"
         with psycopg.connect(ADMIN_URL, autocommit=True) as admin:
+            admin.execute("select pg_advisory_lock(%s)", (TEMPLATE_LOCK,))
             admin.execute(f"create database {tpl}".encode())
-        try:
-            migrate(url_for(tpl))
-        except BaseException:
-            with suppress(psycopg.Error), psycopg.connect(ADMIN_URL, autocommit=True) as admin:
-                admin.execute(f"drop database if exists {tpl} with (force)".encode())
-            raise
+            try:
+                migrate(url_for(tpl))
+            except BaseException:
+                with suppress(psycopg.Error):
+                    admin.execute(f"drop database if exists {tpl} with (force)".encode())
+                raise
         _template_name = tpl
         atexit.register(destroy_test_template)
     return _template_name
