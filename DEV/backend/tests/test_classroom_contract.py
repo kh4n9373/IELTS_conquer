@@ -167,7 +167,7 @@ def test_a_teacher_sees_only_their_own_classes_newest_first(h: Harness, w: World
     first, second, third = (new_class(h, cookie, name)["id"] for name in "123")
     # Archived classes stay in the list, and the order is by time alone.
     archive(h, cookie, third)
-    h.owner_rows("update classes set created_at = '2027-01-01' where id = %s", (first,))
+    h.owner_rows("update classes set created_at = now() + interval '1 day' where id = %s", (first,))
     found = h.call(cookie, "GET", "/api/classes").json
     assert [(c["id"], c["status"]) for c in found] == [
         (first, "active"),
@@ -200,7 +200,8 @@ def test_a_class_shows_its_present_members_in_order_of_joining(h: Harness, w: Wo
     remove(h, w.a, cid, gone)
     assert [m["id"] for m in detail(h, w.a, cid)["members"]] == [one, two]
     h.owner_rows(
-        "update class_members set joined_at = '2027-01-01' where class_id = %s and student_id = %s",
+        "update class_members set joined_at = now() + interval '1 day' "
+        "where class_id = %s and student_id = %s",
         (cid, one),
     )
     assert [m["id"] for m in detail(h, w.a, cid)["members"]] == [two, one]
@@ -216,7 +217,7 @@ def test_a_class_shows_its_usable_invites_newest_first(h: Harness, w: World) -> 
         assert detail(h, w.a, cid)["invites"] == [last, first, short]
     with h.later(days=1):
         assert detail(h, w.a, cid)["invites"] == [last, first]
-    h.owner_rows("update invites set created_at = '2027-01-01' where id = %s", (first["id"],))
+    h.owner_rows("update invites set created_at = now() + interval '1 day' where id = %s", (first["id"],))
     assert detail(h, w.a, cid)["invites"] == [first, last, short]
 
 
