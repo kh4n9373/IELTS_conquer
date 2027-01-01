@@ -517,7 +517,7 @@ def ran(h: Harness, monkeypatch: pytest.MonkeyPatch) -> Callable[[], list[list[s
 
 def test_number_order_and_role_of_transactions(h: Harness, ran: Callable[[], list[list[str]]]) -> None:
     row, not_due, feedback = ["attempt_result_row"], ["attempt_lock_for_grading"], ["attempt_feedback"]
-    own, check = ["npa_teacher", "from attempts"], ["npa_teacher", "from assignments"]
+    own, check = ["npa_teacher", "from attempts"], ["npa_teacher", "attempt_question_info"]
     cookie, tid, aid, students = typed(h, 2)
     attempt = hand_in(h, students[0], aid, {1: "A"})
     stranger = World(h).teacher
@@ -558,9 +558,9 @@ def test_number_order_and_role_of_transactions(h: Harness, ran: Callable[[], lis
             assert refused[:2] == own  # it only read, so it does not matter whether that is undone
             assert call(cookie, method, f"{at}/{kind}/1", sent) == [own, not_due, [*check, *marks, step]]
             assert call(cookie, method, f"{at}/{kind}/9", sent) == [own, not_due, [*check, "undone"]]
-    reads = ["assignments", "questions", "attempts", "keys.grading_items", "attempt_answers"]
+    reads = ["attempts", "keys.grading_items", "attempt_answers", "attempt_error_causes"]
     assert call(cookie, "GET", f"assignments/{aid}/stats") == [
-        ["npa_teacher", *(f"from {table}" for table in [*reads, "attempt_error_causes"])]
+        ["npa_teacher", "assignment_stats_meta", *(f"from {table}" for table in reads)]
     ]
 
 

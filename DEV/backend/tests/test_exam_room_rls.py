@@ -251,8 +251,8 @@ def test_only_the_owning_teacher_writes_feedback(
             tx.execute(sql, params)
     with pytest.raises(denied), with_identity(db.app_pool, w.b) as tx:
         tx.execute(insert, (w.attempt, w.a.user_id))  # A's tenant id: the policy refuses
-    with pytest.raises(psycopg.errors.ForeignKeyViolation), with_identity(db.app_pool, w.b) as tx:
-        tx.execute(insert, (w.attempt, w.b.user_id))  # B's own tenant id: not a real attempt
+    with pytest.raises(denied), with_identity(db.app_pool, w.b) as tx:
+        tx.execute(insert, (w.attempt, w.b.user_id))  # B is not a class teacher: RLS refuses
     with with_identity(db.app_pool, w.b) as tx:
         assert tx.execute(update).rowcount == 0
         assert tx.execute(delete).rowcount == 0
@@ -261,13 +261,20 @@ def test_only_the_owning_teacher_writes_feedback(
 def test_composite_fk_blocks_cross_tenant_rows(db: TestDb, w: World) -> None:
     b = w.b.user_id
     with with_identity(db.app_pool, w.b) as tx:
-        # B names A's test and class under B's own tenant id: the pair is not a real row.
-        with pytest.raises(psycopg.errors.ForeignKeyViolation):
+        # B is not a class teacher of A's class: RLS refuses before the FK even runs.
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
             tx.execute(
                 "insert into assignments (teacher_id, test_id, class_id, opens_at, due_at)"
                 " values (%s, %s, %s, now(), now() + interval '1 day')",
                 (b, w.test_id, w.class_id),
             )
+    # Even bypassing RLS as owner, composite FK (test_id, teacher_id) still blocks cross-tenant tests.
+    with db.owner_pool.connection() as conn, pytest.raises(psycopg.errors.ForeignKeyViolation):
+        conn.execute(
+            "insert into assignments (teacher_id, test_id, class_id, opens_at, due_at)"
+            " values (%s, %s, %s, now(), now() + interval '1 day')",
+            (b, w.test_id, w.class_id),
+        )
     for sql, params in [
         (
             "insert into attempts (assignment_id, teacher_id, student_id, number, mode, status,"

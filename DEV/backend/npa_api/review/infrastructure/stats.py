@@ -2,7 +2,6 @@
 
 from uuid import UUID
 
-from ...authoring.infrastructure.answer_keys import approved_version
 from ...shared.infrastructure.db import Conn
 from ..application.ports import ClassAttempts
 from ..domain.stats import Graded, Item, Question, Save
@@ -15,24 +14,13 @@ class PostgresStats:
     def class_attempts(self, assignment_id: UUID) -> ClassAttempts | None:
         tx = self.tx
         head = tx.execute(
-            """select g.test_id, t.duration_minutes from assignments g join tests t on t.id = g.test_id
-               where g.id = %s""",
+            "select app.assignment_stats_meta(%s) as meta",
             (assignment_id,),
         ).fetchone()
-        if head is None:
+        if head is None or head["meta"] is None:
             return None
-        qrows = tx.execute(
-            f"""select q.number, q.question_type, q.prompt, q.options, s.title,
-                      e.correct as explanation, e.source
-               from questions q join sections s on s.id = q.section_id
-               left join keys.answer_key_items k on k.question_number = q.number
-                 and k.version_id = {approved_version("q.test_id")}
-               -- Only text written for the current key, as in app.attempt_review_row.
-               left join keys.question_explanations e on e.question_id = q.id
-                 and e.accepted @> k.answers and e.accepted <@ k.answers
-               where q.test_id = %s order by q.number""",  # noqa: S608  # a constant, no input
-            (head["test_id"],),
-        ).fetchall()
+        meta = head["meta"]
+        qrows = meta["questions"]
         attempts = tx.execute(
             """select distinct on (a.student_id) a.id, a.student_id, u.display_name, a.started_at,
                       coalesce(a.finalized_at, a.deadline_at) as ended_at,
@@ -63,7 +51,7 @@ class PostgresStats:
         questions = [
             Question(
                 number=q["number"],
-                type=q["question_type"],
+                type=q["questionType"],
                 prompt=q["prompt"],
                 options=list(q["options"]),
                 topic=q["title"],  # by passage: keys tie Units to a passage, not to a question (S15)
@@ -97,4 +85,4 @@ class PostgresStats:
             )
             for a in attempts
         ]
-        return ClassAttempts(questions, graded, head["duration_minutes"] * 60)
+        return ClassAttempts(questions, graded, meta["durationMinutes"] * 60)

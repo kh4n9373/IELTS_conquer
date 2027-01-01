@@ -29,7 +29,15 @@ from .authoring.infrastructure.test_rows import PostgresTestRows
 from .authoring.infrastructure.tests import PostgresTests
 from .classroom.api.classes import ClassUseCases
 from .classroom.api.invites import InviteUseCases
-from .classroom.application.classes import ArchiveClass, ClassQueries, CreateClass, RemoveStudent, RenameClass
+from .classroom.application.classes import (
+    AddTeacher,
+    ArchiveClass,
+    ClassQueries,
+    CreateClass,
+    RemoveStudent,
+    RemoveTeacher,
+    RenameClass,
+)
 from .classroom.application.invites import (
     CreateInvite,
     DisableInvite,
@@ -201,6 +209,8 @@ def classroom_use_cases(pool: Pool, now: Clock) -> tuple[ClassUseCases, InviteUs
             rename=RenameClass(begin),
             archive=ArchiveClass(begin),
             remove_student=RemoveStudent(begin, now),
+            add_teacher=AddTeacher(begin),
+            remove_teacher=RemoveTeacher(begin),
             queries=ClassQueries(begin, now),
         ),
         InviteUseCases(

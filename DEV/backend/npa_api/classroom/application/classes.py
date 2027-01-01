@@ -18,6 +18,11 @@ def lock_active_class(work: Work, class_id: UUID) -> Row:
     return cls
 
 
+def _require_owner_or_admin(identity: Identity, cls: Row) -> None:
+    if identity.role == "teacher" and cls["teacher_id"] != identity.user_id:
+        raise DomainError("forbidden")
+
+
 @dataclass(frozen=True)
 class ClassQueries:
     begin: Begin
@@ -25,12 +30,12 @@ class ClassQueries:
 
     def all(self, identity: Identity) -> list[Row]:
         with self.begin(identity) as work:
-            return work.classes.all()
+            return work.classes.all(include_role=identity.role == "teacher")
 
     def one(self, identity: Identity, class_id: UUID) -> Row:
         """Members and invites are for the teacher only."""
         with self.begin(identity) as work:
-            cls = work.classes.find(class_id)
+            cls = work.classes.find(class_id, include_role=identity.role == "teacher")
             if cls is None:
                 raise DomainError("not_found")
             if identity.role != "teacher":
@@ -40,6 +45,12 @@ class ClassQueries:
                 "members": work.classes.members(class_id),
                 "invites": work.invites.usable(class_id, self.now()),
             }
+
+    def teachers(self, identity: Identity, class_id: UUID) -> list[Row]:
+        with self.begin(identity) as work:
+            if work.classes.find(class_id) is None:
+                raise DomainError("not_found")
+            return work.classes.teachers(class_id)
 
 
 @dataclass(frozen=True)
@@ -80,10 +91,72 @@ class ArchiveClass:
             cls = work.classes.lock(class_id)
             if cls is None:
                 raise DomainError("not_found")
+            _require_owner_or_admin(identity, cls)
             if cls["status"] == "archived":
                 return
             work.classes.archive(class_id)
             work.audit(action="class.archive", entity="class", entity_id=class_id)
+
+
+@dataclass(frozen=True)
+class AddTeacher:
+    begin: Begin
+
+    def __call__(self, identity: Identity, class_id: UUID, email: str) -> Row:
+        with self.begin(identity) as work:
+            cls = work.classes.lock(class_id)
+            if cls is None:
+                raise DomainError("not_found")
+            _require_owner_or_admin(identity, cls)
+            if cls["status"] != "active":
+                raise DomainError("class_archived")
+            target = work.classes.lookup_teacher_by_email(email)
+            if target is None:
+                raise DomainError("teacher_not_found")
+            if target["role"] != "teacher":
+                raise DomainError("not_a_teacher")
+            if target["status"] != "active":
+                raise DomainError("teacher_inactive")
+            if work.classes.teacher_role(class_id, target["id"]) is not None:
+                raise DomainError("already_class_teacher")
+            created_at = work.classes.add_teacher(class_id, target["id"])
+            work.audit(
+                action="class.add_teacher",
+                entity="class",
+                entity_id=class_id,
+                after={"teacherId": str(target["id"]), "role": "co_teacher"},
+            )
+            return {
+                "id": target["id"],
+                "email": target["email"],
+                "displayName": target["display_name"],
+                "role": "co_teacher",
+                "createdAt": created_at,
+            }
+
+
+@dataclass(frozen=True)
+class RemoveTeacher:
+    begin: Begin
+
+    def __call__(self, identity: Identity, class_id: UUID, teacher_id: UUID) -> None:
+        with self.begin(identity) as work:
+            cls = work.classes.lock(class_id)
+            if cls is None:
+                raise DomainError("not_found")
+            _require_owner_or_admin(identity, cls)
+            role = work.classes.teacher_role(class_id, teacher_id)
+            if role is None:
+                raise DomainError("not_found")
+            if role == "owner":
+                raise DomainError("cannot_remove_owner")
+            work.classes.remove_teacher(class_id, teacher_id)
+            work.audit(
+                action="class.remove_teacher",
+                entity="class",
+                entity_id=class_id,
+                after={"teacherId": str(teacher_id)},
+            )
 
 
 @dataclass(frozen=True)
