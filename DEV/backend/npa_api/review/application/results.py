@@ -83,8 +83,10 @@ class ResultQueries:
         if found is None:
             raise DomainError("not_found")
         row, facts = found
-        owner = row["studentId"] if identity.role == "student" else row["teacherId"]
-        if owner != str(identity.user_id):
+        if identity.role == "student":
+            if row["studentId"] != str(identity.user_id):
+                raise DomainError("not_found")
+        elif str(identity.user_id) not in row["classTeacherIds"]:
             raise DomainError("not_found")
         return row, facts
 

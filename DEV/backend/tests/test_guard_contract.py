@@ -53,8 +53,11 @@ GET /api/classes: teacher student
 POST /api/classes: teacher
 GET /api/classes/{id}: teacher student
 PATCH /api/classes/{id}: teacher
-POST /api/classes/{id}/archive: teacher
+POST /api/classes/{id}/archive: teacher admin
 DELETE /api/classes/{id}/members/{studentId}: teacher
+GET /api/classes/{id}/teachers: teacher student admin
+POST /api/classes/{id}/teachers: teacher admin
+DELETE /api/classes/{id}/teachers/{teacherId}: teacher admin
 POST /api/classes/{id}/invites: teacher
 POST /api/invites/{id}/disable: teacher
 GET /api/invites/{code}: public, 20 per ip

@@ -122,15 +122,16 @@ def test_class_json(h: Harness, w: World, a_id: UUID) -> None:  # noqa: F811
     expected["name"] = "Lop 2"
     assert answer(renamed) == (200, expected)
     assert list(renamed.json) == list(expected)
-    assert next(c for c in h.call(w.a, "GET", "/api/classes").json if c["id"] == cid) == expected
+    teacher_expected = {**expected, "myRole": "owner"}
+    assert next(c for c in h.call(w.a, "GET", "/api/classes").json if c["id"] == cid) == teacher_expected
 
     code = new_invite(h, w.a, cid)
     sid, email, cookie = student_of(h, code["code"])
     [(_, joined, _)] = membership(h, cid)
     full = h.call(w.a, "GET", f"/api/classes/{cid}")
     [member] = full.json["members"]
-    assert answer(full) == (200, {**expected, "members": [member], "invites": [code]})
-    assert list(full.json) == ["id", "name", "status", "createdAt", "members", "invites"]
+    assert answer(full) == (200, {**teacher_expected, "members": [member], "invites": [code]})
+    assert list(full.json) == ["id", "name", "status", "createdAt", "myRole", "members", "invites"]
     assert member == {"id": sid, "email": email, "displayName": "Minh", "joinedAt": member["joinedAt"]}
     assert list(member) == ["id", "email", "displayName", "joinedAt"]
     assert datetime.fromisoformat(member["joinedAt"]) == joined

@@ -26,10 +26,8 @@ class PostgresTeacherAttempts:
 
     def question(self, attempt_id: UUID, number: int) -> tuple[str, bool] | None:
         row = self.tx.execute(
-            """select a.status, exists (select 1 from assignments g join questions q on q.test_id = g.test_id
-                                        where g.id = a.assignment_id and q.number = %s) as known
-               from attempts a where a.id = %s""",
-            (number, attempt_id),
+            "select status, known from app.attempt_question_info(%s, %s)",
+            (attempt_id, number),
         ).fetchone()
         return (row["status"], row["known"]) if row else None
 
@@ -47,7 +45,8 @@ class PostgresTeacherAttempts:
             """insert into attempt_comments (attempt_id, teacher_id, question_number, body, updated_at)
                values (%s, %s, %s, %s, %s)
                on conflict (attempt_id, question_number)
-               do update set body = excluded.body, updated_at = excluded.updated_at""",
+               do update set body = excluded.body, teacher_id = excluded.teacher_id,
+                             updated_at = excluded.updated_at""",
             (attempt_id, self.teacher_id, number, text, at),
         )
 
@@ -62,7 +61,8 @@ class PostgresTeacherAttempts:
             """insert into attempt_error_causes (attempt_id, teacher_id, question_number, cause, updated_at)
                values (%s, %s, %s, %s, %s)
                on conflict (attempt_id, question_number)
-               do update set cause = excluded.cause, updated_at = excluded.updated_at""",
+               do update set cause = excluded.cause, teacher_id = excluded.teacher_id,
+                             updated_at = excluded.updated_at""",
             (attempt_id, self.teacher_id, number, cause, at),
         )
 

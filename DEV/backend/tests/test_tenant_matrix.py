@@ -40,6 +40,9 @@ MATRIX: dict[str, tuple[Any, int | None]] = {
     "PATCH /api/classes/{id}": ({"name": "Hacked"}, 404),
     "POST /api/classes/{id}/archive": (None, 404),
     "DELETE /api/classes/{id}/members/{studentId}": (None, 404),
+    "GET /api/classes/{id}/teachers": (None, 404),
+    "POST /api/classes/{id}/teachers": ({"email": "b@test.local"}, 404),
+    "DELETE /api/classes/{id}/teachers/{teacherId}": (None, 404),
     "POST /api/classes/{id}/invites": ({"expiresInDays": 7}, 404),
     "POST /api/invites/{id}/disable": (None, 404),
     "GET /api/invites/{code}": (None, None),
@@ -125,6 +128,7 @@ class World:
             .replace("/api/admin/teachers/{id}", f"/api/admin/teachers/{self.teacher_id}")
             .replace("{id}", self.class_id)
             .replace("{studentId}", self.student_id)
+            .replace("{teacherId}", self.teacher_id)
             .replace("{code}", self.code)
             .replace("{number}", "1")
         )

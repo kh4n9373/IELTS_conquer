@@ -5,13 +5,23 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Request
 
 from ...shared.api.http import GuardedRoute, IdentityDep, access
-from ...shared.application.fields import Body, NameField
+from ...shared.application.fields import Body, EmailField, NameField
 from ...shared.domain.identity import Role
-from ..application.classes import ArchiveClass, ClassQueries, CreateClass, RemoveStudent, RenameClass
+from ..application.classes import (
+    AddTeacher,
+    ArchiveClass,
+    ClassQueries,
+    CreateClass,
+    RemoveStudent,
+    RemoveTeacher,
+    RenameClass,
+)
 
 router = APIRouter(route_class=GuardedRoute)
 TEACHER: tuple[Role, ...] = ("teacher",)
+TEACHER_OR_ADMIN: tuple[Role, ...] = ("teacher", "admin")
 MEMBERS: tuple[Role, ...] = ("teacher", "student")
+CLASS_VIEWERS: tuple[Role, ...] = ("teacher", "student", "admin")
 
 
 @dataclass(frozen=True)
@@ -20,6 +30,8 @@ class ClassUseCases:
     rename: RenameClass
     archive: ArchiveClass
     remove_student: RemoveStudent
+    add_teacher: AddTeacher
+    remove_teacher: RemoveTeacher
     queries: ClassQueries
 
 
@@ -33,6 +45,10 @@ UseCases = Annotated[ClassUseCases, Depends(get_use_cases)]
 
 class ClassBody(Body):
     name: NameField
+
+
+class AddTeacherBody(Body):
+    email: EmailField
 
 
 @router.get("/api/classes")
@@ -60,7 +76,7 @@ def update_class(id: UUID, body: ClassBody, use: UseCases, identity: IdentityDep
 
 
 @router.post("/api/classes/{id}/archive", status_code=204)
-@access(TEACHER)
+@access(TEACHER_OR_ADMIN)
 def archive_class(id: UUID, use: UseCases, identity: IdentityDep) -> None:
     use.archive(identity, id)
 
@@ -70,3 +86,21 @@ def archive_class(id: UUID, use: UseCases, identity: IdentityDep) -> None:
 @access(TEACHER)
 def remove_member(id: UUID, studentId: UUID, use: UseCases, identity: IdentityDep) -> None:
     use.remove_student(identity, id, studentId)
+
+
+@router.get("/api/classes/{id}/teachers")
+@access(CLASS_VIEWERS)
+def list_class_teachers(id: UUID, use: UseCases, identity: IdentityDep) -> Any:
+    return use.queries.teachers(identity, id)
+
+
+@router.post("/api/classes/{id}/teachers", status_code=201)
+@access(TEACHER_OR_ADMIN)
+def add_class_teacher(id: UUID, body: AddTeacherBody, use: UseCases, identity: IdentityDep) -> Any:
+    return use.add_teacher(identity, id, body.email)
+
+
+@router.delete("/api/classes/{id}/teachers/{teacherId}", status_code=204)
+@access(TEACHER_OR_ADMIN)
+def remove_class_teacher(id: UUID, teacherId: UUID, use: UseCases, identity: IdentityDep) -> None:
+    use.remove_teacher(identity, id, teacherId)

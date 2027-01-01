@@ -5,12 +5,13 @@ from uuid import UUID
 from ...shared.infrastructure.db import Conn
 from ..application.ports import Row
 
-SELECT = """select g.id, g.test_id as "testId", t.title as "testTitle", g.class_id as "classId",
+SELECT = """select g.id, g.test_id as "testId", app.assignment_test_title(g.id) as "testTitle",
+  g.class_id as "classId",
   c.name as "className", g.opens_at as "opensAt", g.due_at as "dueAt", g.max_attempts as "maxAttempts",
   g.mode, g.release_policy as "releasePolicy", g.release_at as "releaseAt", g.cancelled_at as "cancelledAt",
   g.created_at as "createdAt", (g.is_trial or c.is_trial) as "isTrial",
   (select count(*) from assignment_recipients r where r.assignment_id = g.id)::int as "recipientCount"
-  from assignments g join tests t on t.id = g.test_id join classes c on c.id = g.class_id"""
+  from assignments g join classes c on c.id = g.class_id"""
 
 
 class PostgresAssignmentRows:
