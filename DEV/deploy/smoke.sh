@@ -3,7 +3,7 @@
 # On the machine that runs the containers it also looks inside them. Prints no secret and no code.
 set -uo pipefail
 cd "$(dirname "$0")"
-compose() { docker compose -f compose.yml "$@"; }
+compose() { COMPOSE_PROFILES=worker docker compose -f compose.yml "$@"; }
 
 url=${1:-$(compose exec -T api printenv PUBLIC_URL 2>/dev/null)}
 [ -n "$url" ] || { echo "Chưa có bản nào đang chạy ở máy này. Dùng: ./smoke.sh https://<địa chỉ>" >&2; exit 2; }

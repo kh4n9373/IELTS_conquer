@@ -1,6 +1,18 @@
 # shellcheck shell=bash
 # What setup.sh, update.sh, auto-update.sh and rollback.sh share. They stand in deploy/ and set -euo pipefail first.
-compose() { docker compose -f compose.yml "$@"; }
+# Value from the environment first, then the compose env file (.env unless COMPOSE_ENV_FILES overrides it).
+env_value() {
+  local file=${COMPOSE_ENV_FILES:-.env}
+  if [ "${!1+x}" = x ]; then printf '%s\n' "${!1}"
+  elif [ -f "$file" ]; then sed -n "s/^$1=//p" "$file"
+  fi
+}
+worker_on() { [ -n "$(env_value GEMINI_API_KEY)" ] && [ -n "$(env_value READER_DB_PASSWORD)" ]; }
+compose() {
+  local profiles=
+  if worker_on; then profiles=worker; fi
+  COMPOSE_PROFILES=$profiles docker compose -f compose.yml "$@"
+}
 die() { echo "DỪNG: $*" >&2; exit 1; }
 later() { echo "DỪNG: $*" >&2; exit 75; } # nothing is wrong, only not now: auto-update.sh tries again
 
@@ -65,6 +77,8 @@ start() {
   clear_leftovers
   # The worker finishes its file while the site still runs: `up` would wait for it with the API off.
   compose stop worker >/dev/null 2>&1 || true # the version of compose.yml may have none
+  # Without the profile `up --remove-orphans` leaves an existing worker behind: remove it here.
+  worker_on || compose rm -f worker >/dev/null 2>&1 || true
   # Orphans: a worker of the version that rollback.sh takes back.
   compose up -d --wait --wait-timeout 300 --remove-orphans
 }
