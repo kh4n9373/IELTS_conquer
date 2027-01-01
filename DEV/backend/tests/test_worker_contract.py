@@ -243,7 +243,7 @@ class Seed:
 def queue(h: Harness, asset_id: UUID, state: str = "queued", attempts: int = 0) -> None:
     h.owner_rows(
         """insert into ocr_jobs (asset_id, teacher_id, state, attempts, lease_until)
-           select id, teacher_id, %s, %s, case when %s <> 'queued' then timestamptz '2027-01-01' end
+           select id, teacher_id, %s, %s, case when %s <> 'queued' then now() + interval '1 day' end
            from test_assets where id = %s""",
         (state, attempts, state, asset_id),
     )
