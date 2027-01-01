@@ -1,6 +1,7 @@
 """Migrations and the per-transaction identity: the branches no feature test reaches."""
 
 import shutil
+import threading
 import traceback
 import uuid
 from pathlib import Path
@@ -8,6 +9,7 @@ from typing import Any
 
 import pytest
 
+from npa_api import testing
 from npa_api.shared.domain.identity import Identity
 from npa_api.shared.infrastructure import db as database
 from npa_api.testing import TestDb
@@ -86,3 +88,78 @@ def test_failed_migration_names_its_file_and_leaves_nothing(
                       exists (select 1 from schema_migrations where name = '9999_broken.sql') as recorded"""
         ).fetchone()
     assert row == {"half": None, "recorded": False}
+
+
+def test_create_test_db_reuses_worker_template_and_cleans_up(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("PYTEST_XDIST_WORKER", "gwtest")
+    testing.destroy_test_template()
+    migrations_run = 0
+    real_migrate = testing.migrate
+
+    def counted_migrate(url: str) -> None:
+        nonlocal migrations_run
+        migrations_run += 1
+        real_migrate(url)
+
+    monkeypatch.setattr(testing, "migrate", counted_migrate)
+    first = testing.create_test_db()
+    second = testing.create_test_db()
+    try:
+        assert first.name.startswith("npa_test_gwtest_")
+        assert second.name.startswith("npa_test_gwtest_")
+        assert first.name != second.name
+        assert migrations_run == 1
+    finally:
+        first.destroy()
+        second.destroy()
+        testing.destroy_test_template()
+    with testing.psycopg.connect(testing.ADMIN_URL, autocommit=True) as admin:
+        left = admin.execute(
+            "select datname from pg_database where datname like 'npa_tpl_gwtest_%'"
+        ).fetchall()
+    assert left == []
+
+
+def test_ensure_template_serializes_migrations_across_workers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("PYTEST_XDIST_WORKER", "gwlock")
+    testing.destroy_test_template()
+    migrated = threading.Event()
+    real_migrate = testing.migrate
+
+    def tracked_migrate(url: str) -> None:
+        migrated.set()
+        real_migrate(url)
+
+    monkeypatch.setattr(testing, "migrate", tracked_migrate)
+    created: list[TestDb] = []
+    errors: list[BaseException] = []
+
+    def worker() -> None:
+        try:
+            created.append(testing.create_test_db())
+        except BaseException as err:
+            errors.append(err)
+
+    with testing.psycopg.connect(testing.ADMIN_URL, autocommit=True) as holder:
+        holder.execute("select pg_advisory_lock(%s)", (testing.TEMPLATE_LOCK,))
+        thread = threading.Thread(target=worker)
+        thread.start()
+        try:
+            assert not migrated.wait(0.15), "migration ran while another worker held TEMPLATE_LOCK"
+        finally:
+            holder.execute("select pg_advisory_unlock(%s)", (testing.TEMPLATE_LOCK,))
+            thread.join(timeout=15)
+
+    try:
+        assert not thread.is_alive()
+        assert errors == []
+        assert migrated.is_set()
+        assert len(created) == 1
+    finally:
+        for db in created:
+            db.destroy()
+        testing.destroy_test_template()
