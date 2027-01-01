@@ -110,7 +110,7 @@ class AddTeacher:
             _require_owner_or_admin(identity, cls)
             if cls["status"] != "active":
                 raise DomainError("class_archived")
-            target = work.classes.lookup_teacher_by_email(email)
+            target = work.classes.lookup_teacher_by_email(class_id, email)
             if target is None:
                 raise DomainError("teacher_not_found")
             if target["role"] != "teacher":

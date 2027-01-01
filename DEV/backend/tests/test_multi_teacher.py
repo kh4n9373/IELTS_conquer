@@ -424,3 +424,148 @@ def test_key_correction_regrades_shared_class_attempts_for_owner_and_co_teacher(
     assert corr_co.json == {"version": 2, "regraded": 1, "scoreChanged": 1}
     assert h.call(owner, "GET", f"/api/attempts/{co_attempt}/result").json["correct"] == 3
     assert h.call(co, "GET", f"/api/tests/{co_test}/key/history").status == 200
+
+
+# Round-1 review hardening tests: RLS invariants, lookup_teacher_by_email, viewer roles & co-teacher ops.
+
+
+def test_rls_blocks_member_spoofing_class_hijack_unarchive_and_invite_spoofing(h: Harness) -> None:
+    admin_id = h.create_user("mt10-admin@test.local", "admin")
+    owner_id = h.create_user("mt10-owner@test.local", "teacher")
+    co_id = h.create_user("mt10-co@test.local", "teacher")
+    other_id = h.create_user("mt10-other@test.local", "teacher")
+    other_student_id = h.create_user("mt10-other-s@test.local", "student", other_id)
+
+    owner = h.login("mt10-owner@test.local")
+    class_id, [student] = make_class_with_students(h, owner, 1)
+    assert _add_teacher(h, owner, class_id, "mt10-co@test.local").status == 201
+
+    owner_ident = Identity(owner_id, "teacher", owner_id)
+    co_ident = Identity(co_id, "teacher", co_id)
+
+    # Neither owner nor co_teacher can insert another teacher's student or an admin into class_members.
+    for ident in (owner_ident, co_ident):
+        for bad_uid in (other_student_id, admin_id):
+            with (
+                pytest.raises(psycopg.errors.InsufficientPrivilege),
+                with_identity(h.db.app_pool, ident) as tx,
+            ):
+                tx.execute(
+                    "insert into class_members (class_id, teacher_id, student_id) values (%s, %s, %s)",
+                    (class_id, owner_id, bad_uid),
+                )
+
+    # co_teacher cannot spoof class_members.teacher_id or invites.teacher_id as themselves.
+    with (
+        pytest.raises(psycopg.errors.InsufficientPrivilege),
+        with_identity(h.db.app_pool, co_ident) as tx,
+    ):
+        tx.execute(
+            "update class_members set teacher_id = %s where class_id = %s and student_id = %s",
+            (co_id, class_id, student.id),
+        )
+    with (
+        pytest.raises(psycopg.errors.InsufficientPrivilege),
+        with_identity(h.db.app_pool, co_ident) as tx,
+    ):
+        tx.execute(
+            "insert into invites (class_id, teacher_id, code, expires_at)"
+            " values (%s, %s, 'BADCO999', now() + interval '7 days')",
+            (class_id, co_id),
+        )
+
+    # co_teacher cannot hijack classes.teacher_id or archive the class directly via SQL.
+    with (
+        pytest.raises(psycopg.errors.InsufficientPrivilege),
+        with_identity(h.db.app_pool, co_ident) as tx,
+    ):
+        tx.execute("update classes set teacher_id = %s where id = %s", (co_id, class_id))
+    with (
+        pytest.raises(psycopg.errors.InsufficientPrivilege),
+        with_identity(h.db.app_pool, co_ident) as tx,
+    ):
+        tx.execute("update classes set status = 'archived' where id = %s", (class_id,))
+
+    # Once owner archives the class, co_teacher cannot unarchive it via direct SQL (0 rows visible to UPDATE).
+    assert h.call(owner, "POST", f"/api/classes/{class_id}/archive").status == 204
+    with with_identity(h.db.app_pool, co_ident) as tx:
+        res = tx.execute("update classes set status = 'active' where id = %s", (class_id,))
+        assert res.rowcount == 0
+
+
+def test_lookup_teacher_by_email_requires_authenticated_owner_or_admin(h: Harness) -> None:
+    admin_id = h.create_user("mt11-admin@test.local", "admin")
+    owner_id = h.create_user("mt11-owner@test.local", "teacher")
+    co_id = h.create_user("mt11-co@test.local", "teacher")
+    stranger_id = h.create_user("mt11-stranger@test.local", "teacher")
+    h.create_user("mt11-target@test.local", "teacher")
+
+    owner = h.login("mt11-owner@test.local")
+    class_id = h.call(owner, "POST", "/api/classes", {"name": "Lookup"}).json["id"]
+    assert _add_teacher(h, owner, class_id, "mt11-co@test.local").status == 201
+
+    # Unset app.user_id returns 0 rows even under npa_teacher or npa_admin.
+    for role in ("npa_teacher", "npa_admin"):
+        with h.db.app_pool.connection() as conn:
+            conn.execute(f"set local role {role}".encode())
+            rows = conn.execute(
+                "select * from app.lookup_teacher_by_email(%s, %s)",
+                (class_id, "mt11-target@test.local"),
+            ).fetchall()
+            assert rows == [], role
+            conn.rollback()
+
+    # co_teacher and stranger teacher cannot enumerate users via lookup_teacher_by_email.
+    for tid in (co_id, stranger_id):
+        with with_identity(h.db.app_pool, Identity(tid, "teacher", tid)) as tx:
+            rows = tx.execute(
+                "select * from app.lookup_teacher_by_email(%s, %s)",
+                (class_id, "mt11-target@test.local"),
+            ).fetchall()
+            assert rows == []
+
+    # Owner and admin with valid app.user_id can look up the target email.
+    for ident in (Identity(owner_id, "teacher", owner_id), Identity(admin_id, "admin", None)):
+        with with_identity(h.db.app_pool, ident) as tx:
+            rows = tx.execute(
+                "select * from app.lookup_teacher_by_email(%s, %s)",
+                (class_id, "mt11-target@test.local"),
+            ).fetchall()
+            assert len(rows) == 1
+            assert rows[0]["email"] == "mt11-target@test.local"
+
+
+def test_list_teachers_for_students_and_admin_and_co_teacher_invites_and_member_removal(
+    h: Harness,
+) -> None:
+    h.create_user("mt12-admin@test.local", "admin")
+    owner_id = h.create_user("mt12-owner@test.local", "teacher")
+    co_id = h.create_user("mt12-co@test.local", "teacher")
+    h.create_user("mt12-other@test.local", "teacher")
+
+    admin = h.login("mt12-admin@test.local")
+    owner = h.login("mt12-owner@test.local")
+    co = h.login("mt12-co@test.local")
+    other = h.login("mt12-other@test.local")
+
+    class_id, [enrolled] = make_class_with_students(h, owner, 1)
+    _, [outsider] = make_class_with_students(h, other, 1)
+    assert _add_teacher(h, owner, class_id, "mt12-co@test.local").status == 201
+
+    expected_roles = [(str(owner_id), "owner"), (str(co_id), "co_teacher")]
+
+    # Enrolled student and admin can read GET /api/classes/{id}/teachers; unenrolled student gets 404.
+    for cookie in (enrolled.cookie, admin):
+        res = h.call(cookie, "GET", f"/api/classes/{class_id}/teachers")
+        assert res.status == 200
+        assert [(t["id"], t["role"]) for t in res.json] == expected_roles
+    assert h.call(outsider.cookie, "GET", f"/api/classes/{class_id}/teachers").status == 404
+
+    # co_teacher can create and disable an invite in the shared class.
+    inv = h.call(co, "POST", f"/api/classes/{class_id}/invites", {"expiresInDays": 7})
+    assert inv.status == 201
+    assert h.call(co, "POST", f"/api/invites/{inv.json['id']}/disable").status == 204
+
+    # co_teacher can remove an enrolled student from the shared class.
+    assert h.call(co, "DELETE", f"/api/classes/{class_id}/members/{enrolled.id}").status == 204
+    assert h.call(enrolled.cookie, "GET", f"/api/classes/{class_id}/teachers").status == 404

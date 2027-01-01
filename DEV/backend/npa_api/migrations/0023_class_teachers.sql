@@ -46,6 +46,25 @@ language sql stable security definer set search_path = public, pg_temp as $$
   )
 $$;
 
+create function app.class_owner_id(p_class_id uuid) returns uuid
+language sql stable security definer set search_path = public, pg_temp as $$
+  select ct.teacher_id from class_teachers ct
+  where ct.class_id = p_class_id and ct.role = 'owner'
+$$;
+
+create function app.is_class_owner_student(p_class_id uuid, p_student_id uuid) returns boolean
+language sql stable security definer set search_path = public, pg_temp as $$
+  select exists (
+    select 1
+    from class_teachers ct
+    join users u on u.id = p_student_id
+    where ct.class_id = p_class_id
+      and ct.role = 'owner'
+      and u.role = 'student'
+      and u.teacher_id = ct.teacher_id
+  )
+$$;
+
 create function app.is_class_student(p_class_id uuid) returns boolean
 language sql stable security definer set search_path = public, pg_temp as $$
   select exists (
@@ -119,13 +138,21 @@ language sql stable security definer set search_path = public, pg_temp as $$
   )
 $$;
 
--- Controlled lookup for adding a co-teacher by email without opening users table globally.
-create function app.lookup_teacher_by_email(p_email text)
+-- Controlled lookup for adding a co-teacher by email: requires active caller who is admin or class owner.
+create function app.lookup_teacher_by_email(p_class_id uuid, p_email text)
 returns table (id uuid, email text, display_name text, role text, status text)
 language sql stable security definer set search_path = public, pg_temp as $$
   select u.id, u.email, u.display_name, u.role, u.status
   from users u
-  where lower(u.email) = lower(trim(p_email))
+  where app.user_id() is not null
+    and (
+      app.is_class_owner(p_class_id)
+      or exists (
+        select 1 from users caller
+        where caller.id = app.user_id() and caller.role = 'admin' and caller.status = 'active'
+      )
+    )
+    and lower(u.email) = lower(trim(p_email))
 $$;
 
 -- Controlled read-only projections of test metadata for class-scoped assignments/review/stats
@@ -189,6 +216,8 @@ $$;
 revoke execute on function
   app.is_class_teacher(uuid),
   app.is_class_owner(uuid),
+  app.class_owner_id(uuid),
+  app.is_class_owner_student(uuid, uuid),
   app.is_class_student(uuid),
   app.is_my_class_student(uuid),
   app.shares_class_with_teacher(uuid),
@@ -196,7 +225,7 @@ revoke execute on function
   app.is_assignment_class_teacher(uuid),
   app.is_attempt_class_teacher(uuid),
   app.is_grading_run_class_teacher(uuid),
-  app.lookup_teacher_by_email(text),
+  app.lookup_teacher_by_email(uuid, text),
   app.assignment_test_title(uuid),
   app.attempt_question_info(uuid, int),
   app.assignment_stats_meta(uuid)
@@ -205,6 +234,8 @@ revoke execute on function
 grant execute on function
   app.is_class_teacher(uuid),
   app.is_class_owner(uuid),
+  app.class_owner_id(uuid),
+  app.is_class_owner_student(uuid, uuid),
   app.is_class_student(uuid),
   app.is_my_class_student(uuid),
   app.shares_class_with_teacher(uuid),
@@ -214,7 +245,7 @@ grant execute on function
   app.is_grading_run_class_teacher(uuid)
   to npa_teacher, npa_student, npa_admin;
 
-grant execute on function app.lookup_teacher_by_email(text) to npa_teacher, npa_admin;
+grant execute on function app.lookup_teacher_by_email(uuid, text) to npa_teacher, npa_admin;
 grant execute on function
   app.assignment_test_title(uuid),
   app.attempt_question_info(uuid, int),
@@ -267,8 +298,13 @@ create policy classes_teacher_select on classes for select
 create policy classes_teacher_insert on classes for insert
   to npa_teacher with check (teacher_id = app.user_id());
 create policy classes_teacher_update on classes for update
-  to npa_teacher using (app.is_class_teacher(id))
-  with check (app.is_class_teacher(id) and (status <> 'archived' or app.is_class_owner(id)));
+  to npa_teacher
+  using (app.is_class_teacher(id) and (status <> 'archived' or app.is_class_owner(id)))
+  with check (
+    app.is_class_teacher(id)
+    and teacher_id = app.class_owner_id(id)
+    and (status <> 'archived' or app.is_class_owner(id))
+  );
 create policy classes_admin_select on classes for select
   to npa_admin using (app.user_id() is not null);
 create policy classes_admin_update on classes for update
@@ -276,13 +312,22 @@ create policy classes_admin_update on classes for update
 
 drop policy members_teacher on class_members;
 create policy members_teacher on class_members for all
-  to npa_teacher using (app.is_class_teacher(class_id))
-  with check (app.is_class_teacher(class_id));
+  to npa_teacher
+  using (app.is_class_teacher(class_id))
+  with check (
+    app.is_class_teacher(class_id)
+    and teacher_id = app.class_owner_id(class_id)
+    and app.is_class_owner_student(class_id, student_id)
+  );
 
 drop policy invites_teacher on invites;
 create policy invites_teacher on invites for all
-  to npa_teacher using (app.is_class_teacher(class_id))
-  with check (app.is_class_teacher(class_id));
+  to npa_teacher
+  using (app.is_class_teacher(class_id))
+  with check (
+    app.is_class_teacher(class_id)
+    and teacher_id = app.class_owner_id(class_id)
+  );
 
 -- Update identity RLS so co-teachers can read students and fellow teachers in shared classes.
 drop policy users_teacher_students on users;

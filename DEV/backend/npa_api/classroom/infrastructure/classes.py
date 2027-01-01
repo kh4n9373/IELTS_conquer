@@ -91,10 +91,10 @@ class PostgresClasses:
         ).fetchone()
         return str(row["role"]) if row else None
 
-    def lookup_teacher_by_email(self, email: str) -> Row | None:
+    def lookup_teacher_by_email(self, class_id: UUID, email: str) -> Row | None:
         return self.tx.execute(
-            "select id, email, display_name, role, status from app.lookup_teacher_by_email(%s)",
-            (email,),
+            "select id, email, display_name, role, status from app.lookup_teacher_by_email(%s, %s)",
+            (class_id, email),
         ).fetchone()
 
     def add_teacher(self, class_id: UUID, teacher_id: UUID) -> datetime:
