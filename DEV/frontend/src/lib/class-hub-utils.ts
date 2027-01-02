@@ -89,3 +89,19 @@ export function folderBreadcrumb<T extends FolderNode>(folders: T[], currentId: 
 export function isExamLockedCode(code: string | undefined): boolean {
   return code === 'exam_locked' || code === 'exam_in_progress';
 }
+
+export function resolveInvitesPanelState<T>(params: {
+  isTeacher: boolean;
+  clsInvites: T[] | undefined;
+  queryInvites: T[] | undefined;
+  queryPending: boolean;
+}): { invites: T[]; loading: boolean; showEmpty: boolean } {
+  const invites = params.isTeacher ? (params.clsInvites ?? []) : (params.queryInvites ?? []);
+  // TanStack Query v5 keeps disabled queries (teacher path) in isPending === true.
+  const loading = !params.isTeacher && params.queryPending;
+  return {
+    invites,
+    loading,
+    showEmpty: !loading && invites.length === 0,
+  };
+}

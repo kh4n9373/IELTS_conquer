@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Avatar, Empty, ErrorAlert, Icon, Loading, useConfirm } from '../../components/ui';
 import type { ClassDetail, ClassTeacher, Invite, Me, StudentPermission } from '../../lib/api';
 import { classHubApi, STUDENT_PERMISSIONS } from '../../lib/class-hub-api';
+import { resolveInvitesPanelState } from '../../lib/class-hub-utils';
 import { useI18n } from '../../lib/i18n';
 
 function InviteTicket({
@@ -102,7 +103,16 @@ export function MembersTab({
     enabled: canSeeInvites && !isTeacher,
   });
 
-  const invites = isTeacher ? cls.invites ?? [] : invitesQuery.data ?? [];
+  const {
+    invites,
+    loading: invitesLoading,
+    showEmpty: showNoInvites,
+  } = resolveInvitesPanelState({
+    isTeacher,
+    clsInvites: cls.invites,
+    queryInvites: invitesQuery.data,
+    queryPending: invitesQuery.isPending,
+  });
 
   const refreshAll = () => {
     client.invalidateQueries({ queryKey: ['class', cls.id] });
@@ -257,10 +267,8 @@ export function MembersTab({
             <span>{invites.length}</span>
           </div>
           <div className="ch-invites-body">
-            {invitesQuery.isPending && <Loading />}
-            {!invitesQuery.isPending && invites.length === 0 && (
-              <p className="muted">{t.classes.noInvites}</p>
-            )}
+            {invitesLoading && <Loading />}
+            {showNoInvites && <p className="muted">{t.classes.noInvites}</p>}
             {invites.length > 0 && (
               <ul className="tickets">
                 {invites.map((invite) => (

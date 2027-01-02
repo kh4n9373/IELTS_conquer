@@ -10,6 +10,7 @@ import {
   folderBreadcrumb,
   formatBytes,
   isExamLockedCode,
+  resolveInvitesPanelState,
 } from './class-hub-utils.ts';
 
 test('classMonogram builds crisp 2-character initials', () => {
@@ -84,4 +85,94 @@ test('classes pages never use bare .exam class (collides with global exam.css ov
     }
   }
   assert.deepEqual(violations, [], `Bare "exam" class found:\n${violations.join('\n')}`);
+});
+
+test('resolveInvitesPanelState: teacher with invites is never loading and hides empty state', () => {
+  const invite = { id: 'inv-1', code: 'AB12CD34' };
+  const state = resolveInvitesPanelState({
+    isTeacher: true,
+    clsInvites: [invite],
+    queryInvites: undefined,
+    queryPending: true, // TanStack Query v5 keeps disabled queries isPending === true
+  });
+  assert.deepEqual(state, {
+    invites: [invite],
+    loading: false,
+    showEmpty: false,
+  });
+});
+
+test('resolveInvitesPanelState: teacher with 0 invites shows empty state and is not loading', () => {
+  const emptyList = resolveInvitesPanelState({
+    isTeacher: true,
+    clsInvites: [],
+    queryInvites: undefined,
+    queryPending: true,
+  });
+  assert.deepEqual(emptyList, {
+    invites: [],
+    loading: false,
+    showEmpty: true,
+  });
+
+  const undefinedList = resolveInvitesPanelState({
+    isTeacher: true,
+    clsInvites: undefined,
+    queryInvites: undefined,
+    queryPending: true,
+  });
+  assert.deepEqual(undefinedList, {
+    invites: [],
+    loading: false,
+    showEmpty: true,
+  });
+});
+
+test('resolveInvitesPanelState: student with members.invite shows loading until query resolves', () => {
+  const pending = resolveInvitesPanelState({
+    isTeacher: false,
+    clsInvites: undefined,
+    queryInvites: undefined,
+    queryPending: true,
+  });
+  assert.deepEqual(pending, {
+    invites: [],
+    loading: true,
+    showEmpty: false,
+  });
+
+  const invite = { id: 'inv-2', code: 'XY98ZW76' };
+  const loaded = resolveInvitesPanelState({
+    isTeacher: false,
+    clsInvites: undefined,
+    queryInvites: [invite],
+    queryPending: false,
+  });
+  assert.deepEqual(loaded, {
+    invites: [invite],
+    loading: false,
+    showEmpty: false,
+  });
+
+  const loadedEmpty = resolveInvitesPanelState({
+    isTeacher: false,
+    clsInvites: undefined,
+    queryInvites: [],
+    queryPending: false,
+  });
+  assert.deepEqual(loadedEmpty, {
+    invites: [],
+    loading: false,
+    showEmpty: true,
+  });
+});
+
+test('MembersTab wires invites panel loading through resolveInvitesPanelState, not raw invitesQuery.isPending', () => {
+  const membersTabPath = path.resolve(
+    path.dirname(fileURLToPath(import.meta.url)),
+    '../pages/classes/MembersTab.tsx',
+  );
+  const content = fs.readFileSync(membersTabPath, 'utf8');
+  assert.match(content, /resolveInvitesPanelState\(/);
+  assert.doesNotMatch(content, /\{!?\s*invitesQuery\.isPending\b/);
 });
