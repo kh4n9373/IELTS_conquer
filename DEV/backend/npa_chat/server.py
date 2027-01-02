@@ -10,6 +10,7 @@ from npa_api.server import is_production
 from npa_api.shared.infrastructure.logs import quiet_http_logs
 from npa_api.shared.infrastructure.storage import create_store
 
+from .ai import class_ai_streamer_from_env
 from .app import build_chat_app
 from .db import open_async_pool
 from .redis_client import RealChatRedis
@@ -26,7 +27,14 @@ def create_chat_app() -> FastAPI:
     pool = open_async_pool(database_url, open_immediately=False)
     redis = RealChatRedis(redis_url)
     store = create_store()
-    return build_chat_app(pool=pool, redis=redis, public_url=public_url, store=store)
+    ai_streamer = class_ai_streamer_from_env()
+    return build_chat_app(
+        pool=pool,
+        redis=redis,
+        public_url=public_url,
+        store=store,
+        ai_streamer=ai_streamer,
+    )
 
 
 def main() -> None:

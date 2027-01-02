@@ -205,6 +205,9 @@ services:
       S3_BUCKET: npa-files
       S3_ACCESS_KEY: ${S3_ACCESS_KEY}
       S3_SECRET_KEY: ${S3_SECRET_KEY}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-}
+      AI_CLASS_CHAT: ${AI_CLASS_CHAT:-}
     healthcheck:
       test:
         - CMD
