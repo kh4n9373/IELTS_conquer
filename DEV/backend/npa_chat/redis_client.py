@@ -11,6 +11,7 @@ class ChatRedis(Protocol):
     async def set_ex(self, key: str, value: str, ttl_seconds: int) -> None: ...
     async def getdel(self, key: str) -> str | None: ...
     async def exists(self, key: str) -> bool: ...
+    async def check_rate_limit(self, key: str, limit: int, window_seconds: int) -> bool: ...
     async def publish(self, channel: str, message: str) -> None: ...
     def subscribe(self, *channels: str) -> AsyncIterator[tuple[str, str]]: ...
     async def aclose(self) -> None: ...
@@ -45,6 +46,11 @@ class RealChatRedis:
     async def exists(self, key: str) -> bool:
         return bool(await self._client.exists(key))
 
+    async def check_rate_limit(self, key: str, limit: int, window_seconds: int) -> bool:
+        count = int(await self._client.incr(key))
+        await self._client.expire(key, window_seconds, nx=True)
+        return count <= limit
+
     async def publish(self, channel: str, message: str) -> None:
         await self._client.publish(channel, message)
 
@@ -72,6 +78,7 @@ class InMemoryChatRedis:
     def __init__(self, monotonic: Callable[[], float] = time.monotonic) -> None:
         self._now = monotonic
         self._store: dict[str, tuple[str, float]] = {}
+        self._rate: dict[str, tuple[int, float]] = {}
         self._subs: dict[str, list[tuple[asyncio.AbstractEventLoop, asyncio.Queue[tuple[str, str]]]]] = {}
         self.healthy = True
 
@@ -94,6 +101,16 @@ class InMemoryChatRedis:
     async def exists(self, key: str) -> bool:
         self._purge_if_expired(key)
         return key in self._store
+
+    async def check_rate_limit(self, key: str, limit: int, window_seconds: int) -> bool:
+        now = self._now()
+        entry = self._rate.get(key)
+        if entry is None or entry[1] <= now:
+            self._rate[key] = (1, now + window_seconds)
+            return 1 <= limit
+        count = entry[0] + 1
+        self._rate[key] = (count, entry[1])
+        return count <= limit
 
     def publish_sync(self, channel: str, message: str) -> None:
         """Thread-safe publish for tests driving events from outside the ASGI event loop."""

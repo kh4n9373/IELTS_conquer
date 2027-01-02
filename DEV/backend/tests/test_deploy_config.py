@@ -220,13 +220,19 @@ def test_chat_and_redis_are_isolated_from_api_and_ephemeral(compose: Any) -> Non
     assert "ports" not in redis and "volumes" not in redis
     assert "redis" not in (DEPLOY / "backup.sh").read_text("utf-8")
 
-    # Chat runs as npa_app, internal port only, depends on migrate + redis
+    # Chat runs as npa_app, internal port only, depends on migrate + minio-init + redis, has S3 settings
     chat = compose["services"]["chat"]
     assert "ports" not in chat
     assert chat["environment"]["DATABASE_URL"] == f"postgres://npa_app:{SECRETS['APP_DB_PASSWORD']}@db:5432/npa"
     assert chat["environment"]["PORT"] == "3001"
+    assert chat["environment"]["S3_ENDPOINT"] == "http://minio:9000"
+    assert chat["environment"]["S3_PUBLIC_ENDPOINT"] == SETTINGS["PUBLIC_URL"]
+    assert chat["environment"]["S3_BUCKET"] == "npa-files"
+    assert chat["environment"]["S3_ACCESS_KEY"] == SECRETS["S3_ACCESS_KEY"]
+    assert chat["environment"]["S3_SECRET_KEY"] == SECRETS["S3_SECRET_KEY"]
     assert "DATABASE_OWNER_URL" not in chat["environment"]
-    assert set(chat["depends_on"]) == {"migrate", "redis"}
+    assert set(chat["depends_on"]) == {"migrate", "minio-init", "redis"}
+    assert chat["depends_on"]["minio-init"]["condition"] == "service_completed_successfully"
 
 
 def test_caddyfile_routes_class_chat_before_api_without_conflicting_with_tutoring_chat() -> None:
