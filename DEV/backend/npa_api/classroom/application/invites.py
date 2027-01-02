@@ -11,7 +11,34 @@ from ...shared.domain.errors import DomainError
 from ...shared.domain.identity import Identity
 from ..domain.invite_code import new_invite_code
 from .classes import lock_active_class
-from .ports import Begin, BeginSystem, NewStudent, Row
+from .ports import Begin, BeginSystem, NewStudent, Row, Work
+
+
+def _require_student_invite_access(work: Work, class_id: UUID) -> Row:
+    cls = work.classes.find_for_invite(class_id)
+    if cls is None:
+        raise DomainError("not_found")
+    if not cls["can_invite"]:
+        raise DomainError("forbidden")
+    if cls["status"] != "active":
+        raise DomainError("class_archived")
+    if cls["owner_status"] == "locked":
+        raise DomainError("forbidden")
+    return cls
+
+
+@dataclass(frozen=True)
+class ListInvites:
+    begin: Begin
+    now: Clock
+
+    def __call__(self, identity: Identity, class_id: UUID) -> list[Row]:
+        with self.begin(identity) as work:
+            if identity.role == "student":
+                _require_student_invite_access(work, class_id)
+            elif work.classes.find(class_id) is None:
+                raise DomainError("not_found")
+            return work.invites.usable(class_id, self.now())
 
 
 @dataclass(frozen=True)
@@ -22,7 +49,10 @@ class CreateInvite:
     def __call__(self, identity: Identity, class_id: UUID, days: int) -> Row:
         expires_at = self.now() + timedelta(days=days)
         with self.begin(identity) as work:
-            cls = lock_active_class(work, class_id)
+            if identity.role == "student":
+                cls = _require_student_invite_access(work, class_id)
+            else:
+                cls = lock_active_class(work, class_id)
             invite = work.invites.create(class_id, cls["teacher_id"], new_invite_code(), expires_at)
             # Never the code: whoever reads it can enter the class.
             work.audit(

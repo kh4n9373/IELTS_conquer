@@ -6,6 +6,7 @@ from uuid import UUID
 from ...shared.domain.clock import Clock
 from ...shared.domain.errors import DomainError
 from ...shared.domain.identity import Identity
+from ..domain.permissions import StudentPermission, normalize_permissions
 from .ports import Begin, Row, Work
 
 
@@ -30,12 +31,19 @@ class ClassQueries:
 
     def all(self, identity: Identity) -> list[Row]:
         with self.begin(identity) as work:
-            return work.classes.all(include_role=identity.role == "teacher")
+            return work.classes.all(
+                include_role=identity.role == "teacher",
+                include_permissions=identity.role == "student",
+            )
 
     def one(self, identity: Identity, class_id: UUID) -> Row:
         """Members and invites are for the teacher only."""
         with self.begin(identity) as work:
-            cls = work.classes.find(class_id, include_role=identity.role == "teacher")
+            cls = work.classes.find(
+                class_id,
+                include_role=identity.role == "teacher",
+                include_permissions=identity.role == "student",
+            )
             if cls is None:
                 raise DomainError("not_found")
             if identity.role != "teacher":
@@ -176,3 +184,27 @@ class RemoveStudent:
                 entity_id=class_id,
                 after={"studentId": str(student_id)},
             )
+
+
+@dataclass(frozen=True)
+class UpdateMemberPermissions:
+    begin: Begin
+
+    def __call__(
+        self, identity: Identity, class_id: UUID, student_id: UUID, permissions: list[str]
+    ) -> Row:
+        if not set(permissions).issubset(StudentPermission):
+            raise DomainError("invalid_input")
+        normalized = normalize_permissions(permissions)
+        with self.begin(identity) as work:
+            lock_active_class(work, class_id)
+            updated = work.classes.update_member_permissions(class_id, student_id, normalized)
+            if updated is None:
+                raise DomainError("not_found")
+            work.audit(
+                action="class.update_member_permissions",
+                entity="class",
+                entity_id=class_id,
+                after={"studentId": str(student_id), "permissions": updated},
+            )
+            return {"studentId": student_id, "permissions": updated}

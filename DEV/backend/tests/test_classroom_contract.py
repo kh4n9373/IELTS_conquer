@@ -132,14 +132,21 @@ def test_class_json(h: Harness, w: World, a_id: UUID) -> None:  # noqa: F811
     [member] = full.json["members"]
     assert answer(full) == (200, {**teacher_expected, "members": [member], "invites": [code]})
     assert list(full.json) == ["id", "name", "status", "createdAt", "myRole", "members", "invites"]
-    assert member == {"id": sid, "email": email, "displayName": "Minh", "joinedAt": member["joinedAt"]}
-    assert list(member) == ["id", "email", "displayName", "joinedAt"]
+    assert member == {
+        "id": sid,
+        "email": email,
+        "displayName": "Minh",
+        "joinedAt": member["joinedAt"],
+        "permissions": [],
+    }
+    assert list(member) == ["id", "email", "displayName", "joinedAt", "permissions"]
     assert datetime.fromisoformat(member["joinedAt"]) == joined
 
-    # The student gets the class alone: no key for members or invites, not even an empty one.
+    # The student gets the class plus their own permissions: no key for members or invites.
+    student_expected = {**expected, "myPermissions": []}
     seen = h.call(cookie, "GET", f"/api/classes/{cid}")
-    assert answer(seen) == (200, expected)
-    assert answer(h.call(cookie, "GET", "/api/classes")) == (200, [expected])
+    assert answer(seen) == (200, student_expected)
+    assert answer(h.call(cookie, "GET", "/api/classes")) == (200, [student_expected])
 
 
 def test_invite_json(h: Harness, w: World, a_id: UUID) -> None:  # noqa: F811

@@ -9,15 +9,24 @@ from ...identity.api.consent import RegisterConsents
 from ...shared.api.http import GuardedRoute, IdentityDep, access
 from ...shared.application.fields import CamelBody, EmailField, InviteCode, NameField, PasswordField
 from ...shared.domain.identity import Role
-from ..application.invites import CreateInvite, DisableInvite, JoinClass, PreviewInvite, RegisterStudent
+from ..application.invites import (
+    CreateInvite,
+    DisableInvite,
+    JoinClass,
+    ListInvites,
+    PreviewInvite,
+    RegisterStudent,
+)
 
 router = APIRouter(route_class=GuardedRoute)
 LIMIT = 20
 TEACHER: tuple[Role, ...] = ("teacher",)
+MEMBERS: tuple[Role, ...] = ("teacher", "student")
 
 
 @dataclass(frozen=True)
 class InviteUseCases:
+    list: ListInvites
     create: CreateInvite
     disable: DisableInvite
     preview: PreviewInvite
@@ -45,8 +54,14 @@ class RegisterBody(CamelBody):
     consents: RegisterConsents
 
 
+@router.get("/api/classes/{id}/invites")
+@access(MEMBERS)
+def list_invites(id: UUID, use: UseCases, identity: IdentityDep) -> Any:
+    return use.list(identity, id)
+
+
 @router.post("/api/classes/{id}/invites", status_code=201)
-@access(TEACHER)
+@access(MEMBERS)
 def create_invite(id: UUID, body: InviteBody, use: UseCases, identity: IdentityDep) -> Any:
     return use.create(identity, id, body.expires_in_days)
 
