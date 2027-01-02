@@ -37,6 +37,12 @@ https://{$SITE_ADDRESS} {
 		read_timeout 30s 50000
 	}
 
+	# Dedicated async class-chat service (HTTP + WebSocket Upgrade). Must precede /api/* so
+	# existing tutoring routes (/api/chat/config, /api/chat) continue going to api:3000.
+	handle /api/class-chat/* {
+		reverse_proxy chat:3001
+	}
+
 	# X-Forwarded-For from a browser is dropped, because no `trusted_proxies` is set.
 	handle /api/* {
 		# The largest file the app takes, 30 MB. More is refused before it reaches the API, with the

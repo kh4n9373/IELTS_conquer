@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from uuid import UUID
 
+from ...shared.application.events import CONTROL_CHANNEL, EventPublisher, NoopEventPublisher
 from ...shared.domain.clock import Clock
 from ...shared.domain.errors import DomainError
 from ...shared.domain.identity import Identity
@@ -93,8 +94,10 @@ class RenameClass:
 @dataclass(frozen=True)
 class ArchiveClass:
     begin: Begin
+    events: EventPublisher = NoopEventPublisher()
 
     def __call__(self, identity: Identity, class_id: UUID) -> None:
+        archived = False
         with self.begin(identity) as work:
             cls = work.classes.lock(class_id)
             if cls is None:
@@ -104,6 +107,9 @@ class ArchiveClass:
                 return
             work.classes.archive(class_id)
             work.audit(action="class.archive", entity="class", entity_id=class_id)
+            archived = True
+        if archived:
+            self.events.publish(CONTROL_CHANNEL, {"type": "class_archived", "class_id": str(class_id)})
 
 
 @dataclass(frozen=True)
@@ -146,6 +152,7 @@ class AddTeacher:
 @dataclass(frozen=True)
 class RemoveTeacher:
     begin: Begin
+    events: EventPublisher = NoopEventPublisher()
 
     def __call__(self, identity: Identity, class_id: UUID, teacher_id: UUID) -> None:
         with self.begin(identity) as work:
@@ -165,6 +172,10 @@ class RemoveTeacher:
                 entity_id=class_id,
                 after={"teacherId": str(teacher_id)},
             )
+        self.events.publish(
+            CONTROL_CHANNEL,
+            {"type": "member_removed", "class_id": str(class_id), "user_id": str(teacher_id)},
+        )
 
 
 @dataclass(frozen=True)
@@ -173,6 +184,7 @@ class RemoveStudent:
 
     begin: Begin
     now: Clock
+    events: EventPublisher = NoopEventPublisher()
 
     def __call__(self, identity: Identity, class_id: UUID, student_id: UUID) -> None:
         with self.begin(identity) as work:
@@ -184,6 +196,10 @@ class RemoveStudent:
                 entity_id=class_id,
                 after={"studentId": str(student_id)},
             )
+        self.events.publish(
+            CONTROL_CHANNEL,
+            {"type": "member_removed", "class_id": str(class_id), "user_id": str(student_id)},
+        )
 
 
 @dataclass(frozen=True)

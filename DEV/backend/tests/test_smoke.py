@@ -96,7 +96,13 @@ def test_an_address_that_cannot_be_read_is_not_printed(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(
     ("open_port", "result"),
-    [("none", "ĐẠT        Cổng"), (":15432/", "có: 15432)"), (":3000/", "có: 3000)")],
+    [
+        ("none", "ĐẠT        Cổng"),
+        (":15432/", "có: 15432)"),
+        (":3000/", "có: 3000)"),
+        (":3001/", "có: 3001)"),
+        (":6379/", "có: 6379)"),
+    ],
 )
 def test_a_port_that_answers_from_outside_is_named(tmp_path: Path, open_port: str, result: str) -> None:
     answers = f"*time_connect*{open_port}*) echo 0.012 ;; *time_connect*) echo 0.000000 ;;"

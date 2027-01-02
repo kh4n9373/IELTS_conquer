@@ -78,7 +78,7 @@ class AttemptStore(Protocol):
     """One transaction under the student's identity. Every method refuses an attempt that is not the
     student's own, and one of a class the student was removed from."""
 
-    def start(self, assignment_id: UUID, at: datetime, device: str) -> UUID: ...
+    def start(self, assignment_id: UUID, at: datetime, device: str) -> tuple[UUID, str]: ...
 
     def claim(self, attempt_id: UUID, at: datetime) -> str:
         """A new writer token. The one before stops working."""

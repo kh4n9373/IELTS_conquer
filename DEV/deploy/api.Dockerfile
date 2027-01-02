@@ -8,6 +8,7 @@ WORKDIR /app/backend
 COPY backend/pyproject.toml backend/uv.lock ./
 RUN uv sync --locked --no-dev --no-install-project
 COPY backend/npa_api npa_api
+COPY backend/npa_chat npa_chat
 RUN uv sync --locked --no-dev
 
 FROM python:3.13-slim

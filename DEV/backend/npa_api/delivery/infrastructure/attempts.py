@@ -12,25 +12,38 @@ from ..application.ports import Answer, Row
 from ..domain.attempt import GRACE_SECONDS
 
 
-def has_open_attempt(tx: Conn, cutoff: datetime) -> bool:
+def has_open_attempt(tx: Conn, cutoff: datetime, *, mode: str | None = None) -> bool:
     """Whether the caller has an attempt in progress with a deadline at `cutoff` or later."""
-    found = tx.execute(
-        """select 1 from attempts where student_id = app.user_id()
-           and status = 'in_progress' and deadline_at >= %s limit 1""",
-        (cutoff,),
-    ).fetchone()
+    if mode is None:
+        found = tx.execute(
+            """select 1 from attempts where student_id = app.user_id()
+               and status = 'in_progress' and deadline_at >= %s limit 1""",
+            (cutoff,),
+        ).fetchone()
+    else:
+        found = tx.execute(
+            """select 1 from attempts where student_id = app.user_id()
+               and status = 'in_progress' and mode = %s and deadline_at >= %s limit 1""",
+            (mode, cutoff),
+        ).fetchone()
     return found is not None
+
+
+def has_open_exam_attempt(tx: Conn, cutoff: datetime) -> bool:
+    """True iff the caller has an in-progress `exam` attempt within deadline + grace."""
+    return has_open_attempt(tx, cutoff, mode="exam")
 
 
 class PostgresAttempts:
     def __init__(self, tx: Conn) -> None:
         self.tx = tx
 
-    def start(self, assignment_id: UUID, at: datetime, device: str) -> UUID:
+    def start(self, assignment_id: UUID, at: datetime, device: str) -> tuple[UUID, str]:
         attempt_id: UUID = self._call(
             "select app.attempt_start(%s, %s, %s) as out", assignment_id, at, device
         )
-        return attempt_id
+        mode: str = self._call("select mode as out from assignments where id = %s", assignment_id)
+        return attempt_id, mode
 
     def claim(self, attempt_id: UUID, at: datetime) -> str:
         token: str = self._call("select app.attempt_claim(%s, %s) as out", attempt_id, at)

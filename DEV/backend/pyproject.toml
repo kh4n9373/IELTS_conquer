@@ -12,11 +12,14 @@ dependencies = [
   "pydantic>=2.9",
   "pypdf[crypto]>=7.1.1",
   "pypdfium2>=5.15.2",
+  "redis>=5.2",
   "uvicorn>=0.32",
+  "websockets>=14.0",
 ]
 
 [project.scripts]
 npa-api = "npa_api.server:main"
+npa-chat = "npa_chat.server:main"
 npa-migrate = "npa_api.cli:migrate_command"
 npa-create-admin = "npa_api.cli:create_admin_command"
 npa-password-link = "npa_api.cli:password_link_command"
@@ -40,7 +43,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["npa_api"]
+packages = ["npa_api", "npa_chat"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -64,7 +67,7 @@ select = ["E", "F", "I", "B", "UP", "S"]
 ignore = ["B008"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["npa_api", "conftest"]
+known-first-party = ["npa_api", "npa_chat", "conftest"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S"]
@@ -75,7 +78,7 @@ known-first-party = ["npa_api", "conftest"]
 [tool.mypy]
 python_version = "3.13"
 strict = true
-packages = ["npa_api"]
+packages = ["npa_api", "npa_chat"]
 
 [[tool.mypy.overrides]]
 # pypdfium2 ships no type information.
