@@ -44,6 +44,14 @@ MATRIX: dict[str, tuple[Any, int | None]] = {
     "GET /api/classes/{id}/teachers": (None, 404),
     "POST /api/classes/{id}/teachers": ({"email": "b@test.local"}, 404),
     "DELETE /api/classes/{id}/teachers/{teacherId}": (None, 404),
+    "GET /api/classes/{id}/files/tree": (None, 404),
+    "POST /api/classes/{id}/folders": ({"name": "Hacked"}, 404),
+    "PATCH /api/classes/{id}/folders/{folderId}": ({"name": "Hacked"}, 404),
+    "DELETE /api/classes/{id}/folders/{folderId}": (None, 404),
+    "POST /api/classes/{id}/files": (None, 404),
+    "GET /api/classes/{id}/files/{fileId}/url": (None, 404),
+    "DELETE /api/classes/{id}/files/{fileId}": (None, 404),
+    "PATCH /api/admin/classes/{id}/quota": ({"quotaBytes": 1000}, 403),
     "GET /api/classes/{id}/invites": (None, 404),
     "POST /api/classes/{id}/invites": ({"expiresInDays": 7}, 404),
     "POST /api/invites/{id}/disable": (None, 404),
@@ -131,6 +139,8 @@ class World:
             .replace("{id}", self.class_id)
             .replace("{studentId}", self.student_id)
             .replace("{teacherId}", self.teacher_id)
+            .replace("{folderId}", self.attempt_id)
+            .replace("{fileId}", self.attempt_id)
             .replace("{code}", self.code)
             .replace("{number}", "1")
         )

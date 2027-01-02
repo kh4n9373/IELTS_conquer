@@ -18,6 +18,7 @@ from .bootstrap import (
     assignment_use_cases,
     attempt_use_cases,
     chat_use_cases,
+    class_file_use_cases,
     classroom_use_cases,
     file_use_cases,
     identity_use_cases,
@@ -28,6 +29,7 @@ from .bootstrap import (
     test_use_cases,
 )
 from .classroom.api import classes, invites
+from .classroom.api import files as class_files
 from .delivery.api import assignments as delivery_assignments
 from .delivery.api import attempts as delivery_attempts
 from .identity.api import admin, auth, consent, profile
@@ -60,6 +62,9 @@ DISCARD_SECONDS = 30
 # a caller without a session before any of the body is read.
 UPLOAD_PATH = re.compile(
     r"/api/(me/photo|tests/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/(pdf|key-source))"
+)
+CLASS_FILE_UPLOAD_PATH = re.compile(
+    r"/api/classes/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/files"
 )
 
 # Imported exam JSON (1 MB of text, escaped inside a JSON string) and its step-2 edits.
@@ -102,6 +107,9 @@ class BodyLimit:
             await self.app(scope, receive, send)
             return
         if scope["method"] == "PUT" and UPLOAD_PATH.fullmatch(scope["path"]):
+            await self.app(scope, receive, send)
+            return
+        if scope["method"] == "POST" and CLASS_FILE_UPLOAD_PATH.fullmatch(scope["path"]):
             await self.app(scope, receive, send)
             return
         request = Request(scope)
@@ -172,6 +180,7 @@ def build_app(
     app.state.consent = identity.consent
     app.state.teachers = identity.teachers
     app.state.classes, app.state.invites = classroom_use_cases(pool, now)
+    app.state.class_files = class_file_use_cases(pool, now, store)
     app.state.tests = test_use_cases(pool, now)
     app.state.files = file_use_cases(pool, now, store)
     app.state.answer_keys = key_use_cases(pool, now, store, explanations)
@@ -216,6 +225,7 @@ def build_app(
         profile,
         admin,
         classes,
+        class_files,
         invites,
         consent,
         tests,

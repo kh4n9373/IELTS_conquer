@@ -59,6 +59,14 @@ PATCH /api/classes/{id}/members/{studentId}/permissions: teacher admin
 GET /api/classes/{id}/teachers: teacher student admin
 POST /api/classes/{id}/teachers: teacher admin
 DELETE /api/classes/{id}/teachers/{teacherId}: teacher admin
+GET /api/classes/{id}/files/tree: teacher student
+POST /api/classes/{id}/folders: teacher student
+PATCH /api/classes/{id}/folders/{folderId}: teacher student
+DELETE /api/classes/{id}/folders/{folderId}: teacher student
+POST /api/classes/{id}/files: teacher student
+GET /api/classes/{id}/files/{fileId}/url: teacher student
+DELETE /api/classes/{id}/files/{fileId}: teacher student
+PATCH /api/admin/classes/{id}/quota: admin
 GET /api/classes/{id}/invites: teacher student
 POST /api/classes/{id}/invites: teacher student
 POST /api/invites/{id}/disable: teacher
