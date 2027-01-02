@@ -234,3 +234,34 @@ def test_class_member_names_helper_and_attachment_position_cap(db: TestDb, w: Ch
                 "insert into message_attachments (message_id, file_id, position) values (%s, %s, 5)",
                 (msg_id, fid),
             )
+
+
+def test_class_member_profiles_helper_returns_avatars_and_hides_from_outsiders(
+    db: TestDb, w: ChatRtWorld
+) -> None:
+    teacher_avatar = "https://lh3.googleusercontent.com/a/rls-owner=s96-c"
+    student_avatar = "https://lh3.googleusercontent.com/a/rls-student=s96-c"
+    with db.owner_pool.connection() as conn:
+        conn.execute("update users set avatar_url = %s where id = %s", (teacher_avatar, w.owner.user_id))
+        conn.execute("update users set avatar_url = %s where id = %s", (student_avatar, w.student.user_id))
+        conn.commit()
+
+    # Enrolled student gets (user_id, display_name, role, avatar_url) with no email/phone columns
+    with with_identity(db.app_pool, w.student) as tx:
+        rows = tx.execute("select * from app.class_member_profiles(%s)", (w.class_id,)).fetchall()
+        assert len(rows) == 5
+        assert set(rows[0].keys()) == {"user_id", "display_name", "role", "avatar_url"}
+        by_uid = {r["user_id"]: r["avatar_url"] for r in rows}
+        assert by_uid[w.owner.user_id] == teacher_avatar
+        assert by_uid[w.student.user_id] == student_avatar
+        assert by_uid[w.co_teacher.user_id] is None
+
+    # Outsider and unset app.user_id() get 0 rows
+    with with_identity(db.app_pool, w.outsider_student) as tx:
+        assert tx.execute("select * from app.class_member_profiles(%s)", (w.class_id,)).fetchall() == []
+
+    for role in ("npa_teacher", "npa_student"):
+        with db.app_pool.connection() as conn:
+            conn.execute(f"set local role {role}")
+            assert conn.execute("select * from app.class_member_profiles(%s)", (w.class_id,)).fetchall() == []
+            conn.rollback()

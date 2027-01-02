@@ -107,6 +107,7 @@ class PostgresClasses:
     def members(self, class_id: UUID) -> list[Row]:
         return self.tx.execute(
             """select u.id, u.email, u.display_name as "displayName",
+                      u.avatar_url as "avatarUrl",
                       m.joined_at as "joinedAt", m.permissions
                from class_members m join users u on u.id = m.student_id
                where m.class_id = %s and m.removed_at is null order by m.joined_at""",
@@ -138,6 +139,7 @@ class PostgresClasses:
     def teachers(self, class_id: UUID) -> list[Row]:
         return self.tx.execute(
             """select u.id, u.email, u.display_name as "displayName",
+                      u.avatar_url as "avatarUrl",
                       ct.role, ct.created_at as "createdAt"
                from class_teachers ct
                join users u on u.id = ct.teacher_id

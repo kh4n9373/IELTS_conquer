@@ -47,13 +47,22 @@ async def _cleanup_storage_keys(store: FileStore | None, keys: list[str]) -> Non
             log.warning("Failed to delete chat attachment from storage: %s", key, exc_info=True)
 
 
-async def _member_names_map(tx: AsyncConn, class_id: UUID) -> dict[str, tuple[str, str]]:
+async def _member_profiles_map(
+    tx: AsyncConn, class_id: UUID
+) -> dict[str, tuple[str, str, str | None]]:
     cur = await tx.execute(
-        "select user_id, display_name, role from app.class_member_names(%s)",
+        "select user_id, display_name, role, avatar_url from app.class_member_profiles(%s)",
         (class_id,),
     )
     rows = await cur.fetchall()
-    return {str(r["user_id"]): (str(r["display_name"]), str(r["role"])) for r in rows}
+    return {
+        str(r["user_id"]): (
+            str(r["display_name"]),
+            str(r["role"]),
+            str(r["avatar_url"]) if r["avatar_url"] is not None else None,
+        )
+        for r in rows
+    }
 
 
 async def _hydrate_messages(
@@ -62,7 +71,7 @@ async def _hydrate_messages(
     if not rows:
         return []
     msg_ids = [r["id"] for r in rows]
-    names = await _member_names_map(tx, class_id)
+    profiles = await _member_profiles_map(tx, class_id)
 
     # Batch-fetch attachments
     att_cur = await tx.execute(
@@ -118,7 +127,7 @@ async def _hydrate_messages(
         )
         for rep in await rep_cur.fetchall():
             rep_sender = str(rep["sender_id"]) if rep["sender_id"] else None
-            rep_name = names.get(rep_sender, ("", ""))[0] if rep_sender else "AI"
+            rep_name = profiles.get(rep_sender, ("", "", None))[0] if rep_sender else "AI"
             reply_map[rep["id"]] = {
                 "id": str(rep["id"]),
                 "seq": int(rep["seq"]),
@@ -131,8 +140,10 @@ async def _hydrate_messages(
     result: list[Row] = []
     for r in rows:
         sender_id_str = str(r["sender_id"]) if r["sender_id"] else None
-        sender_name, sender_role = (
-            names.get(sender_id_str, ("", "")) if sender_id_str else ("Trợ lý AI", "ai")
+        sender_name, sender_role, sender_avatar_url = (
+            profiles.get(sender_id_str, ("", "", None))
+            if sender_id_str
+            else ("Trợ lý AI", "ai", None)
         )
         result.append(
             {
@@ -142,6 +153,7 @@ async def _hydrate_messages(
                 "senderKind": str(r["sender_kind"]),
                 "senderName": sender_name,
                 "senderRole": sender_role,
+                "senderAvatarUrl": sender_avatar_url,
                 "clientMsgId": str(r["client_msg_id"]) if r["client_msg_id"] else None,
                 "seq": int(r["seq"]),
                 "body": "" if r["deleted_at"] is not None else str(r["body"]),
@@ -786,7 +798,7 @@ async def fetch_ai_context_messages(
         if ch is None:
             raise ChatError("not_found", 404)
         class_id: UUID = ch["class_id"]
-        names = await _member_names_map(tx, class_id)
+        profiles = await _member_profiles_map(tx, class_id)
         cur = await tx.execute(
             """select sender_id, sender_kind, body
                from messages
@@ -805,7 +817,7 @@ async def fetch_ai_context_messages(
         if sender_kind == "ai" or r["sender_id"] is None:
             name, role = "Trợ lý AI", "ai"
         else:
-            name, role = names.get(str(r["sender_id"]), ("Thành viên", "student"))
+            name, role, _ = profiles.get(str(r["sender_id"]), ("Thành viên", "student", None))
         out.append(
             ChatContextMessage(
                 sender_kind=sender_kind,
