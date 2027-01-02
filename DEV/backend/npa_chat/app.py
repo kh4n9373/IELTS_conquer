@@ -19,6 +19,7 @@ from npa_api.shared.domain.clock import Clock
 from npa_api.shared.domain.identity import Identity
 from npa_api.shared.infrastructure.events import CONTROL_CHANNEL
 
+from .ai import ClassAiError, ClassAiStreamer, should_trigger_ai
 from .db import (
     AsyncPool,
     async_session_identity,
@@ -29,17 +30,24 @@ from .db import (
 )
 from .hub import EXAM_LOCKED_CLOSE_CODE, TYPING_CHANNEL, ClientConnection, ConnectionHub
 from .protocol import (
+    AI_CLASS_RATE_LIMIT,
+    AI_CONTEXT_LIMIT,
+    AI_RATE_LIMIT_WINDOW_SECONDS,
+    AI_STUDENT_RATE_LIMIT,
     CHAT_EVENTS_CHANNEL,
     RATE_LIMIT_MAX_MESSAGES,
     RATE_LIMIT_WINDOW_SECONDS,
     ChatError,
+    uuid7,
 )
 from .redis_client import ChatRedis
 from .repo import (
     check_channel_can_upload,
+    create_ai_message,
     create_message,
     delete_message,
     edit_message,
+    fetch_ai_context_messages,
     list_messages,
     list_user_channels,
     mark_channel_read,
@@ -78,6 +86,14 @@ def _ticket_key(ticket: str) -> str:
 
 def _rate_limit_key(user_id: UUID | str) -> str:
     return f"{RATE_LIMIT_PREFIX}{user_id}"
+
+
+def _ai_class_rate_limit_key(class_id: UUID | str) -> str:
+    return f"rl:ai:class:{class_id}"
+
+
+def _ai_user_rate_limit_key(user_id: UUID | str) -> str:
+    return f"rl:ai:user:{user_id}"
 
 
 def _require_uuid(raw: Any) -> UUID:
@@ -125,9 +141,11 @@ def build_chat_app(
     public_url: str,
     now: Clock | None = None,
     store: FileStore | None = None,
+    ai_streamer: ClassAiStreamer | None = None,
 ) -> FastAPI:
     clock = now or (lambda: datetime.now(UTC))
     hub = ConnectionHub()
+    background_tasks: set[asyncio.Task[None]] = set()
 
     async def _require_identity(request: Request) -> Identity:
         token = request.cookies.get(SESSION_COOKIE)
@@ -142,6 +160,111 @@ def build_chat_app(
 
     async def _publish_chat_event(event: dict[str, Any]) -> None:
         await redis.publish(CHAT_EVENTS_CHANNEL, json.dumps(event))
+
+    async def _run_ai_stream(
+        identity: Identity,
+        channel_uuid: UUID,
+        trigger_msg_uuid: UUID,
+        stream_id: str,
+    ) -> None:
+        channel_id_str = str(channel_uuid)
+        trigger_id_str = str(trigger_msg_uuid)
+        if ai_streamer is None:
+            return
+        await _publish_chat_event(
+            {
+                "type": "ai.thinking",
+                "channelId": channel_id_str,
+                "streamId": stream_id,
+                "replyToId": trigger_id_str,
+            }
+        )
+        try:
+            context = await fetch_ai_context_messages(
+                pool, identity, channel_uuid, limit=AI_CONTEXT_LIMIT
+            )
+            parts: list[str] = []
+            async for delta in ai_streamer.stream(context):
+                if not delta:
+                    continue
+                parts.append(delta)
+                await _publish_chat_event(
+                    {
+                        "type": "ai.chunk",
+                        "channelId": channel_id_str,
+                        "streamId": stream_id,
+                        "delta": delta,
+                    }
+                )
+            full_text = "".join(parts).strip()
+            if not full_text:
+                raise ClassAiError("ai_empty_reply")
+            ai_message = await create_ai_message(
+                pool,
+                identity,
+                channel_id=channel_uuid,
+                body=full_text,
+                reply_to_id=trigger_msg_uuid,
+            )
+            await _publish_chat_event(
+                {
+                    "type": "message.created",
+                    "channelId": channel_id_str,
+                    "streamId": stream_id,
+                    "message": ai_message,
+                }
+            )
+        except asyncio.CancelledError:
+            raise
+        except ClassAiError as err:
+            await _publish_chat_event(
+                {
+                    "type": "ai.error",
+                    "channelId": channel_id_str,
+                    "streamId": stream_id,
+                    "replyToId": trigger_id_str,
+                    "code": err.code,
+                }
+            )
+        except ChatError as err:
+            await _publish_chat_event(
+                {
+                    "type": "ai.error",
+                    "channelId": channel_id_str,
+                    "streamId": stream_id,
+                    "replyToId": trigger_id_str,
+                    "code": err.code,
+                }
+            )
+        except Exception as err:
+            log.warning("Class AI background stream failed (%s)", type(err).__name__)
+            await _publish_chat_event(
+                {
+                    "type": "ai.error",
+                    "channelId": channel_id_str,
+                    "streamId": stream_id,
+                    "replyToId": trigger_id_str,
+                    "code": "ai_provider_error",
+                }
+            )
+
+    def _spawn_ai_stream(
+        identity: Identity,
+        channel_uuid: UUID,
+        trigger_msg_uuid: UUID,
+    ) -> None:
+        stream_id = str(uuid7())
+        task = asyncio.create_task(
+            _run_ai_stream(identity, channel_uuid, trigger_msg_uuid, stream_id)
+        )
+        background_tasks.add(task)
+
+        def _done(t: asyncio.Task[None]) -> None:
+            background_tasks.discard(t)
+            if not t.cancelled() and t.exception() is not None:
+                log.warning("Unhandled AI stream task error (%s)", type(t.exception()).__name__)
+
+        task.add_done_callback(_done)
 
     async def _redis_listener() -> None:
         while True:
@@ -174,6 +297,11 @@ def build_chat_app(
         try:
             yield
         finally:
+            for task in list(background_tasks):
+                task.cancel()
+            for task in list(background_tasks):
+                with suppress(asyncio.CancelledError):
+                    await task
             listener.cancel()
             with suppress(asyncio.CancelledError):
                 await listener
@@ -480,6 +608,50 @@ def build_chat_app(
                                 "message": created,
                             }
                         )
+                        ask_ai = bool(msg.get("askAi", msg.get("ask_ai", False)))
+                        if should_trigger_ai(created["body"], ask_ai=ask_ai):
+                            if ai_streamer is None:
+                                await websocket.send_json(
+                                    {
+                                        "type": "ai.error",
+                                        "channelId": created["channelId"],
+                                        "replyToId": created["id"],
+                                        "code": "ai_disabled",
+                                        "message": "Trợ lý AI trong chat lớp đang tắt.",
+                                    }
+                                )
+                            else:
+                                class_id_str = conn.channels.get(str(created["channelId"])) or str(
+                                    created["channelId"]
+                                )
+                                student_ok = True
+                                if identity.role == "student":
+                                    student_ok = await redis.check_rate_limit(
+                                        _ai_user_rate_limit_key(identity.user_id),
+                                        AI_STUDENT_RATE_LIMIT,
+                                        AI_RATE_LIMIT_WINDOW_SECONDS,
+                                    )
+                                class_ok = (
+                                    await redis.check_rate_limit(
+                                        _ai_class_rate_limit_key(class_id_str),
+                                        AI_CLASS_RATE_LIMIT,
+                                        AI_RATE_LIMIT_WINDOW_SECONDS,
+                                    )
+                                    if student_ok
+                                    else False
+                                )
+                                if not (student_ok and class_ok):
+                                    await websocket.send_json(
+                                        {
+                                            "type": "ai.error",
+                                            "channelId": created["channelId"],
+                                            "replyToId": created["id"],
+                                            "code": "ai_rate_limited",
+                                            "message": "Đã đạt giới hạn lượt hỏi AI trong giờ này.",
+                                        }
+                                    )
+                                else:
+                                    _spawn_ai_stream(identity, channel_uuid, UUID(created["id"]))
         except WebSocketDisconnect:
             pass
         finally:

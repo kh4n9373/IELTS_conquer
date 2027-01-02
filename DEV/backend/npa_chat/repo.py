@@ -15,10 +15,13 @@ from npa_api.shared.application.files import FileStore
 from npa_api.shared.domain.errors import DomainError
 from npa_api.shared.domain.identity import Identity
 
+from .ai import ChatContextMessage
 from .db import AsyncConn, AsyncPool, with_async_identity
 from .protocol import (
+    AI_CONTEXT_LIMIT,
     ALLOWED_REACTIONS,
     MAX_ATTACHMENTS_PER_MESSAGE,
+    MAX_MESSAGE_BODY_LEN,
     ChatError,
     sanitize_message_body,
     uuid7,
@@ -766,3 +769,95 @@ async def toggle_channel_mute(
             "classId": str(row["class_id"]),
             "mutedForStudents": bool(res["muted_for_students"]),
         }
+
+
+async def fetch_ai_context_messages(
+    pool: AsyncPool,
+    identity: Identity,
+    channel_id: UUID,
+    *,
+    limit: int = AI_CONTEXT_LIMIT,
+) -> list[ChatContextMessage]:
+    """Fetches at most `limit` (1..15) recent non-deleted text messages of this channel only."""
+    clamped = max(1, min(limit, AI_CONTEXT_LIMIT))
+    async with with_async_identity(pool, identity) as tx:
+        ch_cur = await tx.execute("select class_id from channels where id = %s", (channel_id,))
+        ch = await ch_cur.fetchone()
+        if ch is None:
+            raise ChatError("not_found", 404)
+        class_id: UUID = ch["class_id"]
+        names = await _member_names_map(tx, class_id)
+        cur = await tx.execute(
+            """select sender_id, sender_kind, body
+               from messages
+               where channel_id = %s
+                 and deleted_at is null
+                 and body <> ''
+               order by seq desc
+               limit %s""",
+            (channel_id, clamped),
+        )
+        rows = await cur.fetchall()
+    rows.reverse()
+    out: list[ChatContextMessage] = []
+    for r in rows:
+        sender_kind = str(r["sender_kind"])
+        if sender_kind == "ai" or r["sender_id"] is None:
+            name, role = "Trợ lý AI", "ai"
+        else:
+            name, role = names.get(str(r["sender_id"]), ("Thành viên", "student"))
+        out.append(
+            ChatContextMessage(
+                sender_kind=sender_kind,
+                sender_name=name,
+                sender_role=role,
+                body=str(r["body"]),
+            )
+        )
+    return out
+
+
+async def create_ai_message(
+    pool: AsyncPool,
+    identity: Identity,
+    *,
+    channel_id: UUID,
+    body: str,
+    reply_to_id: UUID | None = None,
+) -> Row:
+    """Persists a single complete AI reply with atomic channel `seq` and `sender_kind = 'ai'`."""
+    cleaned = body.replace("\x00", "").strip()[:MAX_MESSAGE_BODY_LEN]
+    if not cleaned:
+        raise ChatError("empty_message", 400)
+    async with with_async_identity(pool, identity) as tx:
+        ch_cur = await tx.execute(
+            """select ch.id, ch.class_id, c.status
+               from channels ch
+               join classes c on c.id = ch.class_id
+               where ch.id = %s""",
+            (channel_id,),
+        )
+        ch = await ch_cur.fetchone()
+        if ch is None:
+            raise ChatError("not_found", 404)
+        if ch["status"] != "active":
+            raise ChatError("class_archived", 409)
+        class_id: UUID = ch["class_id"]
+
+        seq_cur = await tx.execute("select app.next_channel_seq(%s) as seq", (channel_id,))
+        seq_row = await seq_cur.fetchone()
+        if seq_row is None or seq_row["seq"] is None:
+            raise ChatError("forbidden", 403)
+        seq = int(seq_row["seq"])
+        msg_id = uuid7()
+        ins_cur = await tx.execute(
+            """insert into messages
+                 (id, channel_id, sender_id, sender_kind, client_msg_id, seq, body, reply_to_id)
+               values (%s, %s, NULL, 'ai', NULL, %s, %s, %s)
+               returning id, channel_id, sender_id, sender_kind, client_msg_id, seq, body,
+                         reply_to_id, is_pinned, edited_at, deleted_at, created_at""",
+            (msg_id, channel_id, seq, cleaned, reply_to_id),
+        )
+        [created] = await ins_cur.fetchall()
+        [hydrated] = await _hydrate_messages(tx, class_id, [created], identity.user_id)
+        return hydrated

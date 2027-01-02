@@ -188,7 +188,7 @@ def test_the_example_settings_hold_no_secret() -> None:
 
 def test_the_example_settings_leave_every_ai_switch_off() -> None:
     for path in (DEPLOY / ".env.example", DEPLOY.parent / ".env.example"):
-        for name in ("AI_EXPLANATIONS", "AI_CHAT", "AI_REVIEW_CHAT"):
+        for name in ("AI_EXPLANATIONS", "AI_CHAT", "AI_REVIEW_CHAT", "AI_CLASS_CHAT"):
             assert re.search(rf"^{name}=$", path.read_text("utf-8"), re.MULTILINE), (path, name)
 
 
@@ -230,9 +230,20 @@ def test_chat_and_redis_are_isolated_from_api_and_ephemeral(compose: Any) -> Non
     assert chat["environment"]["S3_BUCKET"] == "npa-files"
     assert chat["environment"]["S3_ACCESS_KEY"] == SECRETS["S3_ACCESS_KEY"]
     assert chat["environment"]["S3_SECRET_KEY"] == SECRETS["S3_SECRET_KEY"]
+    assert chat["environment"]["AI_CLASS_CHAT"] == ""
+    assert chat["environment"]["GEMINI_API_KEY"] == ""
+    assert chat["environment"]["GEMINI_MODEL"] == ""
     assert "DATABASE_OWNER_URL" not in chat["environment"]
     assert set(chat["depends_on"]) == {"migrate", "minio-init", "redis"}
     assert chat["depends_on"]["minio-init"]["condition"] == "service_completed_successfully"
+
+    on = json.loads(
+        config({**SETTINGS, "AI_CLASS_CHAT": "1", "GEMINI_API_KEY": "k", "GEMINI_MODEL": "m"}).stdout
+    )
+    chat_on = on["services"]["chat"]["environment"]
+    assert chat_on["AI_CLASS_CHAT"] == "1"
+    assert chat_on["GEMINI_API_KEY"] == "k"
+    assert chat_on["GEMINI_MODEL"] == "m"
 
 
 def test_caddyfile_routes_class_chat_before_api_without_conflicting_with_tutoring_chat() -> None:
