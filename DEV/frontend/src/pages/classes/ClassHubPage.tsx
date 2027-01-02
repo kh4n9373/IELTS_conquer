@@ -3,11 +3,13 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { useMe } from '../../app/session';
 import { ErrorAlert, Icon, Loading, useConfirm } from '../../components/ui';
+import { classChatApi } from '../../lib/class-chat-api';
+import { unreadByClass } from '../../lib/class-chat-utils';
 import { classHubApi } from '../../lib/class-hub-api';
 import { classMonogram, classTileColor } from '../../lib/class-hub-utils';
 import { useI18n } from '../../lib/i18n';
 import { AssignmentsTab } from './AssignmentsTab';
-import { ChatPlaceholderTab, type ChatChannelKind } from './ChatPlaceholderTab';
+import { ChatTab, type ChatChannelKind } from './ChatTab';
 import { FilesTab } from './FilesTab';
 import { MembersTab } from './MembersTab';
 
@@ -59,6 +61,17 @@ export function ClassHubPage() {
     queryFn: () => classHubApi.listTeachers(id),
     enabled: id !== '',
   });
+
+  const chatChannels = useQuery({
+    queryKey: ['chat-channels'],
+    queryFn: classChatApi.listChannels,
+    retry: false,
+    refetchInterval: 30_000,
+  });
+
+  const refreshChannels = () => {
+    client.invalidateQueries({ queryKey: ['chat-channels'] });
+  };
 
   const refreshClass = () => {
     client.invalidateQueries({ queryKey: ['class', id] });
@@ -118,6 +131,8 @@ export function ClassHubPage() {
   const isTeacher = me.role === 'teacher';
   const canArchive = isActive && (cls.myRole === 'owner' || me.role === 'admin');
   const otherClasses = (classes.data ?? []).filter((c) => c.id !== cls.id);
+  const unreadMap = unreadByClass(chatChannels.data ?? []);
+  const currentUnread = unreadMap[cls.id] ?? 0;
 
   const sectionTitle = () => {
     switch (tab) {
@@ -212,6 +227,14 @@ export function ClassHubPage() {
               <span className="ch-sb-ic" aria-hidden="true">#</span>
               <span className="ch-sb-item-label">{t.classes.channelGeneral}</span>
             </span>
+            {currentUnread > 0 && (
+              <span
+                className="ch-sb-count"
+                aria-label={t.classes.chat.unreadLabel(currentUnread)}
+              >
+                {currentUnread > 99 ? '99+' : currentUnread}
+              </span>
+            )}
           </button>
 
           <button
@@ -246,6 +269,14 @@ export function ClassHubPage() {
                     </span>
                     <span className="ch-sb-item-label">{other.name}</span>
                   </span>
+                  {(unreadMap[other.id] ?? 0) > 0 && (
+                    <span
+                      className="ch-sb-count"
+                      aria-label={t.classes.chat.unreadLabel(unreadMap[other.id]!)}
+                    >
+                      {unreadMap[other.id]! > 99 ? '99+' : unreadMap[other.id]}
+                    </span>
+                  )}
                 </Link>
               ))}
             </>
@@ -354,7 +385,19 @@ export function ClassHubPage() {
               teachersError={teachers.error}
             />
           )}
-          {tab === 'chat' && <ChatPlaceholderTab channel={channel} />}
+          {tab === 'chat' && (
+            <ChatTab
+              cls={cls}
+              me={me}
+              teachers={teachers.data ?? []}
+              channelKind={channel}
+              channels={chatChannels.data ?? []}
+              channelsLoading={chatChannels.isPending}
+              channelsError={chatChannels.error}
+              onChannelsChange={refreshChannels}
+              onGoAssignments={() => selectTab('assignments')}
+            />
+          )}
         </div>
       </section>
 

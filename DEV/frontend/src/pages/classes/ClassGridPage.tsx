@@ -3,6 +3,8 @@ import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
 import { useMe } from '../../app/session';
 import { Empty, ErrorAlert, Icon, Loading } from '../../components/ui';
+import { classChatApi } from '../../lib/class-chat-api';
+import { unreadByClass } from '../../lib/class-chat-utils';
 import { classHubApi } from '../../lib/class-hub-api';
 import { classMonogram, classTileColor } from '../../lib/class-hub-utils';
 import { useI18n } from '../../lib/i18n';
@@ -23,6 +25,15 @@ export function ClassGridPage() {
     queryKey: ['classes'],
     queryFn: classHubApi.listClasses,
   });
+
+  const chatChannels = useQuery({
+    queryKey: ['chat-channels'],
+    queryFn: classChatApi.listChannels,
+    retry: false,
+    refetchInterval: 30_000,
+  });
+
+  const unreadMap = unreadByClass(chatChannels.data ?? []);
 
   const create = useMutation({
     mutationFn: (className: string) => classHubApi.createClass(className),
@@ -150,8 +161,14 @@ export function ClassGridPage() {
                     </span>
                     <div className="ch-class-badges">
                       {archived && <span className="ch-tag-archived">{t.common.archived}</span>}
-                      {/* Unread badge slot — wired to real counts in #387 */}
-                      <span className="ch-unread-slot" hidden aria-hidden="true" />
+                      {(unreadMap[c.id] ?? 0) > 0 && (
+                        <span
+                          className="ch-unread-slot"
+                          aria-label={t.classes.chat.unreadLabel(unreadMap[c.id]!)}
+                        >
+                          {unreadMap[c.id]! > 99 ? '99+' : unreadMap[c.id]}
+                        </span>
+                      )}
                     </div>
                   </div>
                   <div className="ch-class-name">{c.name}</div>

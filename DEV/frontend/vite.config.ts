@@ -35,6 +35,12 @@ export default defineConfig({
     port: 5173,
     // Let students reach the dev server through an ngrok tunnel.
     allowedHosts: ['.ngrok-free.app', '.ngrok.app'],
-    proxy: { '/api': process.env.API_URL ?? 'http://127.0.0.1:3000' },
+    proxy: {
+      '/api/class-chat': {
+        target: process.env.CHAT_URL ?? 'http://127.0.0.1:3001',
+        ws: true,
+      },
+      '/api': process.env.API_URL ?? 'http://127.0.0.1:3000',
+    },
   },
 });
