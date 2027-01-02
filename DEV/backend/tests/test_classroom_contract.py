@@ -136,10 +136,11 @@ def test_class_json(h: Harness, w: World, a_id: UUID) -> None:  # noqa: F811
         "id": sid,
         "email": email,
         "displayName": "Minh",
+        "avatarUrl": None,
         "joinedAt": member["joinedAt"],
         "permissions": [],
     }
-    assert list(member) == ["id", "email", "displayName", "joinedAt", "permissions"]
+    assert list(member) == ["id", "email", "displayName", "avatarUrl", "joinedAt", "permissions"]
     assert datetime.fromisoformat(member["joinedAt"]) == joined
 
     # The student gets the class plus their own permissions: no key for members or invites.
@@ -213,6 +214,31 @@ def test_a_class_shows_its_present_members_in_order_of_joining(h: Harness, w: Wo
         (cid, one),
     )
     assert [m["id"] for m in detail(h, w.a, cid)["members"]] == [two, one]
+
+
+def test_class_members_and_teachers_return_avatar_url(h: Harness, w: World, a_id: UUID) -> None:  # noqa: F811
+    cid = new_class(h, w.a, "Avatar Class")["id"]
+    code = new_invite(h, w.a, cid)["code"]
+    with_pic, _, student_cookie = student_of(h, code)
+    no_pic, _, _ = student_of(h, code)
+
+    co_email = "co-avatar@test.local"
+    co_id = h.create_user(co_email, "teacher")
+    teacher_avatar = "https://lh3.googleusercontent.com/a/teacher-avatar=s96-c"
+    student_avatar = "https://lh3.googleusercontent.com/a/student-avatar=s96-c"
+    h.owner_rows("update users set avatar_url = %s where id = %s", (student_avatar, with_pic))
+    h.owner_rows("update users set avatar_url = %s where id = %s", (teacher_avatar, co_id))
+    assert h.call(w.a, "POST", f"/api/classes/{cid}/teachers", {"email": co_email}).status == 201
+
+    members = detail(h, w.a, cid)["members"]
+    by_member = {m["id"]: m["avatarUrl"] for m in members}
+    assert by_member == {with_pic: student_avatar, no_pic: None}
+
+    for cookie in (w.a, student_cookie):
+        res = h.call(cookie, "GET", f"/api/classes/{cid}/teachers")
+        assert res.status == 200
+        by_teacher = {t["id"]: t["avatarUrl"] for t in res.json}
+        assert by_teacher == {str(a_id): None, str(co_id): teacher_avatar}
 
 
 def test_a_class_shows_its_usable_invites_newest_first(h: Harness, w: World) -> None:  # noqa: F811

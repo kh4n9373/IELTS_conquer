@@ -303,6 +303,7 @@ def test_ai_streaming_lifecycle_persists_single_ai_row_with_seq(h: Harness) -> N
             assert ai_msg["senderKind"] == "ai"
             assert ai_msg["senderId"] is None
             assert ai_msg["senderRole"] == "ai"
+            assert ai_msg["senderAvatarUrl"] is None
             assert ai_msg["replyToId"] == user_msg_id
             assert ai_msg["seq"] == 2
             assert ai_msg["body"] == "Thì hiện tại hoàn thành diễn tả hành động bắt đầu ở quá khứ."

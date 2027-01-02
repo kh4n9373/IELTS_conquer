@@ -784,3 +784,60 @@ def test_rate_limit_10_per_10s_exam_lock_and_archived_readonly(
         )
         assert _drain_until(ws_t, "error")["code"] == "class_archived"
 
+
+def test_messages_search_and_ws_created_include_sender_avatar_url(
+    h: Harness, chat_env: tuple[TestClient, InMemoryChatRedis, FakeClock, FakeFileStore]
+) -> None:
+    client, _, _, _ = chat_env
+    env = _setup_class_with_students(h, "avatar")
+    tc, s1c, s2c = env["tc"], env["s1c"], env["s2c"]
+
+    teacher_avatar = "https://lh3.googleusercontent.com/a/chat-teacher=s96-c"
+    s1_avatar = "https://lh3.googleusercontent.com/a/chat-s1=s96-c"
+    _owner_exec(h, "update users set avatar_url = %s where id = %s", (teacher_avatar, env["teacher_id"]))
+    _owner_exec(h, "update users set avatar_url = %s where id = %s", (s1_avatar, env["s1_id"]))
+
+    with (
+        client.websocket_connect(
+            f"/api/class-chat/ws?ticket={_ticket(client, tc)}", headers={"origin": PUBLIC_URL}
+        ) as ws_t,
+        client.websocket_connect(
+            f"/api/class-chat/ws?ticket={_ticket(client, s1c)}", headers={"origin": PUBLIC_URL}
+        ) as ws_s1,
+        client.websocket_connect(
+            f"/api/class-chat/ws?ticket={_ticket(client, s2c)}", headers={"origin": PUBLIC_URL}
+        ) as ws_s2,
+    ):
+        ch_id = ws_t.receive_json()["channels"][0]["id"]
+        ws_s1.receive_json()
+        ws_s2.receive_json()
+
+        ws_t.send_json(
+            {"type": "message.send", "channelId": ch_id, "clientMsgId": str(uuid4()), "body": "Needle one"}
+        )
+        _drain_until(ws_t, "message.ack")
+        assert _drain_until(ws_t, "message.created")["message"]["senderAvatarUrl"] == teacher_avatar
+        assert _drain_until(ws_s1, "message.created")["message"]["senderAvatarUrl"] == teacher_avatar
+
+        ws_s1.send_json(
+            {"type": "message.send", "channelId": ch_id, "clientMsgId": str(uuid4()), "body": "Needle two"}
+        )
+        _drain_until(ws_s1, "message.ack")
+        assert _drain_until(ws_t, "message.created")["message"]["senderAvatarUrl"] == s1_avatar
+
+        ws_s2.send_json(
+            {"type": "message.send", "channelId": ch_id, "clientMsgId": str(uuid4()), "body": "Needle three"}
+        )
+        _drain_until(ws_s2, "message.ack")
+        assert _drain_until(ws_t, "message.created")["message"]["senderAvatarUrl"] is None
+
+    # GET /messages returns senderAvatarUrl (present and None) for student viewer
+    listed = client.get(f"/api/class-chat/channels/{ch_id}/messages", headers={"cookie": s2c})
+    assert listed.status_code == 200
+    assert [m["senderAvatarUrl"] for m in listed.json()["messages"]] == [teacher_avatar, s1_avatar, None]
+
+    # Search (?q=) also returns senderAvatarUrl
+    searched = client.get(f"/api/class-chat/channels/{ch_id}/messages?q=needle", headers={"cookie": s2c})
+    assert searched.status_code == 200
+    assert [m["senderAvatarUrl"] for m in searched.json()["messages"]] == [teacher_avatar, s1_avatar, None]
+
