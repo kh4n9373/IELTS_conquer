@@ -101,3 +101,10 @@ class ConnectionHub:
         for conn in list(self._by_channel.get(channel_id, ())):
             if conn.user_id_str != sender_id:
                 await conn.send_json_safe(payload)
+
+    async def handle_chat_event(self, event: dict[str, Any]) -> None:
+        channel_id = str(event.get("channelId", ""))
+        if not channel_id:
+            return
+        for conn in list(self._by_channel.get(channel_id, ())):
+            await conn.send_json_safe(event)

@@ -7,12 +7,14 @@ import secrets
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
 from datetime import UTC, datetime
+from typing import Any
 from uuid import UUID
 
-from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
 
 from npa_api.shared.api.http import SESSION_COOKIE
+from npa_api.shared.application.files import FileStore
 from npa_api.shared.domain.clock import Clock
 from npa_api.shared.domain.identity import Identity
 from npa_api.shared.infrastructure.events import CONTROL_CHANNEL
@@ -26,7 +28,27 @@ from .db import (
     user_channels_async,
 )
 from .hub import EXAM_LOCKED_CLOSE_CODE, TYPING_CHANNEL, ClientConnection, ConnectionHub
+from .protocol import (
+    CHAT_EVENTS_CHANNEL,
+    RATE_LIMIT_MAX_MESSAGES,
+    RATE_LIMIT_WINDOW_SECONDS,
+    ChatError,
+)
 from .redis_client import ChatRedis
+from .repo import (
+    check_channel_can_upload,
+    create_message,
+    delete_message,
+    edit_message,
+    list_messages,
+    list_user_channels,
+    mark_channel_read,
+    toggle_channel_mute,
+    toggle_pin_message,
+    toggle_reaction,
+    upload_chat_attachments,
+)
+from .uploads import stream_chat_attachments
 
 log = logging.getLogger("npa.chat")
 
@@ -34,6 +56,7 @@ WS_TICKET_TTL_SECONDS = 30
 PRESENCE_TTL_SECONDS = 60
 TICKET_PREFIX = "panxg:ws_ticket:"
 PRESENCE_PREFIX = "panxg:presence:"
+RATE_LIMIT_PREFIX = "panxg:chat:rl:"
 
 
 def _normalize_origin(value: str | None) -> str:
@@ -53,20 +76,79 @@ def _ticket_key(ticket: str) -> str:
     return f"{TICKET_PREFIX}{ticket}"
 
 
+def _rate_limit_key(user_id: UUID | str) -> str:
+    return f"{RATE_LIMIT_PREFIX}{user_id}"
+
+
+def _require_uuid(raw: Any) -> UUID:
+    if raw is None or raw == "":
+        raise ChatError("invalid_input", 400)
+    try:
+        return UUID(str(raw))
+    except ValueError:
+        raise ChatError("invalid_input", 400) from None
+
+
+def _optional_uuid(raw: Any) -> UUID | None:
+    if raw is None or raw == "":
+        return None
+    return _require_uuid(raw)
+
+
+def _parse_uuid_list(raw: Any) -> list[UUID]:
+    if raw is None:
+        return []
+    if not isinstance(raw, list):
+        raise ChatError("invalid_input", 400)
+    return [_require_uuid(item) for item in raw]
+
+
+async def _read_json_dict(request: Request, *, allow_empty: bool = False) -> dict[str, Any]:
+    raw = await request.body()
+    if not raw.strip():
+        if allow_empty:
+            return {}
+        raise ChatError("invalid_input", 400)
+    try:
+        parsed = json.loads(raw)
+    except json.JSONDecodeError:
+        raise ChatError("invalid_input", 400) from None
+    if not isinstance(parsed, dict):
+        raise ChatError("invalid_input", 400)
+    return parsed
+
+
 def build_chat_app(
     *,
     pool: AsyncPool,
     redis: ChatRedis,
     public_url: str,
     now: Clock | None = None,
+    store: FileStore | None = None,
 ) -> FastAPI:
     clock = now or (lambda: datetime.now(UTC))
     hub = ConnectionHub()
 
+    async def _require_identity(request: Request) -> Identity:
+        token = request.cookies.get(SESSION_COOKIE)
+        if not token:
+            raise ChatError("unauthenticated", 401)
+        identity = await async_session_identity(pool, token, clock())
+        if identity is None:
+            raise ChatError("unauthenticated", 401)
+        if await has_open_exam_attempt_async(pool, identity, clock()):
+            raise ChatError("exam_locked", 403)
+        return identity
+
+    async def _publish_chat_event(event: dict[str, Any]) -> None:
+        await redis.publish(CHAT_EVENTS_CHANNEL, json.dumps(event))
+
     async def _redis_listener() -> None:
         while True:
             try:
-                async for channel, raw in redis.subscribe(CONTROL_CHANNEL, TYPING_CHANNEL):
+                async for channel, raw in redis.subscribe(
+                    CONTROL_CHANNEL, TYPING_CHANNEL, CHAT_EVENTS_CHANNEL
+                ):
                     try:
                         event = json.loads(raw)
                     except json.JSONDecodeError:
@@ -77,6 +159,8 @@ def build_chat_app(
                         await hub.handle_control_event(event)
                     elif channel == TYPING_CHANNEL:
                         await hub.handle_typing_event(event)
+                    elif channel == CHAT_EVENTS_CHANNEL:
+                        await hub.handle_chat_event(event)
             except asyncio.CancelledError:
                 raise
             except Exception as err:
@@ -99,6 +183,10 @@ def build_chat_app(
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     app.state.hub = hub
 
+    @app.exception_handler(ChatError)
+    async def _handle_chat_error(_: Request, exc: ChatError) -> JSONResponse:
+        return JSONResponse({"error": exc.code}, status_code=exc.status)
+
     @app.get("/api/class-chat/health")
     async def health() -> JSONResponse:
         pg_ok = await is_pg_ready(pool)
@@ -111,14 +199,7 @@ def build_chat_app(
     async def issue_ws_ticket(request: Request) -> JSONResponse:
         if not _origin_matches(request.headers.get("origin"), public_url):
             return JSONResponse({"error": "invalid_origin"}, status_code=403)
-        token = request.cookies.get(SESSION_COOKIE)
-        if not token:
-            return JSONResponse({"error": "unauthenticated"}, status_code=401)
-        identity = await async_session_identity(pool, token, clock())
-        if identity is None:
-            return JSONResponse({"error": "unauthenticated"}, status_code=401)
-        if await has_open_exam_attempt_async(pool, identity, clock()):
-            return JSONResponse({"error": "exam_locked"}, status_code=403)
+        identity = await _require_identity(request)
 
         ticket = secrets.token_urlsafe(32)
         payload = json.dumps(
@@ -133,14 +214,7 @@ def build_chat_app(
 
     @app.get("/api/class-chat/classes/{class_id}/presence")
     async def class_presence(class_id: UUID, request: Request) -> JSONResponse:
-        token = request.cookies.get(SESSION_COOKIE)
-        if not token:
-            return JSONResponse({"error": "unauthenticated"}, status_code=401)
-        identity = await async_session_identity(pool, token, clock())
-        if identity is None:
-            return JSONResponse({"error": "unauthenticated"}, status_code=401)
-        if await has_open_exam_attempt_async(pool, identity, clock()):
-            return JSONResponse({"error": "exam_locked"}, status_code=403)
+        identity = await _require_identity(request)
         member_ids = await class_member_ids_async(pool, identity, class_id)
         if member_ids is None:
             return JSONResponse({"error": "not_found"}, status_code=404)
@@ -149,6 +223,123 @@ def build_chat_app(
             if await redis.exists(_presence_key(uid)):
                 online.append(str(uid))
         return JSONResponse({"onlineUserIds": online}, status_code=200)
+
+    @app.get("/api/class-chat/channels")
+    async def get_channels(request: Request) -> JSONResponse:
+        identity = await _require_identity(request)
+        channels = await list_user_channels(pool, identity)
+        return JSONResponse({"channels": channels}, status_code=200)
+
+    @app.get("/api/class-chat/channels/{channel_id}/messages")
+    async def get_channel_messages(
+        channel_id: UUID,
+        request: Request,
+        before_seq: int | None = Query(default=None, ge=1),
+        after_seq: int | None = Query(default=None, ge=0),
+        limit: int = Query(default=50, ge=1, le=100),
+        q: str | None = Query(default=None),
+    ) -> JSONResponse:
+        identity = await _require_identity(request)
+        data = await list_messages(
+            pool,
+            identity,
+            channel_id,
+            before_seq=before_seq,
+            after_seq=after_seq,
+            limit=limit,
+            query=q,
+        )
+        return JSONResponse(data, status_code=200)
+
+    @app.post("/api/class-chat/channels/{channel_id}/read")
+    async def post_channel_read(channel_id: UUID, request: Request) -> JSONResponse:
+        identity = await _require_identity(request)
+        body = await _read_json_dict(request)
+        raw_seq = body.get("last_read_seq", body.get("lastReadSeq"))
+        if not isinstance(raw_seq, int) or isinstance(raw_seq, bool):
+            raise ChatError("invalid_input", 400)
+        result = await mark_channel_read(pool, identity, channel_id, raw_seq)
+        return JSONResponse(result, status_code=200)
+
+    @app.post("/api/class-chat/channels/{channel_id}/attachments")
+    async def post_channel_attachments(channel_id: UUID, request: Request) -> JSONResponse:
+        identity = await _require_identity(request)
+        await check_channel_can_upload(pool, identity, channel_id)
+        temp_files = await stream_chat_attachments(request)
+        try:
+            items = await upload_chat_attachments(
+                pool, identity, channel_id=channel_id, files=temp_files, store=store
+            )
+        finally:
+            for path, _ in temp_files:
+                path.unlink(missing_ok=True)
+        payload: dict[str, Any] = {"attachments": items}
+        if len(items) == 1:
+            payload.update(items[0])
+        return JSONResponse(payload, status_code=201)
+
+    @app.patch("/api/class-chat/messages/{message_id}")
+    async def patch_message(message_id: UUID, request: Request) -> JSONResponse:
+        identity = await _require_identity(request)
+        body = await _read_json_dict(request)
+        updated = await edit_message(pool, identity, message_id, body.get("body"))
+        await _publish_chat_event(
+            {"type": "message.updated", "channelId": updated["channelId"], "message": updated}
+        )
+        return JSONResponse(updated, status_code=200)
+
+    @app.delete("/api/class-chat/messages/{message_id}")
+    async def remove_message(message_id: UUID, request: Request) -> JSONResponse:
+        identity = await _require_identity(request)
+        deleted = await delete_message(pool, identity, message_id, store)
+        await _publish_chat_event(
+            {
+                "type": "message.deleted",
+                "channelId": deleted["channelId"],
+                "messageId": deleted["id"],
+                "deletedAt": deleted["deletedAt"],
+            }
+        )
+        return JSONResponse(deleted, status_code=200)
+
+    @app.post("/api/class-chat/messages/{message_id}/pin")
+    async def pin_message(message_id: UUID, request: Request) -> JSONResponse:
+        identity = await _require_identity(request)
+        result = await toggle_pin_message(pool, identity, message_id)
+        await _publish_chat_event(
+            {
+                "type": "message.pinned",
+                "channelId": result["channelId"],
+                "messageId": result["id"],
+                "isPinned": result["isPinned"],
+            }
+        )
+        return JSONResponse(result, status_code=200)
+
+    @app.post("/api/class-chat/messages/{message_id}/reactions")
+    async def react_message(message_id: UUID, request: Request) -> JSONResponse:
+        identity = await _require_identity(request)
+        body = await _read_json_dict(request)
+        emoji = body.get("emoji")
+        if not isinstance(emoji, str):
+            raise ChatError("invalid_emoji", 400)
+        result = await toggle_reaction(pool, identity, message_id, emoji)
+        await _publish_chat_event({"type": "reaction.updated", **result})
+        return JSONResponse(result, status_code=200)
+
+    @app.patch("/api/class-chat/channels/{channel_id}/mute")
+    async def mute_channel(channel_id: UUID, request: Request) -> JSONResponse:
+        identity = await _require_identity(request)
+        body = await _read_json_dict(request, allow_empty=True)
+        raw_muted = body.get("muted_for_students", body.get("mutedForStudents"))
+        muted: bool | None = None
+        if raw_muted is not None:
+            if not isinstance(raw_muted, bool):
+                raise ChatError("invalid_input", 400)
+            muted = raw_muted
+        result = await toggle_channel_mute(pool, identity, channel_id, muted)
+        await _publish_chat_event({"type": "channel.muted", **result})
+        return JSONResponse(result, status_code=200)
 
     @app.websocket("/api/class-chat/ws")
     async def chat_ws(websocket: WebSocket) -> None:
@@ -207,18 +398,87 @@ def build_chat_app(
                 if kind == "ping":
                     await redis.set_ex(_presence_key(identity.user_id), "1", PRESENCE_TTL_SECONDS)
                     await websocket.send_json({"type": "pong"})
-                elif kind == "typing":
-                    channel_id = str(msg.get("channelId", ""))
-                    if channel_id in conn.channels:
+                elif kind in ("typing", "typing.start", "typing.stop"):
+                    ch_id = str(msg.get("channelId", msg.get("channel_id", "")))
+                    is_typing = (
+                        bool(msg.get("isTyping", False)) if kind == "typing" else (kind == "typing.start")
+                    )
+                    if ch_id in conn.channels:
                         await redis.publish(
                             TYPING_CHANNEL,
                             json.dumps(
                                 {
-                                    "channelId": channel_id,
+                                    "channelId": ch_id,
                                     "userId": str(identity.user_id),
-                                    "isTyping": bool(msg.get("isTyping", False)),
+                                    "isTyping": is_typing,
                                 }
                             ),
+                        )
+                elif kind == "message.send":
+                    if await has_open_exam_attempt_async(pool, identity, clock()):
+                        await websocket.close(code=EXAM_LOCKED_CLOSE_CODE, reason="exam_in_progress")
+                        return
+
+                    raw_client_id = msg.get("clientMsgId", msg.get("client_msg_id"))
+                    client_id_str = str(raw_client_id) if raw_client_id is not None else None
+                    allowed = await redis.check_rate_limit(
+                        _rate_limit_key(identity.user_id),
+                        RATE_LIMIT_MAX_MESSAGES,
+                        RATE_LIMIT_WINDOW_SECONDS,
+                    )
+                    if not allowed:
+                        await websocket.send_json(
+                            {
+                                "type": "error",
+                                "code": "rate_limited",
+                                "clientMsgId": client_id_str,
+                                "message": "rate_limited",
+                            }
+                        )
+                        continue
+                    try:
+                        channel_uuid = _require_uuid(msg.get("channelId", msg.get("channel_id")))
+                        client_uuid = _require_uuid(raw_client_id)
+                        reply_uuid = _optional_uuid(msg.get("replyToId", msg.get("reply_to_id")))
+                        att_ids = _parse_uuid_list(
+                            msg.get("attachmentIds", msg.get("attachment_ids"))
+                        )
+                        created, is_dup = await create_message(
+                            pool,
+                            identity,
+                            channel_id=channel_uuid,
+                            client_msg_id=client_uuid,
+                            raw_body=msg.get("body"),
+                            reply_to_id=reply_uuid,
+                            attachment_ids=att_ids,
+                        )
+                    except ChatError as err:
+                        await websocket.send_json(
+                            {
+                                "type": "error",
+                                "code": err.code,
+                                "clientMsgId": client_id_str,
+                                "message": err.message,
+                            }
+                        )
+                        continue
+
+                    await websocket.send_json(
+                        {
+                            "type": "message.ack",
+                            "clientMsgId": str(client_uuid),
+                            "messageId": created["id"],
+                            "channelId": created["channelId"],
+                            "seq": created["seq"],
+                        }
+                    )
+                    if not is_dup:
+                        await _publish_chat_event(
+                            {
+                                "type": "message.created",
+                                "channelId": created["channelId"],
+                                "message": created,
+                            }
                         )
         except WebSocketDisconnect:
             pass
