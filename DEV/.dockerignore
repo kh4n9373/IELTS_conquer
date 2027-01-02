@@ -11,6 +11,7 @@
 !backend/pyproject.toml
 !backend/uv.lock
 !backend/npa_api
+!backend/npa_chat
 !deploy/Caddyfile
 **/__pycache__
 **/.DS_Store
