@@ -77,10 +77,32 @@ export type Teacher = {
   referralSource?: Referral | null;
   activationSent?: boolean;
 };
-export type ClassSummary = { id: string; name: string; status: 'active' | 'archived'; createdAt: string };
-export type Member = { id: string; email: string; displayName: string; joinedAt: string };
+export type StudentPermission = 'files.manage' | 'chat.moderate' | 'chat.announce' | 'members.invite';
+export type ClassTeacherRole = 'owner' | 'co_teacher';
+export type ClassSummary = {
+  id: string;
+  name: string;
+  status: 'active' | 'archived';
+  createdAt: string;
+  myRole?: ClassTeacherRole;
+  myPermissions?: StudentPermission[];
+};
+export type Member = {
+  id: string;
+  email: string;
+  displayName: string;
+  joinedAt: string;
+  permissions?: StudentPermission[];
+};
+export type ClassTeacher = {
+  id: string;
+  email: string;
+  displayName: string;
+  role: ClassTeacherRole;
+  createdAt: string;
+};
 export type Invite = { id: string; code: string; expiresAt: string };
-export type ClassDetail = ClassSummary & { members: Member[]; invites: Invite[] };
+export type ClassDetail = ClassSummary & { members?: Member[]; invites?: Invite[] };
 export type Consents = {
   termsVersion: string;
   current: { core_learning: boolean; ai_processing: boolean };
