@@ -6,20 +6,13 @@ Fault isolation: `api` must never fail or block exam/classroom requests if Redis
 import json
 import logging
 from contextlib import suppress
-from typing import Any, Protocol
+from typing import Any
+
+from ..application.events import CONTROL_CHANNEL, EventPublisher, NoopEventPublisher
+
+__all__ = ["CONTROL_CHANNEL", "EventPublisher", "NoopEventPublisher", "RedisEventPublisher"]
 
 log = logging.getLogger("npa.events")
-
-CONTROL_CHANNEL = "panxg:chat:control"
-
-
-class EventPublisher(Protocol):
-    def publish(self, channel: str, payload: dict[str, Any]) -> None: ...
-
-
-class NoopEventPublisher:
-    def publish(self, channel: str, payload: dict[str, Any]) -> None:
-        return
 
 
 class RedisEventPublisher:

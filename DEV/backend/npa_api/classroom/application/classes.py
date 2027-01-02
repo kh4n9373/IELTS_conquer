@@ -3,10 +3,10 @@
 from dataclasses import dataclass
 from uuid import UUID
 
+from ...shared.application.events import CONTROL_CHANNEL, EventPublisher, NoopEventPublisher
 from ...shared.domain.clock import Clock
 from ...shared.domain.errors import DomainError
 from ...shared.domain.identity import Identity
-from ...shared.infrastructure.events import CONTROL_CHANNEL, EventPublisher, NoopEventPublisher
 from ..domain.permissions import StudentPermission, normalize_permissions
 from .ports import Begin, Row, Work
 

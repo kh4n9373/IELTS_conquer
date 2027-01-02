@@ -116,11 +116,11 @@ from .review.application.stats import AssignmentStats
 from .review.infrastructure.feedback import PostgresTeacherAttempts
 from .review.infrastructure.results import PostgresResults
 from .review.infrastructure.stats import PostgresStats
+from .shared.application.events import EventPublisher, NoopEventPublisher
 from .shared.application.files import FileStore
 from .shared.domain.clock import Clock
 from .shared.domain.identity import Identity
 from .shared.infrastructure.db import Pool, domain_errors, with_identity, write_audit
-from .shared.infrastructure.events import EventPublisher, NoopEventPublisher
 from .tutoring.application.chat import AnswerChat
 from .tutoring.application.ports import Chat, ChatWork, ReadReview
 from .tutoring.application.review_chat import AnswerReviewChat

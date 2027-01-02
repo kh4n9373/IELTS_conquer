@@ -151,3 +151,155 @@ def test_channel_and_message_rls_isolates_tenants_and_allows_members(db: TestDb,
     with with_identity(db.app_pool, cw.outsider_student) as tx:
         assert tx.execute("select * from channel_reads where channel_id = %s", (channel_id,)).fetchall() == []
         assert tx.execute("select * from message_reactions where message_id = %s", (msg_id,)).fetchall() == []
+
+
+def test_security_definer_class_id_helpers_return_null_for_outsiders_and_unset_user(
+    db: TestDb, cw: ChatWorld
+) -> None:
+    with with_identity(db.app_pool, cw.owner) as tx:
+        ch_row = tx.execute("select id from channels where class_id = %s", (cw.class_id,)).fetchone()
+        assert ch_row is not None
+        channel_id: UUID = ch_row["id"]
+        msg_id = uuid4()
+        tx.execute(
+            """insert into messages (id, channel_id, sender_id, sender_kind, seq, body)
+               values (%s, %s, %s, 'user', 10, 'helper check')""",
+            (msg_id, channel_id, cw.owner.user_id),
+        )
+        assert tx.execute("select app.channel_class_id(%s) as cid", (channel_id,)).fetchone() == {
+            "cid": cw.class_id
+        }
+        assert tx.execute("select app.message_class_id(%s) as cid", (msg_id,)).fetchone() == {
+            "cid": cw.class_id
+        }
+
+    # Outsiders get NULL (no cross-tenant oracle)
+    for outsider in (cw.outsider_teacher, cw.outsider_student):
+        with with_identity(db.app_pool, outsider) as tx:
+            assert tx.execute("select app.channel_class_id(%s) as cid", (channel_id,)).fetchone() == {
+                "cid": None
+            }
+            assert tx.execute("select app.message_class_id(%s) as cid", (msg_id,)).fetchone() == {
+                "cid": None
+            }
+
+    # Unset app.user_id() gets NULL
+    for role in ("npa_teacher", "npa_student"):
+        with db.app_pool.connection() as conn:
+            conn.execute(f"set local role {role}")
+            assert conn.execute("select app.channel_class_id(%s) as cid", (channel_id,)).fetchone() == {
+                "cid": None
+            }
+            assert conn.execute("select app.message_class_id(%s) as cid", (msg_id,)).fetchone() == {
+                "cid": None
+            }
+            conn.rollback()
+
+
+def test_message_attachments_rls_blocks_cross_tenant_files_and_non_senders(
+    db: TestDb, cw: ChatWorld
+) -> None:
+    # Create a file in cw.class_id and a file in outsider_teacher's class
+    with with_identity(db.app_pool, cw.owner) as tx:
+        ch_row = tx.execute("select id from channels where class_id = %s", (cw.class_id,)).fetchone()
+        assert ch_row is not None
+        channel_id: UUID = ch_row["id"]
+        own_file_id = uuid4()
+        tx.execute(
+            """insert into class_files (id, class_id, folder_id, uploader_id, filename, mime_type,
+               size_bytes, storage_key, source)
+               values (%s, %s, null, %s, 'a.pdf', 'application/pdf', 100, %s, 'library')""",
+            (own_file_id, cw.class_id, cw.owner.user_id, f"classes/{cw.class_id}/{own_file_id}.pdf"),
+        )
+        owner_msg_id = uuid4()
+        tx.execute(
+            """insert into messages (id, channel_id, sender_id, sender_kind, seq, body)
+               values (%s, %s, %s, 'user', 20, 'teacher msg')""",
+            (owner_msg_id, channel_id, cw.owner.user_id),
+        )
+
+    with with_identity(db.app_pool, cw.outsider_teacher) as tx:
+        other_cls = tx.execute(
+            "insert into classes (teacher_id, name) values (%s, 'Other Class') returning id",
+            (cw.outsider_teacher.user_id,),
+        ).fetchone()
+        assert other_cls is not None
+        other_cls_id: UUID = other_cls["id"]
+        other_file_id = uuid4()
+        tx.execute(
+            """insert into class_files (id, class_id, folder_id, uploader_id, filename, mime_type,
+               size_bytes, storage_key, source)
+               values (%s, %s, null, %s, 'secret.pdf', 'application/pdf', 100, %s, 'library')""",
+            (
+                other_file_id,
+                other_cls_id,
+                cw.outsider_teacher.user_id,
+                f"classes/{other_cls_id}/{other_file_id}.pdf",
+            ),
+        )
+
+    # Cross-tenant file_id rejected even by message sender/owner
+    with (
+        pytest.raises(psycopg.Error, match="row-level security"),
+        with_identity(db.app_pool, cw.owner) as tx,
+    ):
+        tx.execute(
+            "insert into message_attachments (message_id, file_id, position) values (%s, %s, 0)",
+            (owner_msg_id, other_file_id),
+        )
+
+    # Non-sender student (without chat.moderate) cannot attach to teacher's message
+    with (
+        pytest.raises(psycopg.Error, match="row-level security"),
+        with_identity(db.app_pool, cw.student) as tx,
+    ):
+        tx.execute(
+            "insert into message_attachments (message_id, file_id, position) values (%s, %s, 0)",
+            (owner_msg_id, own_file_id),
+        )
+
+    # Owner CAN attach same-class file to own message
+    with with_identity(db.app_pool, cw.owner) as tx:
+        tx.execute(
+            "insert into message_attachments (message_id, file_id, position) values (%s, %s, 0)",
+            (owner_msg_id, own_file_id),
+        )
+
+    # Non-sender student cannot delete teacher's attachment (0 rows affected)
+    with with_identity(db.app_pool, cw.student) as tx:
+        deleted = tx.execute(
+            "delete from message_attachments where message_id = %s and file_id = %s returning file_id",
+            (owner_msg_id, own_file_id),
+        ).fetchall()
+        assert deleted == []
+
+    # Co-teacher CAN delete attachment on class message
+    with with_identity(db.app_pool, cw.co_teacher) as tx:
+        deleted = tx.execute(
+            "delete from message_attachments where message_id = %s and file_id = %s returning file_id",
+            (owner_msg_id, own_file_id),
+        ).fetchall()
+        assert deleted == [{"file_id": own_file_id}]
+
+
+def test_messages_update_with_check_prevents_sender_id_spoofing(db: TestDb, cw: ChatWorld) -> None:
+    with with_identity(db.app_pool, cw.student) as tx:
+        ch_row = tx.execute("select id from channels where class_id = %s", (cw.class_id,)).fetchone()
+        assert ch_row is not None
+        channel_id: UUID = ch_row["id"]
+        s_msg_id = uuid4()
+        tx.execute(
+            """insert into messages (id, channel_id, sender_id, sender_kind, seq, body)
+               values (%s, %s, %s, 'user', 30, 'student msg')""",
+            (s_msg_id, channel_id, cw.student.user_id),
+        )
+
+    # Student cannot spoof sender_id to owner on UPDATE
+    with (
+        pytest.raises(psycopg.Error, match="row-level security"),
+        with_identity(db.app_pool, cw.student) as tx,
+    ):
+        tx.execute(
+            "update messages set sender_id = %s where id = %s",
+            (cw.owner.user_id, s_msg_id),
+        )

@@ -45,11 +45,11 @@ from .shared.api.http import (
     RateLimiter,
     session_identity,
 )
+from .shared.application.events import EventPublisher, NoopEventPublisher
 from .shared.application.files import FileStore
 from .shared.domain.clock import Clock
 from .shared.domain.errors import DomainError
 from .shared.infrastructure.db import Pool, is_ready
-from .shared.infrastructure.events import EventPublisher, NoopEventPublisher
 from .tutoring.api import chat as tutoring_chat
 from .tutoring.application.ports import Chat
 

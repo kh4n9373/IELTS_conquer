@@ -5,10 +5,10 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from uuid import UUID
 
+from ...shared.application.events import CONTROL_CHANNEL, EventPublisher, NoopEventPublisher
 from ...shared.domain.clock import Clock
 from ...shared.domain.errors import DomainError
 from ...shared.domain.identity import Identity
-from ...shared.infrastructure.events import CONTROL_CHANNEL, EventPublisher, NoopEventPublisher
 from ..domain.attempt import check_writer
 from .ports import Answer, BeginAttempt, Row, SignUrl
 from .settling import SettleAttempts

@@ -87,9 +87,14 @@ create table message_reactions (
 );
 
 -- SECURITY DEFINER helpers for chat RLS and class presence queries.
+-- Every helper enforces app.user_id() is not null and class membership to prevent cross-tenant oracle leaks.
 create function app.channel_class_id(p_channel_id uuid) returns uuid
 language sql stable security definer set search_path = public, pg_temp as $$
-  select c.class_id from channels c where c.id = p_channel_id
+  select c.class_id
+  from channels c
+  where c.id = p_channel_id
+    and app.user_id() is not null
+    and (app.is_class_teacher(c.class_id) or app.is_class_student(c.class_id))
 $$;
 
 create function app.is_channel_member(p_channel_id uuid) returns boolean
@@ -118,6 +123,30 @@ language sql stable security definer set search_path = public, pg_temp as $$
   from messages m
   join channels ch on ch.id = m.channel_id
   where m.id = p_message_id
+    and app.user_id() is not null
+    and (app.is_class_teacher(ch.class_id) or app.is_class_student(ch.class_id))
+$$;
+
+-- True iff caller may attach/detach p_file_id on p_message_id:
+-- same class_id for message and file, active class, and caller is message sender or class teacher/moderator.
+create function app.can_edit_message_attachments(p_message_id uuid, p_file_id uuid) returns boolean
+language sql stable security definer set search_path = public, pg_temp as $$
+  select app.user_id() is not null
+    and exists (
+      select 1
+      from messages m
+      join channels ch on ch.id = m.channel_id
+      join class_files cf on cf.id = p_file_id
+      where m.id = p_message_id
+        and cf.class_id = ch.class_id
+        and app.is_active_class(ch.class_id)
+        and (app.is_class_teacher(ch.class_id) or app.is_class_student(ch.class_id))
+        and (
+          m.sender_id = app.user_id()
+          or app.is_class_teacher(ch.class_id)
+          or app.has_class_permission(ch.class_id, 'chat.moderate')
+        )
+    )
 $$;
 
 -- Lists user IDs of teachers and active students in p_class_id for presence queries.
@@ -143,6 +172,7 @@ revoke execute on function
   app.is_channel_member(uuid),
   app.is_message_channel_member(uuid),
   app.message_class_id(uuid),
+  app.can_edit_message_attachments(uuid, uuid),
   app.class_member_user_ids(uuid)
   from public;
 
@@ -151,6 +181,7 @@ grant execute on function
   app.is_channel_member(uuid),
   app.is_message_channel_member(uuid),
   app.message_class_id(uuid),
+  app.can_edit_message_attachments(uuid, uuid),
   app.class_member_user_ids(uuid)
   to npa_teacher, npa_student;
 
@@ -222,12 +253,18 @@ create policy messages_member_update on messages for update
     and app.is_active_class(app.channel_class_id(channel_id))
     and (
       sender_id = app.user_id()
+      or app.is_class_teacher(app.channel_class_id(channel_id))
       or app.has_class_permission(app.channel_class_id(channel_id), 'chat.moderate')
     )
   )
   with check (
     app.is_channel_member(channel_id)
     and app.is_active_class(app.channel_class_id(channel_id))
+    and (
+      sender_id = app.user_id()
+      or app.is_class_teacher(app.channel_class_id(channel_id))
+      or app.has_class_permission(app.channel_class_id(channel_id), 'chat.moderate')
+    )
   );
 create policy messages_admin_select on messages for select
   to npa_admin using (app.user_id() is not null);
@@ -238,16 +275,10 @@ create policy message_attachments_member_select on message_attachments for selec
   using (app.is_message_channel_member(message_id));
 create policy message_attachments_member_insert on message_attachments for insert
   to npa_teacher, npa_student
-  with check (
-    app.is_message_channel_member(message_id)
-    and app.is_active_class(app.message_class_id(message_id))
-  );
+  with check (app.can_edit_message_attachments(message_id, file_id));
 create policy message_attachments_member_delete on message_attachments for delete
   to npa_teacher, npa_student
-  using (
-    app.is_message_channel_member(message_id)
-    and app.is_active_class(app.message_class_id(message_id))
-  );
+  using (app.can_edit_message_attachments(message_id, file_id));
 create policy message_attachments_admin_select on message_attachments for select
   to npa_admin using (app.user_id() is not null);
 
