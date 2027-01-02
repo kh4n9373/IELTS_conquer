@@ -120,6 +120,7 @@ from .shared.application.files import FileStore
 from .shared.domain.clock import Clock
 from .shared.domain.identity import Identity
 from .shared.infrastructure.db import Pool, domain_errors, with_identity, write_audit
+from .shared.infrastructure.events import EventPublisher, NoopEventPublisher
 from .tutoring.application.chat import AnswerChat
 from .tutoring.application.ports import Chat, ChatWork, ReadReview
 from .tutoring.application.review_chat import AnswerReviewChat
@@ -203,7 +204,9 @@ def identity_use_cases(
     )
 
 
-def classroom_use_cases(pool: Pool, now: Clock) -> tuple[ClassUseCases, InviteUseCases]:
+def classroom_use_cases(
+    pool: Pool, now: Clock, events: EventPublisher = NoopEventPublisher()
+) -> tuple[ClassUseCases, InviteUseCases]:
     @contextmanager
     def begin_system() -> Iterator[Admissions]:
         with pool.connection() as conn:
@@ -222,11 +225,11 @@ def classroom_use_cases(pool: Pool, now: Clock) -> tuple[ClassUseCases, InviteUs
         ClassUseCases(
             create=CreateClass(begin),
             rename=RenameClass(begin),
-            archive=ArchiveClass(begin),
-            remove_student=RemoveStudent(begin, now),
+            archive=ArchiveClass(begin, events),
+            remove_student=RemoveStudent(begin, now, events),
             update_member_permissions=UpdateMemberPermissions(begin),
             add_teacher=AddTeacher(begin),
-            remove_teacher=RemoveTeacher(begin),
+            remove_teacher=RemoveTeacher(begin, events),
             queries=ClassQueries(begin, now),
         ),
         InviteUseCases(
@@ -357,7 +360,9 @@ def assignment_use_cases(pool: Pool, now: Clock, explanations: bool) -> Assignme
     )
 
 
-def attempt_use_cases(pool: Pool, now: Clock, store: FileStore | None) -> AttemptUseCases:
+def attempt_use_cases(
+    pool: Pool, now: Clock, store: FileStore | None, events: EventPublisher = NoopEventPublisher()
+) -> AttemptUseCases:
     @contextmanager
     def begin(identity: Identity) -> Iterator[AttemptStore]:
         with with_identity(pool, identity) as tx, domain_errors():
@@ -370,7 +375,7 @@ def attempt_use_cases(pool: Pool, now: Clock, store: FileStore | None) -> Attemp
 
     settling = SettleAttempts(begin_settling, now)
     return AttemptUseCases(
-        start=StartAttempt(begin, now),
+        start=StartAttempt(begin, now, events),
         claim=ClaimAttempt(begin, now, settling),
         save=SaveAnswers(begin, now, settling),
         submit=SubmitAttempt(begin, settling),

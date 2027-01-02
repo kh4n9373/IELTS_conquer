@@ -18,6 +18,7 @@ check() { # check <name> <expected> <got>
 status() { "${ask[@]}" -o /dev/null -w '%{http_code}' "$@"; }
 
 check "API và database khỏe" '{"status":"ok"} 200' "$("${ask[@]}" -w ' %{http_code}' "$url/api/health")"
+check "Chat service khỏe" '{"status":"ok"} 200' "$("${ask[@]}" -w ' %{http_code}' "$url/api/class-chat/health")"
 check "Địa chỉ API lạ trả JSON 404" '{"error":"not_found"} 404' "$("${ask[@]}" -w ' %{http_code}' "$url/api/khong-co")"
 for page in / /login /join/ABCD2345 /tests/any/structure; do
   check "Mở thẳng $page ra trang web" 1 "$("${ask[@]}" "$url$page" | grep -c '<div id="root">')"
@@ -38,11 +39,11 @@ if [ "${ask[1]}" = -s ]; then
   host=${url#https://}
   check "http:// tự chuyển sang https://" "$url/login" "$("${ask[@]}" -o /dev/null -w '%{redirect_url}' "http://$host/login")"
   open=
-  for port in 5432 9000 3000 15432 19000; do
+  for port in 5432 9000 3000 3001 6379 15432 19000; do
     took=$(curl -s -o /dev/null --max-time 5 -w '%{time_connect}' "http://$host:$port/")
     [ "$took" = 0.000000 ] || open="${open:+$open }$port" # it connected, whatever came after
   done
-  check "Cổng của database, kho file và API đóng" "không cổng nào mở" "${open:-không cổng nào mở}"
+  check "Cổng của database, kho file, Redis và API/Chat đóng" "không cổng nào mở" "${open:-không cổng nào mở}"
 fi
 
 if [ -n "$(compose ps -q api 2>/dev/null)" ]; then
@@ -118,6 +119,7 @@ print("ok" if who == ("npa_app", False, False) and tables and not seen else f"{w
 PY
 )"
   # Only the names of the settings that are there: a failed check prints what it got.
+  check "Redis phản hồi PONG" "PONG" "$(compose exec -T redis redis-cli ping 2>/dev/null | tr -d '\r')"
   check "API chạy production và không có mật khẩu của owner" "production, mật khẩu: không có" \
     "$(compose exec -T api sh -c 'found=${DATABASE_OWNER_URL:+DATABASE_OWNER_URL }${POSTGRES_PASSWORD:+POSTGRES_PASSWORD}
       echo "$APP_ENV, mật khẩu: ${found:-không có}"')"

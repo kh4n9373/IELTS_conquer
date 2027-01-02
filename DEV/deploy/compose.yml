@@ -114,7 +114,30 @@ services:
       APP_DB_PASSWORD: ${APP_DB_PASSWORD}
       READER_DB_PASSWORD: ${READER_DB_PASSWORD:-}
 
+  # Ephemeral Pub/Sub, WS tickets, and presence TTL (128 MB, no disk persistence, not backed up).
+  redis:
+    <<: *service
+    image: redis:7-alpine
+    depends_on:
+      check-settings: { condition: service_completed_successfully }
+    command:
+      - redis-server
+      - --save
+      - ""
+      - --appendonly
+      - "no"
+      - --maxmemory
+      - 128mb
+      - --maxmemory-policy
+      - allkeys-lru
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
   # One process on purpose: the request limits, the exam deadline sweep and the PDF lock live in it.
+  # Fault isolation: never depends_on `chat` or `redis` so the exam room runs even if chat is down.
   api:
     <<: *service
     build: *api-build
@@ -128,6 +151,7 @@ services:
       FORWARDED_ALLOW_IPS: "*"
       PUBLIC_URL: ${PUBLIC_URL}
       DATABASE_URL: postgres://npa_app:${APP_DB_PASSWORD}@db:5432/npa
+      REDIS_URL: redis://redis:6379/0
       S3_ENDPOINT: http://minio:9000
       S3_PUBLIC_ENDPOINT: ${PUBLIC_URL}
       S3_BUCKET: npa-files
@@ -152,6 +176,35 @@ services:
         - python
         - -c
         - import urllib.request as r; r.urlopen("http://127.0.0.1:3000/api/health", timeout=5)
+      interval: 15s
+      timeout: 8s
+      retries: 3
+      start_period: 60s
+      start_interval: 2s
+
+  # Dedicated async chat & WebSocket container; internal port 3001 only.
+  chat:
+    <<: *service
+    build:
+      context: ..
+      dockerfile: deploy/chat.Dockerfile
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+    environment:
+      APP_ENV: production
+      HOST: 0.0.0.0
+      PORT: "3001"
+      FORWARDED_ALLOW_IPS: "*"
+      PUBLIC_URL: ${PUBLIC_URL}
+      DATABASE_URL: postgres://npa_app:${APP_DB_PASSWORD}@db:5432/npa
+      REDIS_URL: redis://redis:6379/0
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request as r; r.urlopen("http://127.0.0.1:3001/api/class-chat/health", timeout=5)
       interval: 15s
       timeout: 8s
       retries: 3

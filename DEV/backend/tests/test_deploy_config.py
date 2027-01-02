@@ -23,7 +23,7 @@ SETTINGS = {
     "HTTPS_PORT": "8443",
     **SECRETS,
 }
-LONG_RUNNING = {"db", "minio", "api", "web", "worker"}
+LONG_RUNNING = {"db", "minio", "redis", "api", "chat", "web", "worker"}
 ONE_SHOT = {"check-settings", "minio-init", "migrate"}
 
 
@@ -195,3 +195,44 @@ def test_the_example_settings_leave_every_ai_switch_off() -> None:
 def test_git_ignores_every_settings_file_of_a_copy() -> None:
     for name in (".env", "worker.env"):
         assert subprocess.run(["git", "check-ignore", "-q", str(DEPLOY / name)], cwd=DEPLOY).returncode == 0
+
+
+def test_chat_and_redis_are_isolated_from_api_and_ephemeral(compose: Any) -> None:
+    # Fault isolation: api must NOT depend on chat or redis
+    api_deps = set(compose["services"]["api"]["depends_on"])
+    assert "chat" not in api_deps and "redis" not in api_deps
+    web_deps = set(compose["services"]["web"]["depends_on"])
+    assert "chat" not in web_deps and "redis" not in web_deps
+
+    # Redis is strictly ephemeral (128MB, no persistence, no volumes, no host ports)
+    redis = compose["services"]["redis"]
+    assert redis["command"] == [
+        "redis-server",
+        "--save",
+        "",
+        "--appendonly",
+        "no",
+        "--maxmemory",
+        "128mb",
+        "--maxmemory-policy",
+        "allkeys-lru",
+    ]
+    assert "ports" not in redis and "volumes" not in redis
+    assert "redis" not in (DEPLOY / "backup.sh").read_text("utf-8")
+
+    # Chat runs as npa_app, internal port only, depends on migrate + redis
+    chat = compose["services"]["chat"]
+    assert "ports" not in chat
+    assert chat["environment"]["DATABASE_URL"] == f"postgres://npa_app:{SECRETS['APP_DB_PASSWORD']}@db:5432/npa"
+    assert chat["environment"]["PORT"] == "3001"
+    assert "DATABASE_OWNER_URL" not in chat["environment"]
+    assert set(chat["depends_on"]) == {"migrate", "redis"}
+
+
+def test_caddyfile_routes_class_chat_before_api_without_conflicting_with_tutoring_chat() -> None:
+    caddy = (DEPLOY / "Caddyfile").read_text("utf-8")
+    class_chat_pos = caddy.index("handle /api/class-chat/*")
+    api_pos = caddy.index("handle /api/*")
+    assert class_chat_pos < api_pos
+    assert "reverse_proxy chat:3001" in caddy[class_chat_pos:api_pos]
+    assert "reverse_proxy api:3000" in caddy[api_pos:]

@@ -8,6 +8,7 @@ from uuid import UUID
 from ...shared.domain.clock import Clock
 from ...shared.domain.errors import DomainError
 from ...shared.domain.identity import Identity
+from ...shared.infrastructure.events import CONTROL_CHANNEL, EventPublisher, NoopEventPublisher
 from ..domain.attempt import check_writer
 from .ports import Answer, BeginAttempt, Row, SignUrl
 from .settling import SettleAttempts
@@ -19,10 +20,17 @@ PDF_URL_SECONDS = 300
 class StartAttempt:
     begin: BeginAttempt
     now: Clock
+    events: EventPublisher = NoopEventPublisher()
 
     def __call__(self, identity: Identity, assignment_id: UUID, device: str) -> UUID:
         with self.begin(identity) as attempts:
-            return attempts.start(assignment_id, self.now(), device)
+            attempt_id, mode = attempts.start(assignment_id, self.now(), device)
+        if mode == "exam":
+            self.events.publish(
+                CONTROL_CHANNEL,
+                {"type": "exam_started", "user_id": str(identity.user_id), "attempt_id": str(attempt_id)},
+            )
+        return attempt_id
 
 
 @dataclass(frozen=True)

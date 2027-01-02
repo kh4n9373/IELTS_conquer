@@ -49,6 +49,7 @@ from .shared.application.files import FileStore
 from .shared.domain.clock import Clock
 from .shared.domain.errors import DomainError
 from .shared.infrastructure.db import Pool, is_ready
+from .shared.infrastructure.events import EventPublisher, NoopEventPublisher
 from .tutoring.api import chat as tutoring_chat
 from .tutoring.application.ports import Chat
 
@@ -168,10 +169,12 @@ def build_app(
     explanations: bool = False,
     general_chat: bool = False,
     later: Later = lambda job: job(),  # at once; `server.py` has a thread for it
+    events: EventPublisher | None = None,
 ) -> FastAPI:
     # Docs routes are off: they would be endpoints without an access rule.
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     now = now or (lambda: datetime.now(UTC))
+    publisher: EventPublisher = events if events is not None else NoopEventPublisher()
     app.state.database_ready = partial(is_ready, pool)
     app.state.guard = Guard(RateLimiter() if rate_limit else None, session_lookup(pool, now))
     identity = identity_use_cases(pool, now, mailer, google, public_url, secure_cookies, later)
@@ -179,14 +182,14 @@ def build_app(
     app.state.profile = identity.profile
     app.state.consent = identity.consent
     app.state.teachers = identity.teachers
-    app.state.classes, app.state.invites = classroom_use_cases(pool, now)
+    app.state.classes, app.state.invites = classroom_use_cases(pool, now, publisher)
     app.state.class_files = class_file_use_cases(pool, now, store)
     app.state.tests = test_use_cases(pool, now)
     app.state.files = file_use_cases(pool, now, store)
     app.state.answer_keys = key_use_cases(pool, now, store, explanations)
     app.state.import_questions = import_questions(pool)
     app.state.assignments = assignment_use_cases(pool, now, explanations)
-    attempts = attempt_use_cases(pool, now, store)
+    attempts = attempt_use_cases(pool, now, store, publisher)
     app.state.attempts = attempts
     app.state.review = review_use_cases(pool, now, attempts.settling, explanations)
     app.state.chat, app.state.review_chat = chat_use_cases(

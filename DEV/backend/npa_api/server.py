@@ -13,6 +13,7 @@ from .identity.application.ports import GoogleVerifier, Mailer
 from .identity.infrastructure.google import TokenInfoVerifier
 from .identity.infrastructure.mail import ConsoleMailer, MailThreads, smtp_from_env
 from .shared.infrastructure.db import open_pool
+from .shared.infrastructure.events import RedisEventPublisher
 from .shared.infrastructure.logs import quiet_http_logs
 from .shared.infrastructure.storage import create_store
 from .tutoring.infrastructure.llm import MAX_CHATS, at_most, chat_from_env
@@ -53,6 +54,7 @@ def create_app() -> FastAPI:
     llm_client = httpx.Client(follow_redirects=False)
     chat = chat_from_env(llm_client)
     mails = MailThreads()
+    events = RedisEventPublisher(os.environ.get("REDIS_URL"))
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -64,6 +66,7 @@ def create_app() -> FastAPI:
         finally:
             sweeper.stop()
             mails.stop()
+            events.close()
             pool.close()
             llm_client.close()
 
@@ -71,6 +74,7 @@ def create_app() -> FastAPI:
         pool=pool,
         mailer=mailer,
         later=mails.add,
+        events=events,
         public_url=os.environ.get("PUBLIC_URL", "http://localhost:5173"),
         secure_cookies=is_production(),
         lifespan=lifespan,
