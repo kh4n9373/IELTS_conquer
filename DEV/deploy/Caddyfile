@@ -62,7 +62,7 @@ https://{$SITE_ADDRESS} {
 	# change neither, which is why the bucket sits at the root of the site.
 	@file {
 		method GET HEAD
-		path /npa-files/tests/*
+		path /npa-files/tests/* /npa-files/classes/*
 	}
 	handle @file {
 		reverse_proxy minio:9000

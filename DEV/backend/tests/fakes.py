@@ -26,9 +26,19 @@ class MemoryFileStore:
             raise RuntimeError("delete failed")
         self.objects.pop(key, None)
 
+    def delete_object(self, key: str) -> None:
+        self.delete(key)
+
     def signed_url(self, key: str, seconds: int) -> str:
         # Opaque on purpose: a real URL carries the key, the API must not add it anywhere else.
         return f"https://files.test/signed/{hashlib.sha256(key.encode()).hexdigest()}?expires={seconds}"
+
+    def presign_get(
+        self, key: str, expires_seconds: int, content_disposition: str | None = None
+    ) -> str:
+        disp = content_disposition or ("attachment" if key.lower().endswith(".docx") else "inline")
+        digest = hashlib.sha256(key.encode()).hexdigest()
+        return f"https://files.test/signed/{digest}?expires={expires_seconds}&disposition={disp}"
 
 
 def make_pdf(

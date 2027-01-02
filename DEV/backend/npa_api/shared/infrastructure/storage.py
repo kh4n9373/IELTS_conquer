@@ -12,9 +12,23 @@ if TYPE_CHECKING:
 DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 S3_NAMES = ("S3_ENDPOINT", "S3_PUBLIC_ENDPOINT", "S3_BUCKET", "S3_ACCESS_KEY", "S3_SECRET_KEY")
 
+CONTENT_TYPES: dict[str, str] = {
+    ".pdf": "application/pdf",
+    ".docx": DOCX_TYPE,
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".webp": "image/webp",
+    ".mp3": "audio/mpeg",
+}
+
 
 def content_type(key: str) -> str:
-    return DOCX_TYPE if key.endswith(".docx") else "application/pdf"
+    lower = key.lower()
+    for ext, mime in CONTENT_TYPES.items():
+        if lower.endswith(ext):
+            return mime
+    return "application/pdf"
 
 
 class S3FileStore:
@@ -53,14 +67,26 @@ class S3FileStore:
     def delete(self, key: str) -> None:
         self._io.delete_object(Bucket=self.bucket, Key=key)
 
+    def delete_object(self, key: str) -> None:
+        self.delete(key)
+
     def signed_url(self, key: str, seconds: int) -> str:
+        return self.presign_get(key, seconds, content_disposition="inline")
+
+    def presign_get(
+        self, key: str, expires_seconds: int, content_disposition: str | None = None
+    ) -> str:
+        mime = content_type(key)
+        disposition = content_disposition
+        if disposition is None:
+            disposition = "attachment" if mime == DOCX_TYPE else "inline"
         params: dict[str, Any] = {
             "Bucket": self.bucket,
             "Key": key,
-            "ResponseContentType": content_type(key),
-            "ResponseContentDisposition": "inline",
+            "ResponseContentType": mime,
+            "ResponseContentDisposition": disposition,
         }
-        return self._signer.generate_presigned_url("get_object", Params=params, ExpiresIn=seconds)
+        return self._signer.generate_presigned_url("get_object", Params=params, ExpiresIn=expires_seconds)
 
 
 def create_store() -> FileStore | None:

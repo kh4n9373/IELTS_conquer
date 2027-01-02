@@ -28,6 +28,7 @@ from .authoring.infrastructure.pdf import inspect_pdf
 from .authoring.infrastructure.test_rows import PostgresTestRows
 from .authoring.infrastructure.tests import PostgresTests
 from .classroom.api.classes import ClassUseCases
+from .classroom.api.files import ClassFileUseCases
 from .classroom.api.invites import InviteUseCases
 from .classroom.application.classes import (
     AddTeacher,
@@ -38,6 +39,17 @@ from .classroom.application.classes import (
     RemoveTeacher,
     RenameClass,
     UpdateMemberPermissions,
+)
+from .classroom.application.files import (
+    ClassFilesWork,
+    CreateFolder,
+    DeleteClassFile,
+    DeleteFolder,
+    GetClassFileUrl,
+    GetFilesTree,
+    RenameFolder,
+    UpdateClassQuota,
+    UploadClassFile,
 )
 from .classroom.application.invites import (
     CreateInvite,
@@ -50,6 +62,7 @@ from .classroom.application.invites import (
 from .classroom.application.ports import Admissions
 from .classroom.application.ports import Work as ClassroomWork
 from .classroom.infrastructure.classes import PostgresClasses
+from .classroom.infrastructure.files import PostgresClassFiles
 from .classroom.infrastructure.invites import PostgresAdmissions, PostgresInvites
 from .delivery.api.assignments import AssignmentUseCases
 from .delivery.api.attempts import AttemptUseCases
@@ -224,6 +237,27 @@ def classroom_use_cases(pool: Pool, now: Clock) -> tuple[ClassUseCases, InviteUs
             register=RegisterStudent(begin_system, now),
             join=JoinClass(begin, now),
         ),
+    )
+
+
+def class_file_use_cases(pool: Pool, now: Clock, store: FileStore | None) -> ClassFileUseCases:
+    @contextmanager
+    def begin(identity: Identity) -> Iterator[ClassFilesWork]:
+        with with_identity(pool, identity) as tx:
+            yield ClassFilesWork(
+                files=PostgresClassFiles(tx),
+                audit=partial(write_audit, tx),
+            )
+
+    return ClassFileUseCases(
+        tree=GetFilesTree(begin, now),
+        create_folder=CreateFolder(begin, now),
+        rename_folder=RenameFolder(begin, now),
+        delete_folder=DeleteFolder(begin, now, store),
+        upload_file=UploadClassFile(begin, now, store),
+        file_url=GetClassFileUrl(begin, now, store),
+        delete_file=DeleteClassFile(begin, now, store),
+        update_quota=UpdateClassQuota(begin),
     )
 
 
