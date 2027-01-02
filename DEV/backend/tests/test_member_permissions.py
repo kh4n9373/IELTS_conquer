@@ -92,7 +92,10 @@ def test_owner_co_teacher_and_admin_can_update_student_permissions(h: Harness) -
     co = h.login("mp2-co@test.local")
 
     class_id, [student] = make_class_with_students(h, owner, 1)
-    assert h.call(owner, "POST", f"/api/classes/{class_id}/teachers", {"email": "mp2-co@test.local"}).status == 201
+    assert (
+        h.call(owner, "POST", f"/api/classes/{class_id}/teachers", {"email": "mp2-co@test.local"}).status
+        == 201
+    )
 
     # Owner sets multiple permissions (duplicates normalized).
     r1 = _set_perms(h, owner, class_id, str(student.id), ["members.invite", "files.manage", "files.manage"])
@@ -125,9 +128,11 @@ def test_owner_co_teacher_and_admin_can_update_student_permissions(h: Harness) -
     assert actions.count("class.update_member_permissions") == 3
 
     # Updating permissions for a non-member returns 404.
-    non_member = h.create_user("mp2-other-s@test.local", "student", h.owner_rows(
-        "select id from users where email = 'mp2-owner@test.local'"
-    )[0]["id"])
+    non_member = h.create_user(
+        "mp2-other-s@test.local",
+        "student",
+        h.owner_rows("select id from users where email = 'mp2-owner@test.local'")[0]["id"],
+    )
     assert _set_perms(h, owner, class_id, str(non_member), ["files.manage"]).status == 404
 
 
@@ -162,7 +167,8 @@ def test_invalid_permission_codes_rejected_without_changing_data(h: Harness) -> 
         h.db.owner_pool.connection() as conn,
     ):
         conn.execute(
-            "update class_members set permissions = array['bogus.perm'] where class_id = %s and student_id = %s",
+            "update class_members set permissions = array['bogus.perm'] "
+            "where class_id = %s and student_id = %s",
             (class_id, student.id),
         )
 
@@ -190,19 +196,26 @@ def test_student_and_stranger_teacher_cannot_update_permissions(h: Harness) -> N
     # Direct SQL RLS check: student has no UPDATE privilege on class_members.
     with (
         pytest.raises(psycopg.errors.InsufficientPrivilege),
-        with_identity(h.db.app_pool, Identity(s1.id, "student", h.owner_rows(
-            "select teacher_id from classes where id = %s", (class_id,)
-        )[0]["teacher_id"])) as tx,
+        with_identity(
+            h.db.app_pool,
+            Identity(
+                s1.id,
+                "student",
+                h.owner_rows("select teacher_id from classes where id = %s", (class_id,))[0]["teacher_id"],
+            ),
+        ) as tx,
     ):
         tx.execute(
-            "update class_members set permissions = array['chat.moderate'] where class_id = %s and student_id = %s",
+            "update class_members set permissions = array['chat.moderate'] "
+            "where class_id = %s and student_id = %s",
             (class_id, s1.id),
         )
 
     # Stranger teacher updates 0 rows under RLS.
     with with_identity(h.db.app_pool, Identity(stranger_id, "teacher", stranger_id)) as tx:
         res = tx.execute(
-            "update class_members set permissions = array['chat.moderate'] where class_id = %s and student_id = %s",
+            "update class_members set permissions = array['chat.moderate'] "
+            "where class_id = %s and student_id = %s",
             (class_id, s2.id),
         )
         assert res.rowcount == 0
@@ -219,7 +232,10 @@ def test_student_with_members_invite_can_list_and_create_invites_until_revoked(h
 
     class_id, [s1, s2] = make_class_with_students(h, owner, 2)
     other_class_id, [outsider] = make_class_with_students(h, owner, 1)
-    assert h.call(owner, "POST", f"/api/classes/{class_id}/teachers", {"email": "mp5-co@test.local"}).status == 201
+    assert (
+        h.call(owner, "POST", f"/api/classes/{class_id}/teachers", {"email": "mp5-co@test.local"}).status
+        == 201
+    )
 
     other_inv = h.call(owner, "POST", f"/api/classes/{other_class_id}/invites", {"expiresInDays": 7}).json
 
@@ -227,7 +243,10 @@ def test_student_with_members_invite_can_list_and_create_invites_until_revoked(h
     assert h.call(s1.cookie, "GET", f"/api/classes/{class_id}/invites").status == 403
     assert h.call(s1.cookie, "POST", f"/api/classes/{class_id}/invites", {"expiresInDays": 7}).status == 403
     assert h.call(outsider.cookie, "GET", f"/api/classes/{class_id}/invites").status == 404
-    assert h.call(outsider.cookie, "POST", f"/api/classes/{class_id}/invites", {"expiresInDays": 7}).status == 404
+    assert (
+        h.call(outsider.cookie, "POST", f"/api/classes/{class_id}/invites", {"expiresInDays": 7}).status
+        == 404
+    )
 
     # Teachers (owner & co_teacher) can list invites via GET /api/classes/{id}/invites.
     assert h.call(owner, "GET", f"/api/classes/{class_id}/invites").status == 200
@@ -265,7 +284,9 @@ def test_student_with_members_invite_can_list_and_create_invites_until_revoked(h
     h.owner_rows("update users set status = 'locked' where id = %s", (owner_id,))
     try:
         assert h.call(s1.cookie, "GET", f"/api/classes/{class_id}/invites").status == 403
-        assert h.call(s1.cookie, "POST", f"/api/classes/{class_id}/invites", {"expiresInDays": 7}).status == 403
+        assert (
+            h.call(s1.cookie, "POST", f"/api/classes/{class_id}/invites", {"expiresInDays": 7}).status == 403
+        )
     finally:
         h.owner_rows("update users set status = 'active' where id = %s", (owner_id,))
 
@@ -290,7 +311,10 @@ def test_archived_class_rejects_permission_updates_and_invite_creation(h: Harnes
     co = h.login("mp6-co@test.local")
 
     class_id, [student] = make_class_with_students(h, owner, 1)
-    assert h.call(owner, "POST", f"/api/classes/{class_id}/teachers", {"email": "mp6-co@test.local"}).status == 201
+    assert (
+        h.call(owner, "POST", f"/api/classes/{class_id}/teachers", {"email": "mp6-co@test.local"}).status
+        == 201
+    )
     assert _set_perms(h, owner, class_id, str(student.id), ["members.invite"]).status == 200
 
     assert h.call(owner, "POST", f"/api/classes/{class_id}/archive").status == 204
