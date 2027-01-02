@@ -1,6 +1,9 @@
 // Run: npm test -w @npa/web
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import {
   classMonogram,
   fileKind,
@@ -57,4 +60,28 @@ test('isExamLockedCode recognizes exam_locked and exam_in_progress', () => {
   assert.equal(isExamLockedCode('exam_locked'), true);
   assert.equal(isExamLockedCode('exam_in_progress'), true);
   assert.equal(isExamLockedCode('forbidden'), false);
+});
+
+test('classes pages never use bare .exam class (collides with global exam.css overlay)', () => {
+  const classesDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../pages/classes');
+  const files = fs.readdirSync(classesDir).filter((f) => f.endsWith('.tsx') || f.endsWith('.css'));
+  assert.ok(files.length > 0, 'expected files in pages/classes');
+
+  const violations = [];
+  for (const file of files) {
+    const content = fs.readFileSync(path.join(classesDir, file), 'utf8');
+    if (file.endsWith('.css')) {
+      for (const m of content.matchAll(/\.exam(?![\w-])/g)) {
+        violations.push(`${file}: CSS selector "${m[0]}"`);
+      }
+    } else {
+      for (const m of content.matchAll(/className="([^"]*)"|className=\{`([^`]*)`\}/g)) {
+        const val = m[1] ?? m[2] ?? '';
+        if (/(?:^|\s)exam(?:\s|$)/.test(val) || /(?:^|\s)\$\{[^}]*\.mode\}(?:\s|$)/.test(val)) {
+          violations.push(`${file}: className="${val}"`);
+        }
+      }
+    }
+  }
+  assert.deepEqual(violations, [], `Bare "exam" class found:\n${violations.join('\n')}`);
 });

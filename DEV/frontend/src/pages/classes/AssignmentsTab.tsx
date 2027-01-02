@@ -115,11 +115,11 @@ export function AssignmentsTab({
       {!loading && (
         <div className={`ch-assign-grid${filter !== 'all' ? ' single' : ''}`}>
           {showExam && (
-            <section className="ch-assign-group exam" aria-label={t.classes.assignExam}>
+            <section className="ch-assign-group is-exam" aria-label={t.classes.assignExam}>
               <div className="ch-assign-group-head">
                 <div className="ch-assign-group-title">
                   <span>{t.classes.assignExam}</span>
-                  <span className="ch-mode-tag exam">{examCount}</span>
+                  <span className="ch-mode-tag is-exam">{examCount}</span>
                 </div>
                 <span className="ch-assign-group-sub">{t.classes.assignExamSub}</span>
               </div>
@@ -131,7 +131,7 @@ export function AssignmentsTab({
                     <div>
                       <div className="ch-assign-top">
                         <span className="ch-assign-title">{a.testTitle}</span>
-                        <span className="ch-mode-tag exam">{t.classes.assignExam}</span>
+                        <span className="ch-mode-tag is-exam">{t.classes.assignExam}</span>
                         <span className="ch-mode-tag status">{statusLabel(a.status)}</span>
                       </div>
                       <div className="ch-assign-meta">
@@ -161,11 +161,11 @@ export function AssignmentsTab({
           )}
 
           {showPractice && (
-            <section className="ch-assign-group practice" aria-label={t.classes.assignPractice}>
+            <section className="ch-assign-group is-practice" aria-label={t.classes.assignPractice}>
               <div className="ch-assign-group-head">
                 <div className="ch-assign-group-title">
                   <span>{t.classes.assignPractice}</span>
-                  <span className="ch-mode-tag practice">{practiceCount}</span>
+                  <span className="ch-mode-tag is-practice">{practiceCount}</span>
                 </div>
                 <span className="ch-assign-group-sub">{t.classes.assignPracticeSub}</span>
               </div>
@@ -177,7 +177,7 @@ export function AssignmentsTab({
                     <div>
                       <div className="ch-assign-top">
                         <span className="ch-assign-title">{a.testTitle}</span>
-                        <span className="ch-mode-tag practice">{t.classes.assignPractice}</span>
+                        <span className="ch-mode-tag is-practice">{t.classes.assignPractice}</span>
                         <span className="ch-mode-tag status">{statusLabel(a.status)}</span>
                       </div>
                       <div className="ch-assign-meta">
@@ -230,7 +230,7 @@ function StudentAssignmentRow({
       <div>
         <div className="ch-assign-top">
           <span className="ch-assign-title">{item.testTitle ?? 'IELTS Reading'}</span>
-          <span className={`ch-mode-tag ${item.mode}`}>
+          <span className={`ch-mode-tag is-${item.mode}`}>
             {item.mode === 'exam' ? t.classes.assignExam : t.classes.assignPractice}
           </span>
           <span className="ch-mode-tag status">{statusText}</span>
