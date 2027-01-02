@@ -511,8 +511,8 @@
   display: flex;
   flex-direction: column;
 }
-.ch-assign-group.exam { border-top: 5px solid var(--mark); }
-.ch-assign-group.practice { border-top: 5px solid var(--ink); }
+.ch-assign-group.is-exam { border-top: 5px solid var(--mark); }
+.ch-assign-group.is-practice { border-top: 5px solid var(--ink); }
 .ch-assign-group-head {
   padding: 14px 16px;
   border-bottom: 1px solid var(--line);
@@ -569,8 +569,8 @@
   letter-spacing: 0.05em;
   padding: 2px 7px;
 }
-.ch-mode-tag.exam { background: var(--mark); color: #fff; }
-.ch-mode-tag.practice { background: var(--ink); color: #fff; }
+.ch-mode-tag.is-exam { background: var(--mark); color: #fff; }
+.ch-mode-tag.is-practice { background: var(--ink); color: #fff; }
 .ch-mode-tag.status { background: var(--paper-2); color: var(--ink); border: 1px solid var(--line-strong); }
 .ch-assign-meta {
   font-size: 12px;
