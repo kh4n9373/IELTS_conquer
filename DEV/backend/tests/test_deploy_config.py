@@ -253,3 +253,21 @@ def test_caddyfile_routes_class_chat_before_api_without_conflicting_with_tutorin
     assert class_chat_pos < api_pos
     assert "reverse_proxy chat:3001" in caddy[class_chat_pos:api_pos]
     assert "reverse_proxy api:3000" in caddy[api_pos:]
+
+
+def test_dockerignore_allows_every_dockerfile_copy_source() -> None:
+    allowed = {
+        line[1:].rstrip("/")
+        for line in (DEPLOY.parent / ".dockerignore").read_text("utf-8").splitlines()
+        if line.startswith("!")
+    }
+    assert "backend/npa_chat" in allowed
+    for dockerfile in ("api.Dockerfile", "chat.Dockerfile", "web.Dockerfile"):
+        for line in (DEPLOY / dockerfile).read_text("utf-8").splitlines():
+            parts = line.split()
+            if len(parts) >= 3 and parts[0] == "COPY" and not parts[1].startswith("--from="):
+                for src in parts[1:-1]:
+                    src = src.rstrip("/")
+                    assert any(
+                        src == a or src.startswith(f"{a}/") or a.startswith(f"{src}/") for a in allowed
+                    ), f"{dockerfile}: {src!r} is excluded by DEV/.dockerignore"
