@@ -11,7 +11,7 @@ import { Avatar, Brand, ErrorAlert, Icon, LangSwitch, PageLoader, type IconName 
 const TABS: Record<Me['role'], [string, keyof Copy['nav'], IconName][]> = {
   admin: [['/admin', 'teachers', 'users']],
   teacher: [['/classes', 'classes', 'book'], ['/tests', 'tests', 'exam'], ['/assignments', 'assignments', 'pen']],
-  student: [['/home', 'home', 'book'], ['/chatbot', 'chatbot', 'chat'], ['/exams', 'exam', 'exam']],
+  student: [['/home', 'home', 'book'], ['/classes', 'classes', 'users'], ['/chatbot', 'chatbot', 'chat'], ['/exams', 'exam', 'exam']],
 };
 
 /** The red block glides to the active tab and sits flush against the logo plate. */
@@ -164,9 +164,10 @@ export function Shell() {
   if (signingOut || logout.isPending || logout.isSuccess) return <PageLoader />;
   // The exam room is the whole screen: no app bar, so nothing else competes during the test.
   if (location.pathname.startsWith('/exam/')) return <Outlet />;
-  const { displayName, role } = me.data;
+  const { role } = me.data;
+  const isClassHub = /^\/classes\/[^/]+/.test(location.pathname);
   return (
-    <div className="app">
+    <div className={`app${isClassHub ? ' app-hub' : ''}`}>
       <a className="skip" href="#content">{t.common.skip}</a>
       <header className="topbar">
         <Brand to={homeFor(role)} />
@@ -176,7 +177,7 @@ export function Shell() {
           <UserMenu me={me.data} onLogout={() => signOut(homeFor(role))} />
         </div>
       </header>
-      <main id="content" className="page">
+      <main id="content" className={`page${isClassHub ? ' page-hub' : ''}`}>
         {logout.isError && <p className="alert" role="alert"><Icon name="close" /><span>{t.nav.logoutFailed}</span></p>}
         <Outlet />
       </main>

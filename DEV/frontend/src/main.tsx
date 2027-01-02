@@ -36,6 +36,7 @@ import './pages/landing/authors.css';
 import './styles/theme.css';
 import './pages/landing/motion.css';
 import './pages/tests/tests.css';
+import './pages/classes/class-hub.css';
 
 const LandingPage = lazy(() => import('./pages/landing/landing'));
 
@@ -77,8 +78,6 @@ const router = createBrowserRouter(
           <Route path="/admin" element={<AdminPage />} />
         </Route>
         <Route element={<RoleGate roles={['teacher']} />}>
-          <Route path="/classes" element={<ClassesPage />} />
-          <Route path="/classes/:id" element={<ClassDetailPage />} />
           <Route path="/assignments/:id" element={<AssignmentDetailPage />} />
           <Route path="/assignments/:id/attempts/:attemptId" element={<GradePage />} />
           <Route path="/tests" element={<TestListPage />} />
@@ -104,6 +103,8 @@ const router = createBrowserRouter(
           <Route path="/results/:attemptId/review" element={<ReviewPage />} />
         </Route>
         <Route element={<RoleGate roles={['student', 'teacher']} />}>
+          <Route path="/classes" element={<ClassesPage />} />
+          <Route path="/classes/:id" element={<ClassDetailPage />} />
           <Route path="/assignments" element={<AssignmentsPage />} />
         </Route>
         <Route element={<RoleGate roles={['student', 'teacher']} />}>

@@ -40,10 +40,16 @@ export function StudentHomePage() {
         {classes.data?.length === 0 && <Empty title={t.student.noClassTitle}>{t.student.noClassBody}</Empty>}
         <ul className="covers" ref={listRef}>
           {classes.data?.map((c) => (
-            <li key={c.id} data-key={c.id} className={`cover${c.status === 'archived' ? ' is-archived' : ''}`}>
-              <span className="cover-label" aria-hidden="true">IELTS · Reading</span>
-              <span className="cover-name">{c.name}</span>
-              {c.status === 'archived' && <span className="tag">{t.common.archived}</span>}
+            <li key={c.id} data-key={c.id}>
+              <Link
+                className={`cover cover-link${c.status === 'archived' ? ' is-archived' : ''}`}
+                to={`/classes/${c.id}`}
+                viewTransition
+              >
+                <span className="cover-label" aria-hidden="true">IELTS · Reading</span>
+                <span className="cover-name">{c.name}</span>
+                {c.status === 'archived' && <span className="tag">{t.common.archived}</span>}
+              </Link>
             </li>
           ))}
         </ul>
