@@ -158,10 +158,29 @@ def test_chat_files_rls_allows_member_chat_upload_and_scoped_delete(db: TestDb, 
             (uuid4(), w.class_id, w.student.user_id, f"classes/{w.class_id}/bad.pdf"),
         )
 
-    # Outsider cannot lock chat quota or insert chat file
+    # Outsider cannot lock chat quota, insert chat file, or probe is_chat_files_folder
     with with_identity(db.app_pool, w.outsider_student) as tx:
         q_row = tx.execute("select app.lock_class_for_chat_quota(%s) as q", (w.class_id,)).fetchone()
         assert q_row == {"q": None}
+        f_row = tx.execute(
+            "select app.is_chat_files_folder(%s, %s) as ok", (w.chat_folder_id, w.class_id)
+        ).fetchone()
+        assert f_row == {"ok": False}
+
+    with with_identity(db.app_pool, w.outsider_teacher) as tx:
+        f_row = tx.execute(
+            "select app.is_chat_files_folder(%s, %s) as ok", (w.chat_folder_id, w.class_id)
+        ).fetchone()
+        assert f_row == {"ok": False}
+
+    for role in ("npa_teacher", "npa_student"):
+        with db.app_pool.connection() as conn:
+            conn.execute(f"set local role {role}")
+            f_row = conn.execute(
+                "select app.is_chat_files_folder(%s, %s) as ok", (w.chat_folder_id, w.class_id)
+            ).fetchone()
+            assert f_row == {"ok": False}
+            conn.rollback()
 
     # Another regular student (without chat.moderate) cannot delete student's chat file
     with with_identity(db.app_pool, w.announce_student) as tx:

@@ -363,6 +363,23 @@ def test_attachments_magic_bytes_quota_max5_file_tu_chat_sync_and_minio_cleanup(
         files={"file": ("extra.pdf", PDF_BYTES, "application/pdf")},
     ).json()["id"]
 
+    # Another user's uploaded chat file in the same class (must not be hijackable by s1)
+    teacher_chat_file_id = client.post(
+        f"/api/class-chat/channels/{ch_id}/attachments",
+        headers={"cookie": tc},
+        files={"file": ("teacher.pdf", PDF_BYTES, "application/pdf")},
+    ).json()["id"]
+
+    # A `source = 'library'` file in the same class (must not be attachable to a chat message)
+    library_file_id = str(uuid4())
+    _owner_exec(
+        h,
+        "insert into class_files (id, class_id, folder_id, uploader_id, filename, mime_type, "
+        "size_bytes, storage_key, source) values (%s, %s, null, %s, 'lib.pdf', 'application/pdf', "
+        "50, %s, 'library')",
+        (library_file_id, cls_id, env["s1_id"], f"classes/{cls_id}/{library_file_id}.pdf"),
+    )
+
     with client.websocket_connect(
         f"/api/class-chat/ws?ticket={_ticket(client, s1c)}", headers={"origin": PUBLIC_URL}
     ) as ws_s1:
@@ -394,6 +411,30 @@ def test_attachments_magic_bytes_quota_max5_file_tu_chat_sync_and_minio_cleanup(
         err_cross = _drain_until(ws_s1, "error")
         assert err_cross["code"] == "invalid_attachment"
 
+        # Another user's uploaded chat file rejected on WS
+        ws_s1.send_json(
+            {
+                "type": "message.send",
+                "channelId": ch_id,
+                "clientMsgId": str(uuid4()),
+                "body": "Hijack other uploader",
+                "attachmentIds": [teacher_chat_file_id],
+            }
+        )
+        assert _drain_until(ws_s1, "error")["code"] == "invalid_attachment"
+
+        # Library file (source = 'library') rejected on WS
+        ws_s1.send_json(
+            {
+                "type": "message.send",
+                "channelId": ch_id,
+                "clientMsgId": str(uuid4()),
+                "body": "Attach library file",
+                "attachmentIds": [library_file_id],
+            }
+        )
+        assert _drain_until(ws_s1, "error")["code"] == "invalid_attachment"
+
         # 5 attachments succeed
         ws_s1.send_json(
             {
@@ -406,6 +447,18 @@ def test_attachments_magic_bytes_quota_max5_file_tu_chat_sync_and_minio_cleanup(
         )
         ack = _drain_until(ws_s1, "message.ack")
         msg_id = ack["messageId"]
+
+        # Re-attaching an already-attached chat file rejected on WS
+        ws_s1.send_json(
+            {
+                "type": "message.send",
+                "channelId": ch_id,
+                "clientMsgId": str(uuid4()),
+                "body": "Re-attach existing",
+                "attachmentIds": [uploaded_ids[0]],
+            }
+        )
+        assert _drain_until(ws_s1, "error")["code"] == "invalid_attachment"
 
     # History returns all 5 attachments in position order
     msgs = client.get(f"/api/class-chat/channels/{ch_id}/messages", headers={"cookie": tc}).json()["messages"]

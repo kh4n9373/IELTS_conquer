@@ -25,11 +25,13 @@ language sql security definer set search_path = public, pg_temp as $$
   returning ch.last_seq
 $$;
 
--- True iff p_folder_id is the auto-provisioned `File từ Chat` system folder of p_class_id.
+-- True iff p_folder_id is the auto-provisioned `File từ Chat` system folder of p_class_id
+-- and caller is a teacher or active student of p_class_id.
 create function app.is_chat_files_folder(p_folder_id uuid, p_class_id uuid) returns boolean
 language sql stable security definer set search_path = public, pg_temp as $$
   select app.user_id() is not null
     and p_folder_id is not null
+    and (app.is_class_teacher(p_class_id) or app.is_class_student(p_class_id))
     and exists (
       select 1 from class_folders f
       where f.id = p_folder_id

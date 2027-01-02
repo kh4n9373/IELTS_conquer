@@ -358,10 +358,17 @@ async def create_message(
             if await rep_cur.fetchone() is None:
                 raise ChatError("invalid_reply_target", 400)
 
-        # Validate every attachment belongs to this class.
+        # Validate each attachment is an unattached `source = 'chat'` file uploaded by sender in this class.
         if dedup_attachments:
             att_cur = await tx.execute(
-                "select id from class_files where class_id = %s and id = any(%s)",
+                """select id from class_files
+                   where class_id = %s
+                     and source = 'chat'
+                     and uploader_id = app.user_id()
+                     and id = any(%s)
+                     and not exists (
+                       select 1 from message_attachments ma where ma.file_id = class_files.id
+                     )""",
                 (class_id, dedup_attachments),
             )
             found_ids = {r["id"] for r in await att_cur.fetchall()}
@@ -702,7 +709,9 @@ async def toggle_reaction(pool: AsyncPool, identity: Identity, message_id: UUID,
             reacted = False
         else:
             await tx.execute(
-                "insert into message_reactions (message_id, user_id, emoji) values (%s, app.user_id(), %s)",
+                """insert into message_reactions (message_id, user_id, emoji)
+                   values (%s, app.user_id(), %s)
+                   on conflict do nothing""",
                 (message_id, emoji),
             )
             reacted = True
